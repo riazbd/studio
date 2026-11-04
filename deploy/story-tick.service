@@ -1,0 +1,17 @@
+[Unit]
+Description=Story Factory tick (publish slots, daily summary, cleanup)
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=story
+Group=story
+WorkingDirectory=/opt/story-factory
+EnvironmentFile=/opt/story-factory/.env
+Environment=PYTHONUNBUFFERED=1 SF_ENV=/opt/story-factory/.env SF_DATA_DIR=/opt/story-factory/data
+ExecStart=/opt/story-factory/venv/bin/python -m sf tick
+Nice=19
+IOSchedulingClass=idle
+CPUQuota=100%
+MemoryMax=2G
+TimeoutStartSec=3h

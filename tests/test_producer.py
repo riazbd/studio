@@ -1,0 +1,196 @@
+from datetime import datetime, timezone
+
+import pytest
+
+from sf import producer, tick
+from sf.state import STEPS, VideoStore
+
+
+def at(y, m, d, h, mi=0):
+    return datetime(y, m, d, h, mi, tzinfo=timezone.utc)
+
+
+@pytest.fixture
+def store(tmp_path):
+    return VideoStore(tmp_path / "videos")
+
+
+@pytest.fixture
+def steps(monkeypatch):
+    """Replace every real step with a recorder."""
+    done = []
+
+    def fake(step):
+        def run(store, v):
+            done.append((v.kind, step))
+            return {"ok": True}
+        return run
+    monkeypatch.setattr(producer, "STEP_FNS", {s: fake(s) for s in STEPS if s != "upload"})
+    return done
+
+
+def test_long_first_when_budget(store, steps, rt):
+    rt.ledger().spend_modal(4, "x")  # $20 left of the $24 stop line
+    out = producer.run_once(store, rt.ledger())
+    assert steps == [("long", "story")] and "long" in out
+
+
+def test_short_when_long_buffer_full(store, steps, rt):
+    lv = store.new("long")
+    lv.status = "ready"
+    store.save(lv)
+    producer.run_once(store, rt.ledger())
+    assert steps == [("short", "story")]
+
+
+def test_waits_when_budget_low(store, steps, rt):
+    rt.ledger().spend_modal(23, "x")  # $1 left
+    out = producer.run_once(store, rt.ledger())
+    assert steps == [] and "waiting for credit reset" in out
+
+
+def test_continues_video_in_progress(store, steps, rt):
+    v = store.new("short")
+    for s in ["story", "script", "cast"]:
+        store.mark(v, s)
+    lv = store.new("long")
+    lv.status = "ready"
+    store.save(lv)
+    producer.run_once(store, rt.ledger())
+    assert steps == [("short", "keys")]
+
+
+def test_last_step_marks_ready(store, steps, rt):
+    v = store.new("short")
+    for s in STEPS[:-2]:
+        store.mark(v, s)
+    lv = store.new("long")
+    lv.status = "ready"
+    store.save(lv)
+    producer.run_once(store, rt.ledger())
+    assert store.get(v.id).status == "ready"
+
+
+def test_step_failure_counts_then_fails(store, rt, monkeypatch, sent):
+    def boom(store, v):
+        raise RuntimeError("model fell over")
+    monkeypatch.setattr(producer, "STEP_FNS", {s: boom for s in STEPS})
+    lv = store.new("long")
+    lv.status = "ready"
+    store.save(lv)
+    for _ in range(producer.MAX_FAILS):
+        producer.run_once(store, rt.ledger())
+    v = [x for x in store.all() if x.kind == "short"][0]
+    assert v.status == "failed" and len(sent) == 1
+
+
+def test_budget_wait_inside_step_is_not_a_failure(store, rt, monkeypatch):
+    from sf.render_local import BudgetWait
+
+    def wait(store, v):
+        raise BudgetWait("modal budget")
+    monkeypatch.setattr(producer, "STEP_FNS", {s: wait for s in STEPS})
+    out = producer.run_once(store, rt.ledger())
+    v = store.all()[0]
+    assert "waiting" in out and v.fails == 0 and v.status != "failed"
+
+
+@pytest.fixture
+def sent(monkeypatch):
+    msgs = []
+    monkeypatch.setattr("sf.telegram.send", lambda text: msgs.append(text))
+    return msgs
+
+
+@pytest.fixture
+def published(monkeypatch):
+    out = []
+
+    def fake_publish(store, v):
+        out.append(v.kind)
+        store.mark(v, "upload", video_id="x", at=tick._now_iso())
+        v.status = "published"
+        store.save(v)
+        return True
+    monkeypatch.setattr("sf.youtube.publish", fake_publish)
+    return out
+
+
+def ready(store, kind):
+    v = store.new(kind)
+    v.status = "ready"
+    store.save(v)
+    return v
+
+
+def test_publish_slots(store, published, sent, monkeypatch):
+    for _ in range(3):
+        ready(store, "short")
+    ready(store, "long")
+    clock = {"now": at(2026, 11, 6, 22, 50)}  # Friday 22:50
+    monkeypatch.setattr(tick, "_now_iso", lambda: clock["now"].isoformat())
+    assert tick.run(clock["now"], store)["published"] == []
+    clock["now"] = at(2026, 11, 6, 23, 5)
+    assert tick.run(clock["now"], store)["published"] == ["short"]
+    clock["now"] = at(2026, 11, 6, 23, 15)
+    assert tick.run(clock["now"], store)["published"] == []  # one per slot
+    clock["now"] = at(2026, 11, 7, 15, 5)  # Saturday
+    assert tick.run(clock["now"], store)["published"] == ["long"]
+    clock["now"] = at(2026, 11, 7, 23, 0)
+    assert tick.run(clock["now"], store)["published"] == ["short"]
+
+
+def test_teaser_waits_for_its_long_video(store, published, sent, monkeypatch):
+    lv = ready(store, "long")
+    teaser = ready(store, "short")
+    store.mark(teaser, "story", title="Balto", teaser_of=lv.id)
+    normal = ready(store, "short")
+    store.mark(normal, "story", title="The Crane Wife", teaser_of=None)
+    now = at(2026, 11, 5, 23, 1)
+    monkeypatch.setattr(tick, "_now_iso", lambda: now.isoformat())
+    tick.run(now, store)
+    assert store.get(normal.id).status == "published" and store.get(teaser.id).status == "ready"
+
+
+def test_daily_summary_once(store, sent, published, rt):
+    tick.run(at(2026, 11, 5, 16, 2), store)
+    tick.run(at(2026, 11, 5, 16, 12), store)
+    assert sum("Daily" in m for m in sent) == 1
+
+
+def test_cleanup_after_seven_days(store, published, sent, monkeypatch):
+    v = ready(store, "short")
+    wd = store.workdir(v)
+    (wd / "final.mp4").write_bytes(b"x")
+    (wd / "keys").mkdir()
+    (wd / "keys" / "b01.png").write_bytes(b"x")
+    store.mark(v, "upload", video_id="x", at=at(2026, 11, 1, 23).isoformat())
+    v.status = "published"
+    store.save(v)
+    tick.run(at(2026, 11, 9, 0, 5), store)
+    assert not (wd / "final.mp4").exists() and not (wd / "keys").exists() and (wd / "video.json").exists()
+
+
+def test_daily_shorts_reserved_before_long(store, steps, tmp_path):
+    from sf.ledger import Ledger
+    led = Ledger(tmp_path / "l.json", now=lambda: at(2026, 11, 20, 12))  # 11 Shorts still due this month
+    led.spend_modal(24 - 8, "x")  # $8 left: 11 Shorts need ~$5.5, leaving room for a long video
+    producer.run_once(store, led)
+    assert steps == [("long", "story")]
+    led.spend_modal(2, "x")  # $6 left: the long video would eat the Shorts' money
+    store2 = VideoStore(tmp_path / "v2")
+    steps.clear()
+    producer.run_once(store2, led)
+    assert steps == [("short", "story")]
+
+
+def test_llm_quota_exhausted_is_waiting_not_failure(store, rt, monkeypatch):
+    from sf import llm
+
+    def no_quota(store, v):
+        raise llm.QuotaExhausted("cloudflare daily neuron budget exhausted")
+    monkeypatch.setattr(producer, "STEP_FNS", {s: no_quota for s in STEPS})
+    for _ in range(producer.MAX_FAILS + 1):
+        out = producer.run_once(store, rt.ledger())
+    v = store.all()[0]
+    assert "waiting" in out and v.fails == 0 and v.status != "failed"

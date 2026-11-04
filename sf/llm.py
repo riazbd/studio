@@ -22,6 +22,10 @@ class LLMError(RuntimeError):
     pass
 
 
+class QuotaExhausted(LLMError):
+    """Every provider is out of free quota for now; try again after the daily reset."""
+
+
 def _jpeg_b64(path: Path, side=1024) -> str:
     im = Image.open(path).convert("RGB")
     im.thumbnail((side, side))
@@ -75,7 +79,7 @@ def _cloudflare(prompt, want_json, image_paths, temperature):
     c, led = runtime.cfg(), runtime.ledger()
     est = int((len(prompt) / 3.5 + 1000 * len(image_paths)) * CF_NEURONS_IN + 4000 * CF_NEURONS_OUT) + 1
     if not led.can_cf(est):
-        raise LLMError("cloudflare daily neuron budget exhausted")
+        raise QuotaExhausted("cloudflare daily neuron budget exhausted")
     content = [{"type": "text", "text": prompt}] + [
         {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{_jpeg_b64(p, 768)}"}}
         for p in image_paths]
@@ -87,6 +91,7 @@ def _cloudflare(prompt, want_json, image_paths, temperature):
     if not data.get("success"):
         if quota_exhausted(data):
             led.exhaust_cf()
+            raise QuotaExhausted("cloudflare daily free allocation used up")
         raise LLMError(f"cloudflare {r.status_code}: {str(data.get('errors') or r.text)[:300]}")
     res = data["result"]
     usage = res.get("usage") or {}
@@ -113,9 +118,14 @@ def complete(prompt: str, *, json_schema: dict | None = None, image_paths=(), te
             except _Retryable as e:
                 last = e
                 time.sleep(min(60, 8 * (attempt + 1)))
+            except QuotaExhausted as e:
+                last = e
+                break
             except (LLMError, json.JSONDecodeError, requests.RequestException) as e:
                 last = e
                 if provider is _gemini:
                     break  # non-retryable on Gemini: go to the fallback
                 time.sleep(3)
+    if isinstance(last, QuotaExhausted):
+        raise QuotaExhausted(f"all providers out of quota: {last}")
     raise LLMError(f"all providers failed: {last}")

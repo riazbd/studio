@@ -1,0 +1,12 @@
+TASK: qa_clips
+You check short animated clips for a hand-painted Studio Ghibli-style anime channel. Each clip is shown as three
+frames (start, middle, end).
+
+$legend
+
+Score each clip 0-10. Below 5 means it must not be used: a body that morphs or melts between frames, extra or
+missing limbs or heads, a face that changes identity, an animal standing up like a person, objects that appear from
+nothing or turn into something else (including something drawn from a metaphor, like a spider), the picture turning
+into a photo or 3D render, or the action clearly contradicting the intended motion.
+
+Return JSON {"results": [{"clip": "b03", "score": 8, "problems": ["..."]}]} with one entry per clip.
