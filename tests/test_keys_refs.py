@@ -44,3 +44,25 @@ def test_location_refs_cached(rt, tmp_path, monkeypatch):
     a = keys.location_refs(sc_with(), tmp_path / "v1")
     b = keys.location_refs(sc_with(), tmp_path / "v2")
     assert len(calls) == 1 and Path(a["station"]).exists() and Path(b["station"]).exists()
+
+
+def test_animal_reference_stands_on_four_legs(rt, tmp_path, monkeypatch):
+    seen = []
+
+    def fake_render(jobs, kind):
+        seen.extend(j["prompt"] for j in jobs)
+        out = {}
+        for j in jobs:
+            p = tmp_path / f"{j['id']}.png"
+            Image.new("RGB", (64, 112), "white").save(p)
+            out[j["id"]] = p.read_bytes()
+        return out
+    monkeypatch.setattr(keys, "render", fake_render)
+    monkeypatch.setattr(keys, "qa_cast", lambda name, desc, paths: 0)
+    sc = Script(title="T", kind="long", narration="w", beats=[], cast={
+        "togo": {"desc": "a lean Siberian husky", "label": "the dog"},
+        "seppala": {"desc": "a middle-aged musher", "label": "the musher"}})
+    keys.cast_refs(sc, tmp_path / "v")
+    dog = [p for p in seen if "husky" in p][0]
+    man = [p for p in seen if "musher" in p][0]
+    assert "all four legs" in dog and "all four legs" not in man

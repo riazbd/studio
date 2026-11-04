@@ -210,8 +210,10 @@ def cast_refs(sc: Script, video_dir: Path, seeds=(1, 2)) -> dict[str, Path]:
         desc = c["desc"]
         lib_png = lib / f"{hashlib.sha1(desc.lower().encode()).hexdigest()[:12]}.png"
         if not lib_png.exists():
-            text = (f"full body character reference of {desc}, standing facing the camera, neutral friendly "
-                    f"expression, plain light teal studio background. {style('short')}")
+            pose = ("standing naturally on all four legs, three-quarter side view, natural animal anatomy, not "
+                    "standing upright like a person" if is_animal(desc) else "standing facing the camera")
+            text = (f"full body character reference of {desc}, {pose}, neutral friendly expression, plain light "
+                    f"teal studio background. {style('short')}")
             jobs = [{"id": f"{name}_{s}", "beat": name, "n": i, "prompt": text, "seed": s, "refs": [],
                      "w": 768, "h": 1344} for i, s in enumerate(seeds)]
             images = render(jobs, "short")
