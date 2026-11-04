@@ -34,7 +34,7 @@ def bundle() -> bytes:
     with tarfile.open(fileobj=buf, mode="w:gz") as tar:
         for f in files:
             tar.add(ROOT / f, arcname=f)
-        for extra in ("data/token.json", "data/cast_lib", "data/narrator"):
+        for extra in ("data/token.json", "data/cast_lib"):
             if (ROOT / extra).exists():
                 tar.add(ROOT / extra, arcname=extra)
     return buf.getvalue()

@@ -31,15 +31,15 @@ def _work():
     return modal.Volume.from_name("sf-work", create_if_missing=True)
 
 
-def call(name: str, est_usd: float, rate: float, *args, **kw):
+def call(fn_name: str, est_usd: float, rate: float, *args, **kw):
     led = runtime.ledger()
     if not led.can_modal(est_usd):
-        raise BudgetWait(f"modal budget: ${led.modal_left():.2f} left this month, {name} needs ~${est_usd:.2f}")
+        raise BudgetWait(f"modal budget: ${led.modal_left():.2f} left this month, {fn_name} needs ~${est_usd:.2f}")
     t0 = time.time()
     try:
-        return _fn(name).remote(*args, **kw)
+        return _fn(fn_name).remote(*args, **kw)
     finally:
-        led.spend_modal((time.time() - t0 + STARTUP_S) * rate, name)
+        led.spend_modal((time.time() - t0 + STARTUP_S) * rate, fn_name)
 
 
 # ---------- estimates (seconds of GPU time, measured in the spikes) ----------

@@ -210,6 +210,9 @@ def _choose(store, ledger):
 
 def run_once(store: VideoStore, ledger=None) -> str:
     ledger = ledger or runtime.ledger()
+    c = runtime.cfg()
+    if c.require_gemini and not c.gemini_key:
+        return "waiting for setup: add GEMINI_API_KEY to .env (docs/SETUP.md step 2)"
     v = _choose(store, ledger)
     if v is None:
         vids = store.all()

@@ -11,3 +11,5 @@ client_secret*.json
 .superpowers/
 .pytest_cache/
 .env.server
+build/
+*.egg-info/

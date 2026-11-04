@@ -194,3 +194,10 @@ def test_llm_quota_exhausted_is_waiting_not_failure(store, rt, monkeypatch):
         out = producer.run_once(store, rt.ledger())
     v = store.all()[0]
     assert "waiting" in out and v.fails == 0 and v.status != "failed"
+
+
+def test_waits_for_gemini_key_before_starting(store, steps, rt):
+    from sf.config import Config
+    rt.set(cfg=Config(gemini_key="", require_gemini=True, data_dir=rt.cfg().data_dir), ledger=rt.ledger())
+    out = producer.run_once(store, rt.ledger())
+    assert steps == [] and "GEMINI_API_KEY" in out
