@@ -14,3 +14,4 @@ client_secret*.json
 build/
 *.egg-info/
 deploy/.known_hosts
+upload_by_hand/
