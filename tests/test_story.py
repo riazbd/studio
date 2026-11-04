@@ -77,3 +77,9 @@ def test_outliers_cached_daily(rt, monkeypatch):
     n = len(calls)
     assert "The Loyal Fox | Anime Story" in first and n >= 1
     assert story.outliers() == first and len(calls) == n
+
+
+def test_pick_accepts_a_bare_list_of_ideas(tmp_path, fake_llm, monkeypatch):
+    monkeypatch.setattr(story, "outliers", lambda: [])
+    fake_llm(story=[cand("The Crane Wife")], same_story={"duplicates": []})
+    assert story.pick("short", VideoStore(tmp_path / "v"))["title"] == "The Crane Wife"

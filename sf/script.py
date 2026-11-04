@@ -103,7 +103,7 @@ def _lint(sc: Script) -> None:
     shots = "\n".join(json.dumps({"beat": b.id, "words": b.words, "cast": b.cast, "image": b.image,
                                   "motion": b.motion}, ensure_ascii=False) for b in sc.beats)
     res = llm.complete(prompt("lint", shots=shots), json_schema={"problems": []}, temperature=0.2)
-    problems = [p for p in (res or {}).get("problems", []) if p.get("phrase")]
+    problems = [p for p in llm.keyed(res, "problems").get("problems", []) if isinstance(p, dict) and p.get("phrase")]
     if problems:
         raise PlanError("prompt lint: " + "; ".join(f"{p.get('beat')}: {p['phrase']!r}" for p in problems), problems)
 
@@ -127,7 +127,8 @@ def validate(sc: Script, lint: bool = True) -> None:
 def _beats_from(res, chapter: int) -> list[Beat]:
     out = []
     for b in res["beats"]:
-        out.append(Beat(id=str(b["id"]), words=str(b["words"]).strip(), cast=list(b.get("cast") or []),
+        out.append(Beat(id=str(b["id"]), words=str(b["words"]).strip(),
+                        cast=[str(c).strip().lower() for c in (b.get("cast") or [])],
                         image=str(b["image"]), motion=str(b.get("motion", "")), animate=bool(b.get("animate", True)),
                         framing=str(b.get("framing", "medium")).lower(), chapter=chapter))
     return out
@@ -143,6 +144,7 @@ def _plan_chunk(narration: str, cast: dict, kind: str, chapter: int, attempts: i
     for _ in range(attempts):
         res = llm.complete(prompt("beats", format_rules=rules, narration=narration, cast=_cast_text(cast),
                                   feedback=feedback), json_schema={"beats": []}, temperature=0.7)
+        res = llm.keyed(res, "beats")
         try:
             beats = _beats_from(res, chapter)
             _check_beats(beats, narration, cast, kind)

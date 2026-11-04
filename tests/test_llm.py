@@ -44,3 +44,37 @@ def test_cf_daily_quota_error_closes_todays_budget(rt, monkeypatch):
     with pytest.raises(llm.LLMError):
         llm.complete("TASK: x")
     assert rt.ledger().cf_left() == 0
+
+
+def test_gemini_overload_tries_next_gemini_model_before_cloudflare(rt, monkeypatch):
+    from sf.config import Config
+    rt.set(cfg=Config(gemini_key="g", cf_account="a", cf_token="t", data_dir=rt.cfg().data_dir), ledger=rt.ledger())
+    monkeypatch.setattr(llm.time, "sleep", lambda s: None)
+    tried = []
+
+    def gem(prompt, want_json, images, temperature, model):
+        tried.append(model)
+        if model == llm.GEMINI_MODELS[0]:
+            raise llm._Retryable("gemini 503 high demand")
+        return "from " + model
+    monkeypatch.setattr(llm, "_gemini", gem)
+    monkeypatch.setattr(llm, "_cloudflare", lambda *a: "cloudflare")
+    assert llm.complete("TASK: x") == "from " + llm.GEMINI_MODELS[1]
+    assert tried[0] == llm.GEMINI_MODELS[0] and tried.count(llm.GEMINI_MODELS[0]) == 1
+
+
+def test_gemini_overload_everywhere_waits_and_retries_rounds(rt, monkeypatch):
+    from sf.config import Config
+    rt.set(cfg=Config(gemini_key="g", cf_account="a", cf_token="t", data_dir=rt.cfg().data_dir), ledger=rt.ledger())
+    slept = []
+    monkeypatch.setattr(llm.time, "sleep", lambda s: slept.append(s))
+    calls = []
+
+    def gem(prompt, want_json, images, temperature, model):
+        calls.append(model)
+        if len(calls) <= len(llm.GEMINI_MODELS):
+            raise llm._Retryable("gemini 503")
+        return "second round"
+    monkeypatch.setattr(llm, "_gemini", gem)
+    monkeypatch.setattr(llm, "_cloudflare", lambda *a: "cloudflare")
+    assert llm.complete("TASK: x") == "second round" and slept

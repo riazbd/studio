@@ -12,7 +12,9 @@ from PIL import Image
 
 from sf import runtime
 
-GEMINI_MODEL = os.environ.get("SF_GEMINI_MODEL", "gemini-flash-latest")
+# tried in order; an overloaded (503), rate-limited (429) or retired (404) model moves on to the next one
+GEMINI_ROUNDS = 3
+GEMINI_MODELS = os.environ.get("SF_GEMINI_MODELS", "gemini-3.5-flash,gemini-3.8-flash,gemini-flash-latest,gemini-3.5-flash-lite,gemini-flash-lite-latest").split(",")
 CF_MODEL = "@cf/meta/llama-4-scout-17b-16e-instruct"
 # Workers AI pricing for Llama 4 Scout, in neurons per token ($0.27 / $0.85 per M tokens at $0.011 per 1k neurons)
 CF_NEURONS_IN, CF_NEURONS_OUT = 24545 / 1e6, 77273 / 1e6
@@ -49,18 +51,29 @@ def parse_json(text: str):
     return json.loads(text[start:end + 1], strict=False)
 
 
-def _gemini(prompt, want_json, image_paths, temperature):
+def keyed(res, key: str) -> dict:
+    """Models sometimes return the bare list (or a differently named key) instead of {key: [...]}."""
+    if isinstance(res, list):
+        return {key: res}
+    if isinstance(res, dict) and key not in res:
+        lists = [v for v in res.values() if isinstance(v, list)]
+        if len(lists) == 1:
+            return {**res, key: lists[0]}
+    return res if isinstance(res, dict) else {key: []}
+
+
+def _gemini(prompt, want_json, image_paths, temperature, model):
     key = runtime.cfg().gemini_key
     parts = [{"text": prompt}] + [{"inline_data": {"mime_type": "image/jpeg", "data": _jpeg_b64(p)}}
                                   for p in image_paths]
     gen = {"temperature": temperature}
     if want_json:
         gen["responseMimeType"] = "application/json"
-    r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent",
+    r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
                       headers={"x-goog-api-key": key}, json={"contents": [{"parts": parts}], "generationConfig": gen},
-                      timeout=240)
-    if r.status_code == 429 or r.status_code >= 500:
-        raise _Retryable(f"gemini {r.status_code}")
+                      timeout=180)
+    if r.status_code in (404, 429) or r.status_code >= 500:
+        raise _Retryable(f"gemini {model} {r.status_code}")
     if r.status_code != 200:
         raise LLMError(f"gemini {r.status_code}: {r.text[:300]}")
     cands = r.json().get("candidates") or []
@@ -108,24 +121,32 @@ class _Retryable(LLMError):
 def complete(prompt: str, *, json_schema: dict | None = None, image_paths=(), temperature: float = 0.8):
     """Returns text, or parsed JSON when json_schema is given (the schema is descriptive; prompts carry the shape)."""
     want_json = json_schema is not None
-    providers = ([_gemini] if runtime.cfg().gemini_key else []) + [_cloudflare]
+    images = list(image_paths)
     last = None
-    for provider in providers:
-        for attempt in range(3):
-            try:
-                text = provider(prompt, want_json, list(image_paths), temperature)
-                return parse_json(text) if want_json else text.strip()
-            except _Retryable as e:
-                last = e
-                time.sleep(min(60, 8 * (attempt + 1)))
-            except QuotaExhausted as e:
-                last = e
+    if runtime.cfg().gemini_key:
+        for rnd in range(GEMINI_ROUNDS):  # Gemini overload (503) is usually over in a minute or two
+            busy = False
+            for model in GEMINI_MODELS:  # one try per model, then the next
+                try:
+                    text = _gemini(prompt, want_json, images, temperature, model)
+                    return parse_json(text) if want_json else text.strip()
+                except (_Retryable, requests.RequestException) as e:
+                    last, busy = e, True
+                except (LLMError, json.JSONDecodeError) as e:
+                    last = e
+            if not busy or rnd == GEMINI_ROUNDS - 1:
                 break
-            except (LLMError, json.JSONDecodeError, requests.RequestException) as e:
-                last = e
-                if provider is _gemini:
-                    break  # non-retryable on Gemini: go to the fallback
-                time.sleep(3)
+            time.sleep(30 * (rnd + 1))
+    for attempt in range(3):
+        try:
+            text = _cloudflare(prompt, want_json, images, temperature)
+            return parse_json(text) if want_json else text.strip()
+        except QuotaExhausted as e:
+            last = e
+            break
+        except (LLMError, json.JSONDecodeError, requests.RequestException) as e:
+            last = e
+            time.sleep(min(60, 8 * (attempt + 1)))
     if isinstance(last, QuotaExhausted):
         raise QuotaExhausted(f"all providers out of quota: {last}")
     raise LLMError(f"all providers failed: {last}")

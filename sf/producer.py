@@ -100,7 +100,7 @@ def clip_qa(sc: Script, clips: dict[str, Path], qa_dir: Path) -> dict[str, float
         try:
             res = llm.complete(prompt("qa_clips", legend="\n".join(legend)), json_schema={"results": []},
                                image_paths=images, temperature=0.1)
-            for r in res.get("results", []):
+            for r in llm.keyed(res, "results").get("results", []):
                 if r.get("clip") in clips:
                     scores[r["clip"]] = float(r.get("score", 10))
         except (llm.LLMError, ValueError, TypeError) as e:

@@ -102,12 +102,14 @@ def pick(kind: str, store) -> dict:
            else "a long horizontal video of 8-12 minutes in chapters, so the story needs real depth")
     res = llm.complete(prompt("story", format=fmt, made="\n".join(made[-300:]) or "(nothing yet)",
                               outliers="\n".join(outliers()[:60]) or "(no data)"), json_schema={"ideas": []})
+    res = llm.keyed(res, "ideas")
     ideas = [i for i in res.get("ideas", []) if i.get("title") and not is_duplicate(i["title"], made)]
     if ideas and made:
         dup = llm.complete(prompt("same_story", made="\n".join(made[-300:]),
                                   ideas="\n".join(f"{n}. {i['title']}: {i.get('summary', '')}"
                                                   for n, i in enumerate(ideas))),
                            json_schema={"duplicates": []}, temperature=0.1)
+        dup = llm.keyed(dup, "duplicates")
         drop = set(dup.get("duplicates", []))
         ideas = [i for n, i in enumerate(ideas) if n not in drop]
 

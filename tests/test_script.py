@@ -143,3 +143,18 @@ def test_long_beats_too_long_for_a_clip_get_a_pan():
     assert all(not b.animate for b in sc.beats if len(b.words.split()) > script.MAX_ANIMATED_WORDS)
     frac = sum(b.animate for b in sc.beats) / len(sc.beats)
     assert script.ANIMATE_FRAC[0] <= frac <= script.ANIMATE_FRAC[1]
+
+
+def test_beats_accept_a_bare_list(fake_llm):
+    good = make()
+    fake_llm(script_short={"title": "T", "narration": good.narration, "cast": CAST, "music": "piano"},
+             beats=[b.__dict__ for b in good.beats], lint=[])
+    assert len(script.write(_story(), "short").beats) == 20
+
+
+def test_beat_cast_names_are_case_insensitive(fake_llm):
+    good = make()
+    shouted = [{**b.__dict__, "cast": ["HACHI"]} for b in good.beats]
+    fake_llm(script_short={"title": "T", "narration": good.narration, "cast": {"Hachi": CAST["hachi"]}, "music": "p"},
+             beats={"beats": shouted}, lint={"problems": []})
+    assert script.write(_story(), "short").beats[0].cast == ["hachi"]

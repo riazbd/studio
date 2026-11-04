@@ -114,7 +114,7 @@ def qa(sc: Script, items: list[dict], refs: dict[str, Path]) -> dict[tuple[str, 
         try:
             res = llm.complete(prompt("qa_keys", legend="\n".join(legend)), json_schema={"results": []},
                                image_paths=images, temperature=0.1)
-            for r in res.get("results", []):
+            for r in llm.keyed(res, "results").get("results", []):
                 key = index.get(int(r.get("image", -1)))
                 if key:
                     scores[key] = float(r.get("score", 0))
@@ -172,7 +172,7 @@ def qa_cast(name: str, desc: str, paths: list[Path]) -> int:
     try:
         res = llm.complete(prompt("qa_keys", legend=f"Character sheet for {name.upper()}: {desc}\n{legend}"),
                            json_schema={"results": []}, image_paths=paths, temperature=0.1)
-        ranked = sorted(res.get("results", []), key=lambda r: -float(r.get("score", 0)))
+        ranked = sorted(llm.keyed(res, "results").get("results", []), key=lambda r: -float(r.get("score", 0)))
         return max(0, min(len(paths) - 1, int(ranked[0]["image"]) - 1)) if ranked else 0
     except (llm.LLMError, ValueError, TypeError, KeyError, IndexError):
         return 0
