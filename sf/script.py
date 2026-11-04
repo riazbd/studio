@@ -155,7 +155,8 @@ def _beats_from(res, chapter: int, locations: dict | None = None) -> list[Beat]:
     for b in res["beats"]:
         cam = str(b.get("camera") or "parallax").lower().replace("-", "_").replace(" ", "_")
         loc = str(b.get("location") or "").strip().lower()
-        out.append(Beat(id=str(b["id"]), words=str(b["words"]).strip(),
+        w = b["words"]
+        out.append(Beat(id=str(b["id"]), words=(" ".join(map(str, w)) if isinstance(w, list) else str(w)).strip(),
                         cast=[str(c).strip().lower() for c in (b.get("cast") or [])],
                         image=str(b["image"]), motion=str(b.get("motion", "")), animate=bool(b.get("animate", True)),
                         framing=str(b.get("framing", "medium")).lower(), chapter=chapter,

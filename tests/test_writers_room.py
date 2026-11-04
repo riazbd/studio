@@ -146,3 +146,8 @@ def test_factcheck_chapter_labels_are_not_narrated(room):
     fake.handlers["factcheck"] = fc
     sc = script.write({**STORY, "true_story": True, "sources": "x"}, "long")
     assert "Chapter" not in sc.narration and not any(b.words.startswith("Chapter") for b in sc.beats)
+
+
+def test_beat_words_given_as_a_list_are_joined():
+    res = {"beats": [{"id": "b01", "words": ["The", "grueling", "relay"], "cast": [], "image": "x", "motion": "y"}]}
+    assert script._beats_from(res, 0)[0].words == "The grueling relay"
