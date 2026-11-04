@@ -159,3 +159,21 @@ def camera_path(seconds: float, camera: str, fps: int = 30) -> list[tuple[float,
     n = max(1, round(seconds * fps))
     return [(z0 + (z1 - z0) * _ease(i / max(1, n - 1)), x0 + (x1 - x0) * _ease(i / max(1, n - 1)), 0.5)
             for i in range(n)]
+
+
+BUMPER = 2.5        # films open on the logo for this long before the narration starts
+END_SCREEN = 20.0   # and hold the last shot this long after it, for YouTube end-screen elements
+
+
+def offsets(kind: str) -> tuple[float, float]:
+    """Seconds before and after the narration: (lead, tail)."""
+    return (BUMPER, END_SCREEN) if kind == "long" else (0.0, 0.0)
+
+
+def segment_at(t: float, lead: float, story: float) -> tuple[str, float]:
+    """Which part of the film a time falls in, and the time inside that part."""
+    if t < lead:
+        return "bumper", t
+    if t < lead + story:
+        return "story", t - lead
+    return "end", t - lead - story

@@ -159,8 +159,10 @@ def step_music(store, v):
             starts.append(s)
     ends = starts[1:] + [total]
     captions = sc.music if isinstance(sc.music, list) else [sc.music] * len(starts)
+    tail = tl.offsets(v.kind)[1]  # the last track also plays under the end screen
     for c, (s, e) in enumerate(zip(starts, ends)):
-        render_local.music(v.id, captions[min(c, len(captions) - 1)], e - s + 4, f"music_{c}", seed=42 + c)
+        extra = tail if c == len(starts) - 1 else 0.0
+        render_local.music(v.id, captions[min(c, len(captions) - 1)], e - s + 4 + extra, f"music_{c}", seed=42 + c)
     return {"tracks": len(starts), "chapter_starts": starts}
 
 

@@ -95,7 +95,9 @@ cut_image = (
     .pip_install("numpy", "opencv-python-headless", "pillow", "scipy", "soundfile")
     .run_commands("mkdir -p /fonts && wget -q -O /fonts/Poppins-SemiBold.ttf "
                   "https://github.com/google/fonts/raw/main/ofl/poppins/Poppins-SemiBold.ttf"
-                  " && wget -q -O /fonts/Poppins-Bold.ttf https://github.com/google/fonts/raw/main/ofl/poppins/Poppins-Bold.ttf")
+                  " && wget -q -O /fonts/Poppins-Bold.ttf https://github.com/google/fonts/raw/main/ofl/poppins/Poppins-Bold.ttf"
+                  " && wget -q -O /fonts/Cinzel.ttf 'https://github.com/google/fonts/raw/main/ofl/cinzel/Cinzel%5Bwght%5D.ttf'")
+    .add_local_file(str(Path(__file__).resolve().parent.parent / "brand" / "logo_800x800.png"), "/brand/logo.png")
     .add_local_python_source("sf")
 )
 

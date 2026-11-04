@@ -263,18 +263,106 @@ class Captions:
         return out
 
 
+CINZEL = "/fonts/Cinzel.ttf"
+LOGO = "/brand/logo.png"
+CARD_S, CARD_FADE = 3.5, 0.6
+BG = (52, 24, 26)  # deep indigo (BGR) behind the bumper logo
+END_DIM = 0.55
+
+
+def card_alpha(local: float, dur: float = CARD_S, fade: float = CARD_FADE) -> float:
+    if local <= 0 or local >= dur:
+        return 0.0
+    return float(min(1.0, local / fade, (dur - local) / fade))
+
+
+def chapter_cards(plan: dict, windows) -> list[tuple[float, int, str]]:
+    """(start, chapter number, title) for the story chapters; the prologue and epilogue get no card."""
+    titles = plan.get("chapters") or []
+    out = []
+    for c, start in enumerate(chapter_starts(plan, windows)):
+        if 0 < c < len(titles) and titles[c] not in ("Prologue", "Epilogue"):
+            out.append((start, c, titles[c]))
+    return out
+
+
+def _font(path: str, px: int, variation: str | None = None):
+    try:
+        f = ImageFont.truetype(path, px)
+        if variation:
+            f.set_variation_by_name(variation)
+        return f
+    except OSError:
+        return ImageFont.truetype(FONT, px)
+
+
+class TextCard:
+    """Centered text with a soft shadow, rendered once, alpha-blended onto frames."""
+
+    def __init__(self, lines: list[tuple[str, int]], size, y_frac: float, font_path: str = CINZEL,
+                 color=(255, 246, 228)):
+        w, h = size
+        layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        ld = ImageDraw.Draw(layer)
+        y = int(h * y_frac)
+        placed = []
+        for text, px in lines:
+            f = _font(font_path, px, "Bold" if px > 40 else "Regular")
+            x = (w - ld.textlength(text, font=f)) / 2
+            placed.append((x, y, text, f))
+            y += int(px * 1.45)
+        for x, y0, text, f in placed:
+            ld.text((x + 3, y0 + 4), text, font=f, fill=(10, 8, 30, 190))
+        layer = layer.filter(ImageFilter.GaussianBlur(7))
+        top = ImageDraw.Draw(layer)
+        for x, y0, text, f in placed:
+            top.text((x, y0), text, font=f, fill=color + (255,))
+        a = np.asarray(layer).astype(np.float32)
+        self.rgb, self.alpha = a[:, :, 2::-1], a[:, :, 3:] / 255.0
+
+    def draw(self, frame: np.ndarray, strength: float) -> np.ndarray:
+        if strength <= 0:
+            return frame
+        al = self.alpha * strength
+        return (frame.astype(np.float32) * (1 - al) + self.rgb * al).astype(np.uint8)
+
+
+def bumper_frame(size) -> np.ndarray:
+    w, h = size
+    frame = np.full((h, w, 3), BG, np.uint8)
+    try:
+        logo = Image.open(LOGO).convert("RGB")
+        side = int(h * 0.42)
+        logo = logo.resize((side, side), Image.LANCZOS)
+        mask = Image.new("L", (side * 4, side * 4), 0)
+        ImageDraw.Draw(mask).ellipse((0, 0, side * 4, side * 4), fill=255)
+        mask = np.asarray(mask.resize((side, side), Image.LANCZOS)).astype(np.float32)[:, :, None] / 255
+        x0, y0 = (w - side) // 2, int(h * 0.16)
+        region = frame[y0:y0 + side, x0:x0 + side].astype(np.float32)
+        frame[y0:y0 + side, x0:x0 + side] = (region * (1 - mask) + np.asarray(logo)[:, :, ::-1] * mask).astype(np.uint8)
+    except OSError:
+        pass
+    return TextCard([("FADING LIGHT TALES", int(h * 0.065))], size, 0.66).draw(frame, 1.0)
+
+
 def assemble(d: Path, plan: dict, kind: str, opts: dict) -> dict:
     W, H = SIZES[kind]
     meta = json.loads((d / "voice.json").read_text())
     voice, sr = _mono(d / "voice.wav")
     total = len(voice) / sr + 0.6
+    lead, tail = tl.offsets(kind)
     beats = plan["beats"]
     windows = tl.beat_windows(meta["words"], [max(1, len(tokens(b["words"]))) for b in beats], total,
                               [b["words"] for b in beats])
-    mix = mix_audio(d, voice, sr, plan, kind, windows, total, sfx_root=Path(opts.get("sfx_root", SFX_ROOT)))
+    mix = mix_audio(d, voice, sr, plan, kind, windows, total + tail, sfx_root=Path(opts.get("sfx_root", SFX_ROOT)))
+    mix = np.concatenate([np.zeros(int(lead * sr), np.float32), mix])
     sf.write(str(d / "mix.wav"), np.clip(mix, -1, 1), sr)
     caps = Captions(tl.chunk_captions(meta["words"]), (W, H)) if opts.get("captions", kind == "short") else None
     first_of_chapter = {i for i, b in enumerate(beats) if i and b.get("chapter", 0) != beats[i - 1].get("chapter", 0)}
+    cards = [(s, TextCard([(f"Chapter {c}", int(H * 0.03)), (title, int(H * 0.058))], (W, H), 0.70))
+             for s, c, title in chapter_cards(plan, windows)] if kind == "long" else []
+    end_card = TextCard([(opts["end_card"], int(H * 0.034))], (W, H), 0.42) if opts.get("end_card") else None
+    bumper = bumper_frame((W, H)) if lead else None
     out = d / "final.mp4"
     enc = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}",
                             "-r", str(FPS), "-i", "-", "-i", str(d / "mix.wav"), "-c:v", "libx264", "-preset",
@@ -286,10 +374,15 @@ def assemble(d: Path, plan: dict, kind: str, opts: dict) -> dict:
     vig = vignette((W, H)) if graded else None
     # seconds of cross-dissolve at every beat change: hard cuts for Shorts, soft for long videos
     scene_dissolve = float(opts.get("dissolve", 0.25 if kind == "long" else 0.0))
-    src, cur, prev_last, overflow = None, -1, None, []
-    for k in range(int(total * FPS)):
-        t = k / FPS
-        i = max(j for j, (s, _) in enumerate(windows) if s <= t + 1e-9)
+    src, cur, prev_last, overflow, last = None, -1, None, [], None
+    for k in range(int((lead + total + tail) * FPS)):
+        part, tp = tl.segment_at(k / FPS, lead, total)
+        if part == "bumper":
+            a = min(1.0, tp / 0.5, (lead - tp) / 0.6)
+            enc.stdin.write(np.ascontiguousarray((bumper * max(0.0, a)).astype(np.uint8)).tobytes())
+            continue
+        t = tp if part == "story" else total + tp
+        i = max(j for j, (s, _) in enumerate(windows) if s <= min(t, total - 1e-6) + 1e-9)
         if i != cur:
             if src is not None:
                 prev_last = last
@@ -304,11 +397,17 @@ def assemble(d: Path, plan: dict, kind: str, opts: dict) -> dict:
         last = frame
         if lut is not None:
             frame = (cv2.LUT(frame, lut) * vig).astype(np.uint8)
-        if caps:
+        if part == "end":
+            frame = (frame * (1 - (1 - END_DIM) * min(1.0, tp / 2.0))).astype(np.uint8)
+        for s0, card in cards:
+            frame = card.draw(frame, card_alpha(t - s0))
+        if end_card is not None and part == "story":
+            frame = end_card.draw(frame, card_alpha(t - (total - 2.4), dur=2.4, fade=0.3))
+        if caps and part == "story":
             frame = caps.draw(frame, t)
         enc.stdin.write(np.ascontiguousarray(frame).tobytes())
     enc.stdin.close()
     if enc.wait():
         raise RuntimeError("ffmpeg failed")
-    return {"path": "final.mp4", "seconds": round(total, 2), "overflow": overflow,
-            "beats": [round(e - s, 2) for s, e in windows]}
+    return {"path": "final.mp4", "seconds": round(lead + total + tail, 2), "lead": lead, "story": round(total, 2),
+            "overflow": overflow, "beats": [round(e - s, 2) for s, e in windows]}
