@@ -6,7 +6,7 @@ from pathlib import Path
 
 from datetime import datetime, timedelta, timezone
 
-from sf import cf_image, jsonio, keys, llm, meta, render_local, runtime, script, story, telegram, thumb
+from sf import cf_image, jsonio, keys, llm, meta, render_local, runtime, script, sfx, sound, story, telegram, thumb
 from sf import timeline as tl
 from sf.render_local import BudgetWait
 from sf.script import Script, prompt, tokens
@@ -159,6 +159,21 @@ def step_music(store, v):
     return {"tracks": len(starts), "chapter_starts": starts}
 
 
+def step_sound(store, v):
+    """Films: ambience beds per scene and spot effects from the Sonniss library (sf.sound), read by the cut."""
+    if v.kind != "long":
+        return {"skipped": "short"}
+    index = sfx.load_index()
+    if not index:
+        return {"skipped": "no sound library yet"}
+    sc = _script(store, v)
+    p = sound.plan([b.__dict__ for b in sc.beats], v.steps["voice"]["windows"], index)
+    path = store.workdir(v) / "sound.json"
+    path.write_text(sound.dumps(p))
+    render_local.upload_files(v.id, {"sound.json": path})
+    return {"beds": len(p["beds"]), "spots": len(p["spots"])}
+
+
 def step_cut(store, v):
     sc = _script(store, v)
     res = render_local.cut(v.id, sc.to_dict(), v.kind, v.steps["voice"]["seconds"])
@@ -184,7 +199,7 @@ def step_meta(store, v):
 
 
 STEP_FNS = {"story": step_story, "script": step_script, "cast": step_cast, "keys": step_keys, "voice": step_voice,
-            "motion": step_motion, "music": step_music, "cut": step_cut, "meta": step_meta}
+            "motion": step_motion, "music": step_music, "sound": step_sound, "cut": step_cut, "meta": step_meta}
 
 
 # ---------------------------------------------------------------- scheduling

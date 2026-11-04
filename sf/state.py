@@ -7,7 +7,7 @@ from pathlib import Path
 from sf import jsonio
 
 # voice comes before motion: clip lengths are rendered to fit each beat's narration window
-STEPS = ["story", "script", "cast", "keys", "voice", "motion", "music", "cut", "meta", "upload"]
+STEPS = ["story", "script", "cast", "keys", "voice", "motion", "music", "sound", "cut", "meta", "upload"]
 
 
 @dataclass

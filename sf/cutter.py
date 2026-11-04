@@ -16,8 +16,12 @@ FPS = 30
 SIZES = {"short": (1080, 1920), "long": (1920, 1080)}
 FONT = "/fonts/Poppins-SemiBold.ttf"
 DISSOLVE = 0.4
-MUSIC_GAIN = 0.22
+MUSIC_GAIN = 0.3     # before ducking: about 0.13 under the narrator, fuller in pauses
 XFADE = 2.0
+DUCK_DEPTH = 0.55
+BED_GAIN, SPOT_GAIN = 0.14, 0.35
+BED_LEAD, BED_TAIL = 0.5, 0.3  # J-cut: the next scene's ambience starts before its picture
+SFX_ROOT = Path("/models/sfx")
 
 
 def grade_lut() -> np.ndarray:
@@ -61,13 +65,76 @@ def chapter_starts(plan: dict, windows) -> list[float]:
     return starts
 
 
-def mix_audio(d: Path, voice: np.ndarray, sr: int, plan: dict, kind: str, windows, total: float) -> np.ndarray:
+def duck(voice: np.ndarray, sr: int, depth: float = DUCK_DEPTH, attack: float = 0.15, release: float = 0.4,
+         thresh: float = 0.02) -> np.ndarray:
+    """Gain for music and ambience: 1 in silence, 1 - depth while the narrator speaks (smooth attack/release)."""
+    if not len(voice):
+        return np.ones(0, np.float32)
+    win = max(1, int(sr * 0.02))
+    env = np.sqrt(np.convolve(voice.astype(np.float32) ** 2, np.ones(win, np.float32) / win, mode="same"))
+    on = (env > thresh * (np.abs(voice).max() + 1e-9)).astype(np.float32)
+    hop = max(1, int(sr * 0.01))
+    steps = on[::hop]
+    out = np.empty_like(steps)
+    ka, kr = 1 - np.exp(-hop / (sr * attack)), 1 - np.exp(-hop / (sr * release))
+    g = 0.0
+    for i, x in enumerate(steps):
+        g += (x - g) * (ka if x > g else kr)
+        out[i] = g
+    return (1 - depth * np.repeat(out, hop)[:len(voice)]).astype(np.float32)
+
+
+def _loop(a: np.ndarray, n: int, sr: int, xf: float = 1.0) -> np.ndarray:
+    """Extend a bed to n samples by repeating it with a crossfade."""
+    if len(a) >= n or not len(a):
+        return a[:n]
+    k = min(int(xf * sr), len(a) // 3)
+    out = a.copy()
+    ramp = np.linspace(0, 1, k, dtype=np.float32)
+    while len(out) < n:
+        out = np.concatenate([out[:len(out) - k], out[len(out) - k:] * (1 - ramp) + a[:k] * ramp, a[k:]])
+    return out[:n]
+
+
+def _sound(d: Path, sr: int, n: int, sfx_root: Path) -> tuple[np.ndarray, np.ndarray]:
+    """Ambience beds (ducked later) and spot effects from sound.json; silence when there is none."""
+    beds, spots = np.zeros(n, np.float32), np.zeros(n, np.float32)
+    p = d / "sound.json"
+    if not p.exists():
+        return beds, spots
+    cues = json.loads(p.read_text())
+    for c in cues.get("beds", []):
+        try:
+            a, _ = _mono(sfx_root / c["file"], sr)
+        except (OSError, RuntimeError):
+            continue
+        i0 = max(0, int((c["start"] - BED_LEAD) * sr))
+        i1 = min(n, int((c["end"] + BED_TAIL) * sr))
+        if i1 <= i0:
+            continue
+        seg = _loop(a / (np.abs(a).max() + 1e-9) * BED_GAIN, i1 - i0, sr)
+        beds[i0:i0 + len(seg)] += seg * _env(len(seg), sr, 0.8, 0.8)
+    for c in cues.get("spots", []):
+        try:
+            a, _ = _mono(sfx_root / c["file"], sr)
+        except (OSError, RuntimeError):
+            continue
+        i0 = int(c["at"] * sr)
+        seg = (a / (np.abs(a).max() + 1e-9) * SPOT_GAIN)[:max(0, n - i0)]
+        spots[i0:i0 + len(seg)] += seg * _env(len(seg), sr, 0.01, 0.3)
+    return beds, spots
+
+
+def mix_audio(d: Path, voice: np.ndarray, sr: int, plan: dict, kind: str, windows, total: float,
+              sfx_root: Path = SFX_ROOT) -> np.ndarray:
     n = int(total * sr)
     mix = np.zeros(n, np.float32)
     mix[:len(voice)] = voice[:n] / (np.abs(voice).max() + 1e-9) * 0.9
     tracks = sorted(d.glob("music_*.flac"), key=lambda p: int(p.stem.split("_")[1]))
-    if not tracks:
+    beds, spots = _sound(d, sr, n, Path(sfx_root))
+    if not tracks and not beds.any() and not spots.any():
         return mix
+    music = np.zeros(n, np.float32)
     starts = chapter_starts(plan, windows) if kind == "long" else [0.0]
     for k, path in enumerate(tracks[:len(starts)]):
         bed, _ = _mono(path, sr)
@@ -77,8 +144,11 @@ def mix_audio(d: Path, voice: np.ndarray, sr: int, plan: dict, kind: str, window
         seg = bed[:int((b - a) * sr)]
         seg = seg * _env(len(seg), sr, XFADE if k else 1.0, XFADE if k < len(starts) - 1 else 1.5)
         i0 = int(a * sr)
-        mix[i0:i0 + len(seg)] += seg[:n - i0]
-    return mix
+        music[i0:i0 + len(seg)] += seg[:n - i0]
+    gain = np.ones(n, np.float32)
+    g = duck(mix[:min(n, len(voice))], sr)
+    gain[:len(g)] = g
+    return mix + (music + beds) * gain + spots
 
 
 def _cover(img: np.ndarray, w: int, h: int, zoom: float = 1.0, cx: float = 0.5, cy: float = 0.5) -> np.ndarray:
@@ -171,7 +241,8 @@ def assemble(d: Path, plan: dict, kind: str, opts: dict) -> dict:
     beats = plan["beats"]
     windows = tl.beat_windows(meta["words"], [max(1, len(tokens(b["words"]))) for b in beats], total,
                               [b["words"] for b in beats])
-    sf.write(str(d / "mix.wav"), np.clip(mix_audio(d, voice, sr, plan, kind, windows, total), -1, 1), sr)
+    mix = mix_audio(d, voice, sr, plan, kind, windows, total, sfx_root=Path(opts.get("sfx_root", SFX_ROOT)))
+    sf.write(str(d / "mix.wav"), np.clip(mix, -1, 1), sr)
     caps = Captions(tl.chunk_captions(meta["words"]), (W, H)) if opts.get("captions", kind == "short") else None
     first_of_chapter = {i for i, b in enumerate(beats) if i and b.get("chapter", 0) != beats[i - 1].get("chapter", 0)}
     out = d / "final.mp4"

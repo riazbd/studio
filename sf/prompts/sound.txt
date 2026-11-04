@@ -1,0 +1,10 @@
+TASK: sound
+You are the sound designer of a hand-painted animated film. For every scene pick the background ambience
+recording, and for every spot pick the sound effect, from the numbered library files below (file names describe
+the recordings). Pick -1 when no file fits: a wrong sound is worse than none (no modern traffic in a 1930s scene,
+no seagulls in a forest, no music, no voices that speak words).
+
+$cues
+
+Return JSON {"beds": [pick for scene 0, pick for scene 1, ...], "spots": [pick for spot 0, pick for spot 1, ...]}
+with one number per scene and per spot, in order.
