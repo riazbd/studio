@@ -8,6 +8,10 @@ $narration
 Cast (refer to them only by their KEY IN CAPITALS in "image", e.g. HACHI; never describe their looks again, a
 reference image does that):
 $cast
+
+Locations (refer to them by key in "location"; a reference painting of each place is used):
+$locations
+$chapter_note
 $feedback
 Rules for every beat:
 - "words": the exact narration words this shot covers. Joining all beats' words in order must give back the narration
@@ -28,7 +32,17 @@ Rules for every beat:
   in a row. Open with the most striking image of the story.
 - "animate": true when the shot has clear physical action worth animating (walking, running, falling snow, a train
   arriving, water), false for calm shots that only need a slow camera move.
+- "location": the key of the place this shot happens in, from the list above ("" if none fits).
+- "expression": for every visible character, the face and body language this moment needs, matching the
+  narration ("hachi: ears down, sad eyes, lying still; professor: tired gentle smile"). "" when nobody is visible.
+- "camera": how the still shot moves: "parallax" (gentle depth move, the default), "push_in" (slowly closer, for
+  tension or a realisation), "pull_out" (slowly away, for endings and loneliness), "pan_left" / "pan_right"
+  (following travel or revealing a place), "static" (a held, quiet moment).
+- "ambience": the background sound of the place in a few words ("busy 1930s train station", "night forest with
+  crickets", "gentle rain on a roof"); repeat it while the scene stays in the same place.
+- "sfx": one short sound that happens in this shot ("a train whistle", "a door slides shut", "a dog barks
+  once"), or "" for none. Most shots have none.
 
 Return JSON:
 {"beats": [{"id": "b01", "words": "...", "cast": ["key"], "image": "...", "motion": "...", "framing": "wide",
-  "animate": true}]}
+  "animate": true, "location": "key", "expression": "...", "camera": "parallax", "ambience": "...", "sfx": ""}]}

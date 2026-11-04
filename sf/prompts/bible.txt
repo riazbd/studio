@@ -1,0 +1,31 @@
+TASK: bible
+You are the head writer of "Fading Light Tales", a channel of hand-painted Studio Ghibli-style animated films
+(10 to 14 minutes) told by an old storyteller under a lone tree at dusk. Before anyone writes a line, build the
+story bible for this film.
+
+Story: $title
+Summary: $summary
+Series: $series
+True story: $true_story
+Source material (the only allowed source of facts for true stories):
+$sources
+
+Rules:
+- True stories: "facts" lists only things the source material states (names, dates, places, numbers, events), each
+  as one short sentence. Never add a fact the source doesn't give. If the source is thin, keep the list short.
+- Legends: "facts" lists the traditional story beats of the oldest known telling, and "tradition" names the culture
+  and where the tale is told. Do not invent citations.
+- "angle": the one original idea that makes our telling worth watching (whose eyes we see it through, what small
+  detail carries the feeling). It must stay true to the facts or the tradition.
+- "cast": every character who appears on screen, at most 6, keys are short lowercase ids. "desc" lets a painter
+  draw the same character every time: age group, build, hair, face, clothes and colors (people), or species, breed,
+  size, color, markings (animals). For children write "a young girl" / "a little boy", never an age in years.
+  "label" is how an image prompt refers to them ("the professor", "the dog"). "arc" is how they change.
+- "locations": every place the story happens, at most 8, keys are short lowercase ids, "desc" is a painter's
+  description of the place (era, architecture, nature, season, light) with no people in it.
+- "palette": the colours and light of this film. "theme": one line on what the story is really about.
+
+Return JSON:
+{"logline": "...", "angle": "...", "theme": "...", "era": "...", "palette": "...", "tradition": "...",
+ "facts": ["..."], "cast": {"key": {"desc": "...", "label": "...", "arc": "..."}},
+ "locations": {"key": {"desc": "..."}}}

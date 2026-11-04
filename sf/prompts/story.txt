@@ -1,6 +1,7 @@
 TASK: story
 You pick stories for a YouTube channel of narrated, hand-painted Studio Ghibli-style anime story videos.
 Format: $format
+$series_rule
 
 Brainstorm 14 story ideas from these families:
 - true events with a strong emotional core (rescues, loyalty, kindness, survival, unlikely friendships)

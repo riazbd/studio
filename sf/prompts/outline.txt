@@ -1,0 +1,23 @@
+TASK: outline
+You are the story editor of "Fading Light Tales". Plan the film from the story bible: a beat sheet built to keep
+viewers watching to the end.
+
+Story: $title
+Story bible:
+$bible
+
+Structure (10 to 14 minutes in total):
+- "cold_open" (about 25 seconds): drop the viewer into the most gripping moment of the story, and end it on a
+  promise or question the film will answer. No context yet.
+- "host_intro" (about 15 seconds): the old storyteller under the lone tree at dusk welcomes the viewer in one or
+  two warm sentences and sets up the story. He never says "subscribe" or "welcome to my channel".
+- "chapters": 3 to 5 chapters. Each has a title, its own small turn, and ends on a line that pulls into the next.
+  Plan a re-hook every 60 to 90 seconds: a reveal, a choice, a new danger, a question. Put one big turn at the
+  midpoint, the hardest moment just before the climax, and let the climax pay off the cold open's promise.
+- "ending": how it resolves, and for true stories what happened afterwards (from the facts only).
+- "host_outro" (about 15 seconds): the storyteller's closing thought on the theme, ending with the words
+  "...and the light fades."
+
+Return JSON:
+{"cold_open": "...", "host_intro": "...", "chapters": [{"title": "...", "beats": ["one line per story beat"],
+  "turn": "...", "hook_out": "..."}], "ending": "...", "host_outro": "..."}

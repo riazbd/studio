@@ -1,31 +1,31 @@
 TASK: script_long
-You write narration for a long YouTube video (8 to 12 minutes) on a channel of hand-painted Studio Ghibli-style anime
-story videos, read by a deep, slow, cinematic male narrator.
+You write the narration of a "Fading Light Tales" film: a hand-painted Studio Ghibli-style animated story, read by
+one deep, slow, warm male voice, the old storyteller. Follow the outline and the story bible.
 
 Story: $title
-Summary: $summary
+Story bible:
+$bible
+Outline:
+$outline
 True story: $true_story
-Source material (stick to it for facts):
-$sources
 
-Write the narration in 3 to 5 chapters.
-- 1,200 to 1,500 words in total. Count them.
-- The opening paragraph (first ~40 words) is a cold open: the most gripping moment of the story, then "But to understand
-  how we got here, we have to go back..." or similar, so viewers stay.
-- Each chapter has a short title and its own small arc, and ends on a line that pulls into the next.
-- The ending lands with a feeling and one line of what happened afterwards (true stories).
-- Short, plain spoken sentences. Concrete nouns and actions that can be painted. Years and numbers written as digits.
-- No questions to the viewer, no "subscribe", no emojis, no dialogue in quotes.
-- For true stories, only facts in the source material. Use "nearly", "about" or "legend says" for anything uncertain.
+Write:
+- "prologue": the cold open (about 60 words, the gripping moment and its promise), then the storyteller's short
+  host intro (about 35 words, spoken under the lone tree at dusk). Together 80 to 110 words.
+- "chapters": the 3 to 5 chapters of the outline. 1,250 to 1,700 words across all chapters. Count them.
+- "epilogue": the ending and what happened afterwards (true stories), then the storyteller's closing thought,
+  ending with "...and the light fades." 70 to 110 words.
+- Every chapter has a "title" and a "music" caption: an instrumental mood (instruments, tempo, feeling) ending with
+  "instrumental, no vocals". "host_music" is the caption for the prologue and epilogue.
 
-Then describe the cast: every character who appears on screen, at most 5. Keys are short lowercase ids. "desc" lets a
-painter draw the same character every time: age group, build, hair, face, clothes and colors (people), or breed, color,
-markings (animals). For children write "a young girl" / "a little boy", never an age in years. "label" is how the image
-prompt refers to them ("the professor", "the dog").
-
-Each chapter also gets a music caption: an instrumental mood (instruments, tempo, feeling), ending with
-"instrumental, no vocals".
+Style:
+- Short, plain spoken sentences with rhythm. Vary sentence length. Concrete nouns and actions that can be painted:
+  weather, light, hands, objects, animals, places. Show feelings through what people do.
+- Years and numbers as digits. No questions to the viewer, no "subscribe", no emojis, no dialogue in quotes.
+- For true stories, only facts from the bible. Use "nearly", "about" or "legend says" for anything uncertain.
+- Avoid formula: no "little did they know", no "but then everything changed", no fake cliffhangers, no forced
+  tears. Earn every feeling.
 
 Return JSON:
-{"title": "...", "chapters": [{"title": "...", "narration": "...", "music": "..."}],
- "cast": {"key": {"desc": "...", "label": "..."}}}
+{"title": "...", "prologue": "...", "chapters": [{"title": "...", "narration": "...", "music": "..."}],
+ "epilogue": "...", "host_music": "..."}

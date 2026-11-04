@@ -12,19 +12,36 @@ from sf import llm
 from sf.timeline import tokens  # noqa: F401 - re-exported for callers
 
 PROMPTS = Path(__file__).parent / "prompts"
-WORDS = {"short": (90, 130), "long": (1100, 1600)}
+WORDS = {"short": (90, 130), "long": (1400, 1900)}
 BEAT_WORDS = {"short": (2, 12), "long": (4, 28)}
-ANIMATE_FRAC = (0.25, 0.45)
+ANIMATE_FRAC = (0.2, 0.36)  # films: Wan for action beats only, parallax for the rest
+ANIMATE_TARGET = 0.3
 # one Wan clip is at most 81 frames (~5 s, ~6.6 s with stretch and hold); longer beats get a slow pan instead
 MAX_ANIMATED_WORDS = 14
 FRAMINGS = {"close", "medium", "wide"}
+CAMERAS = {"static", "push_in", "pull_out", "pan_left", "pan_right", "parallax"}
+RUBRIC = ("hook", "clarity", "emotion", "imagery", "pacing", "fidelity", "originality")
+CRITIC_ROUNDS = 2
+# the host of every film: fixed descriptions, so the cast library reuses the same reference sheet forever
+KEEPER = {"desc": "an old storyteller with a kind wrinkled face, a long white beard, small round spectacles, a deep "
+                  "indigo hooded wool coat and a small brass lantern at his side", "label": "the old storyteller"}
+HILL = {"desc": "a gentle green hilltop with one large round-crowned tree, a winding dirt path lined with small "
+                "glowing paper lanterns, rolling hills below, a huge golden setting sun and a dusk sky fading to "
+                "indigo"}
+HOST_NOTES = {
+    "Prologue": "This is the Prologue. It opens with the cold open (story scenes, the most gripping moment). The "
+                "storyteller's host lines that follow are shown with KEEPER sitting under the tree at location "
+                "\"hill\", lit by the sunset.",
+    "Epilogue": "This is the Epilogue. Its last lines are the storyteller's closing thought: show KEEPER under the "
+                "tree at location \"hill\"; the final shot is a wide shot of KEEPER and the tree as the sun sets.",
+}
 # Words the image and video models draw literally when they're meant as metaphors (the spike drew a spider).
 FIGURATIVE = re.compile(r"\b(spider\w*|snak(?:e|es|ed|ing)|bleed\w*|bled|explod\w*|swallow\w*|devour\w*)\b", re.I)
 SHORT_FORMAT = ("This is a vertical Short: each beat covers 3 to 9 words (2 to 3 seconds), split at natural phrase "
                 "breaks, so a new picture appears every 2 to 3 seconds.")
 LONG_FORMAT = ("This is one chapter of a long horizontal video: each beat covers 9 to 20 words (4 to 8 seconds). "
                "Mark about one beat in three \"animate\": true; an animated beat covers at most 14 words. "
-               "Use beat ids $prefix01, $prefix02, ...")
+               "Use beat ids ${prefix}01, ${prefix}02, ...")
 
 
 class PlanError(ValueError):
@@ -43,6 +60,11 @@ class Beat:
     animate: bool = True
     framing: str = "medium"
     chapter: int = 0
+    location: str = ""
+    expression: str = ""
+    camera: str = "parallax"
+    ambience: str = ""
+    sfx: str = ""
 
 
 @dataclass
@@ -56,6 +78,10 @@ class Script:
     chapters: list[str] = field(default_factory=list)
     true_story: bool = False
     teaser_of: str | None = None
+    locations: dict[str, dict] = field(default_factory=dict)  # key -> {"desc": ...}
+    bible: dict = field(default_factory=dict)
+    critic: dict = field(default_factory=dict)  # the writers' room scores of the narration that was kept
+    series: str = ""
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -117,20 +143,25 @@ def validate(sc: Script, lint: bool = True) -> None:
     if sc.kind == "long":
         frac = sum(b.animate for b in sc.beats) / len(sc.beats)
         if not ANIMATE_FRAC[0] <= frac <= ANIMATE_FRAC[1]:
-            raise PlanError(f"{frac:.0%} of beats animate; long videos need 25-45%")
+            raise PlanError(f"{frac:.0%} of beats animate; films need {ANIMATE_FRAC[0]:.0%}-{ANIMATE_FRAC[1]:.0%}")
     if lint:
         _lint(sc)
 
 
 # ---------- writing ----------
 
-def _beats_from(res, chapter: int) -> list[Beat]:
+def _beats_from(res, chapter: int, locations: dict | None = None) -> list[Beat]:
     out = []
     for b in res["beats"]:
+        cam = str(b.get("camera") or "parallax").lower().replace("-", "_").replace(" ", "_")
+        loc = str(b.get("location") or "").strip().lower()
         out.append(Beat(id=str(b["id"]), words=str(b["words"]).strip(),
                         cast=[str(c).strip().lower() for c in (b.get("cast") or [])],
                         image=str(b["image"]), motion=str(b.get("motion", "")), animate=bool(b.get("animate", True)),
-                        framing=str(b.get("framing", "medium")).lower(), chapter=chapter))
+                        framing=str(b.get("framing", "medium")).lower(), chapter=chapter,
+                        location=loc if locations and loc in locations else "",
+                        expression=str(b.get("expression") or ""), camera=cam if cam in CAMERAS else "parallax",
+                        ambience=str(b.get("ambience") or ""), sfx=str(b.get("sfx") or "")))
     return out
 
 
@@ -138,16 +169,28 @@ def _cast_text(cast: dict) -> str:
     return "\n".join(f"- {k.upper()}: {v['desc']}" for k, v in cast.items()) or "(no characters)"
 
 
-def _plan_chunk(narration: str, cast: dict, kind: str, chapter: int, attempts: int = 3) -> list[Beat]:
+def _locations_text(locations: dict) -> str:
+    return "\n".join(f"- {k}: {v['desc']}" for k, v in locations.items()) or "(none)"
+
+
+def _check_host(beats: list[Beat], title: str) -> None:
+    if title in HOST_NOTES and not any("keeper" in b.cast for b in beats):
+        raise PlanError(f"the {title} must show KEEPER (the storyteller) at location hill")
+
+
+def _plan_chunk(narration: str, cast: dict, kind: str, chapter: int, attempts: int = 3,
+                locations: dict | None = None, title: str = "") -> list[Beat]:
     rules = SHORT_FORMAT if kind == "short" else Template(LONG_FORMAT).substitute(prefix=f"c{chapter + 1}b")
     feedback, last = "", None
     for _ in range(attempts):
         res = llm.complete(prompt("beats", format_rules=rules, narration=narration, cast=_cast_text(cast),
+                                  locations=_locations_text(locations or {}), chapter_note=HOST_NOTES.get(title, ""),
                                   feedback=feedback), json_schema={"beats": []}, temperature=0.7)
         res = llm.keyed(res, "beats")
         try:
-            beats = _beats_from(res, chapter)
+            beats = _beats_from(res, chapter, locations)
             _check_beats(beats, narration, cast, kind)
+            _check_host(beats, title)
             return beats
         except (PlanError, KeyError, TypeError) as e:
             last = e
@@ -169,7 +212,7 @@ def _apply_fixes(sc: Script, problems: list[dict]) -> bool:
 
 
 def _balance_animate(beats: list[Beat]) -> None:
-    """Long videos: keep the LLM's choices but bring the animated share into 25-45% (target 35%)."""
+    """Films: keep the LLM's choices but bring the animated share into 20-36% (target 30%)."""
     n = len(beats)
     for b in beats:
         if len(tokens(b.words)) > MAX_ANIMATED_WORDS:
@@ -182,9 +225,70 @@ def _balance_animate(beats: list[Beat]) -> None:
             b.animate = id(b) in keep
     elif len(on) < lo:
         off = [b for b in beats if not b.animate and len(tokens(b.words)) <= MAX_ANIMATED_WORDS]
-        need = min(len(off), round(n * 0.35) - len(on))
+        need = min(len(off), round(n * ANIMATE_TARGET) - len(on))
         for i in range(need):
             off[round(i * len(off) / need)].animate = True
+
+
+def critic_ok(scores: dict) -> bool:
+    return bool(scores) and all(float(scores.get(k, 0)) >= 8 for k in RUBRIC)
+
+
+def _film_text(d: dict) -> str:
+    parts = [f"Prologue: {d['prologue']}"]
+    parts += [f"Chapter {i + 1} ({c.get('title', '')}): {c['narration']}" for i, c in enumerate(d["chapters"])]
+    return "\n\n".join(parts + [f"Epilogue: {d['epilogue']}"])
+
+
+def _scores(res) -> dict:
+    raw = res.get("scores") if isinstance(res, dict) else None
+    out = {}
+    for k in RUBRIC:
+        try:
+            out[k] = float((raw or {}).get(k, 0))
+        except (TypeError, ValueError):
+            out[k] = 0.0
+    return out
+
+
+def _film_draft(story: dict) -> dict:
+    """Writers' room: bible -> outline -> draft -> critic and revise (at most CRITIC_ROUNDS), keeping the best."""
+    true = bool(story.get("true_story"))
+    sources = (story.get("sources") or "none: this is a legend or folktale")[:8000]
+    bible = llm.complete(prompt("bible", title=story["title"], summary=story.get("summary", ""), true_story=true,
+                                series=story.get("series", ""), sources=sources), json_schema={}, temperature=0.6)
+    bible_s = json.dumps(bible, ensure_ascii=False)
+    outline = llm.complete(prompt("outline", title=story["title"], bible=bible_s), json_schema={}, temperature=0.8)
+    d = llm.complete(prompt("script_long", title=story["title"], bible=bible_s, true_story=true,
+                            outline=json.dumps(outline, ensure_ascii=False)), json_schema={}, temperature=0.9)
+    best, best_scores = d, None
+    for rnd in range(CRITIC_ROUNDS + 1):
+        res = llm.complete(prompt("critic", bible=bible_s, draft=_film_text(d)), json_schema={}, temperature=0.2)
+        scores = _scores(res)
+        if best_scores is None or min(scores.values()) > min(best_scores.values()):
+            best, best_scores = d, scores
+        if critic_ok(scores) or rnd == CRITIC_ROUNDS:
+            break
+        notes = "\n".join(f"- {n}" for n in (res.get("notes") or []))
+        d = llm.complete(prompt("revise", bible=bible_s, notes=notes, draft=json.dumps(d, ensure_ascii=False)),
+                         json_schema={}, temperature=0.7)
+    d = dict(best)
+    host = d.get("host_music") or (d["chapters"][0].get("music", "") if d["chapters"] else "")
+    d["chapters"] = ([{"title": "Prologue", "narration": d["prologue"].strip(), "music": host}] + list(d["chapters"])
+                     + [{"title": "Epilogue", "narration": d["epilogue"].strip(), "music": host}])
+    d["narration"] = " ".join(c["narration"].strip() for c in d["chapters"])
+    d["cast"] = {**{k.lower(): v for k, v in (bible.get("cast") or {}).items()}, "keeper": KEEPER}
+    d["locations"] = {**{k.lower(): v for k, v in (bible.get("locations") or {}).items()
+                         if isinstance(v, dict) and v.get("desc")}, "hill": HILL}
+    d["bible"], d["critic"] = bible, best_scores
+    if true:
+        fc = llm.complete(prompt("factcheck", narration=_chapter_text(d, "long"), sources=story.get("sources", "")),
+                          json_schema={}, temperature=0.2)
+        if len(fc.get("chapters") or []) == len(d["chapters"]):
+            for c, text in zip(d["chapters"], fc["chapters"]):
+                c["narration"] = text.strip()
+            d["narration"] = " ".join(c["narration"] for c in d["chapters"])
+    return d
 
 
 def _draft(story: dict, kind: str) -> dict:
@@ -232,7 +336,7 @@ def _resize(d: dict, kind: str, n: int) -> dict:
 
 
 def write(story: dict, kind: str) -> Script:
-    d = _draft(story, kind)
+    d = _film_draft(story) if kind == "long" else _draft(story, kind)
     lo, hi = WORDS[kind]
     for _ in range(4):
         n = len(tokens(d["narration"]))
@@ -249,12 +353,15 @@ def write(story: dict, kind: str) -> Script:
         beats = _plan_chunk(d["narration"], cast, kind, 0)
         music, chapters = d.get("music", ""), []
     else:
-        beats = [b for i, c in enumerate(d["chapters"]) for b in _plan_chunk(c["narration"], cast, kind, i)]
+        locs = d.get("locations", {})
+        beats = [b for i, c in enumerate(d["chapters"])
+                 for b in _plan_chunk(c["narration"], cast, kind, i, locations=locs, title=c["title"])]
         _balance_animate(beats)
         music, chapters = [c.get("music", "") for c in d["chapters"]], [c["title"] for c in d["chapters"]]
     sc = Script(title=d.get("title") or story["title"], kind=kind, narration=d["narration"], cast=cast, beats=beats,
                 music=music, chapters=chapters, true_story=bool(story.get("true_story")),
-                teaser_of=story.get("teaser_of"))
+                teaser_of=story.get("teaser_of"), locations=d.get("locations", {}), bible=d.get("bible", {}),
+                critic=d.get("critic", {}), series=story.get("series", ""))
     try:
         validate(sc)
     except PlanError as e:

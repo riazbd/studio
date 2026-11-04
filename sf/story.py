@@ -93,17 +93,34 @@ def _teaser(kind: str, store) -> dict | None:
             "family": s.get("family", ""), "sources": s.get("sources", ""), "teaser_of": lv.id}
 
 
+SERIES_RULES = {
+    "true": "SERIES for this film: True Tales. Every idea must be a TRUE story (true_story true) with an English "
+            "Wikipedia article about it.",
+    "legend": "SERIES for this film: Old Legends. Every idea must be a legend, folktale or fable (true_story false); "
+              "spread them across many cultures.",
+}
+
+
+def next_series(store) -> str:
+    """Films alternate between the two series, so the channel never looks templated."""
+    films = [v for v in store.all() if v.kind == "long" and v.steps.get("story", {}).get("series")]
+    return "legend" if films and films[-1].steps["story"]["series"] == "true" else "true"
+
+
 def pick(kind: str, store) -> dict:
     teaser = _teaser(kind, store)
     if teaser:
         return teaser
     made = _made(store)
+    series = next_series(store) if kind == "long" else ""
     fmt = ("a vertical Short of 40-60 seconds" if kind == "short"
-           else "a long horizontal video of 8-12 minutes in chapters, so the story needs real depth")
+           else "a hand-painted animated film of 10-14 minutes in chapters, so the story needs real depth")
     res = llm.complete(prompt("story", format=fmt, made="\n".join(made[-300:]) or "(nothing yet)",
+                              series_rule=SERIES_RULES.get(series, ""),
                               outliers="\n".join(outliers()[:60]) or "(no data)"), json_schema={"ideas": []})
     res = llm.keyed(res, "ideas")
-    ideas = [i for i in res.get("ideas", []) if i.get("title") and not is_duplicate(i["title"], made)]
+    ideas = [i for i in res.get("ideas", []) if i.get("title") and not is_duplicate(i["title"], made)
+             and (not series or bool(i.get("true_story")) == (series == "true"))]
     if ideas and made:
         dup = llm.complete(prompt("same_story", made="\n".join(made[-300:]),
                                   ideas="\n".join(f"{n}. {i['title']}: {i.get('summary', '')}"
@@ -124,5 +141,6 @@ def pick(kind: str, store) -> dict:
             if idea.get("true_story") and len(sources) < 300 * (kind == "long") + 1:
                 continue  # a true story we can't source is not told
         return {"title": idea["title"], "summary": idea.get("summary", ""), "true_story": bool(idea.get("true_story")),
-                "family": idea.get("family", ""), "teaser_of": None, "sources": sources}
+                "family": idea.get("family", ""), "teaser_of": None, "sources": sources, "series": series,
+                "wikipedia": idea.get("wikipedia", "")}
     raise llm.LLMError("no usable story idea in this brainstorm: " + json.dumps([i.get("title") for i in ideas]))

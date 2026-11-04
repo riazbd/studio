@@ -1,0 +1,22 @@
+TASK: critic
+You are a tough script editor for a channel of animated story films. Score this narration before it goes to the
+painters. Be honest: a score of 8 means you would happily publish it.
+
+Story bible:
+$bible
+Narration (chapters in order):
+$draft
+
+Score each 1-10:
+- "hook": do the first 30 seconds make a stranger need to keep watching?
+- "clarity": can a first-time viewer follow who is who and what happens?
+- "emotion": does the feeling build and land, earned rather than forced?
+- "imagery": is nearly every sentence something a painter can show?
+- "pacing": a re-hook every 60 to 90 seconds, no slow stretches, no rushed climax?
+- "fidelity": true stories: every fact is in the bible; legends: true to the tradition, no invented citations.
+- "originality": does it feel written by someone with a point of view, not a template?
+
+"notes": the concrete changes that would raise each score below 8, quoting the sentences to change.
+
+Return JSON {"scores": {"hook": 0, "clarity": 0, "emotion": 0, "imagery": 0, "pacing": 0, "fidelity": 0,
+"originality": 0}, "notes": ["..."]}
