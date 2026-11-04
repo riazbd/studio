@@ -39,13 +39,16 @@ def step_script(store, v):
 
 
 def step_cast(store, v):
-    refs = keys.cast_refs(_script(store, v), store.workdir(v))
-    return {"refs": {k: str(p) for k, p in refs.items()}}
+    sc = _script(store, v)
+    refs = keys.cast_refs(sc, store.workdir(v))
+    locs = keys.location_refs(sc, store.workdir(v)) if sc.locations else {}
+    return {"refs": {k: str(p) for k, p in refs.items()}, "locations": {k: str(p) for k, p in locs.items()}}
 
 
 def step_keys(store, v):
     refs = {k: Path(p) for k, p in v.steps["cast"]["refs"].items()}
-    files = keys.make(_script(store, v), store.workdir(v), v.kind, refs=refs)
+    locs = {k: Path(p) for k, p in v.steps["cast"].get("locations", {}).items()}
+    files = keys.make(_script(store, v), store.workdir(v), v.kind, refs=refs, loc_refs=locs)
     return {"files": {k: str(p) for k, p in files.items()}}
 
 

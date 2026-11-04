@@ -39,15 +39,27 @@ def soften(text: str) -> str:
     return re.sub(r"\s{2,}", " ", text)
 
 
-def beat_prompt(sc: Script, b, refs: dict[str, Path]) -> tuple[str, list[Path]]:
+MAX_REFS = 4  # FLUX.2 klein input images per keyframe (each also costs a Cloudflare tile)
+
+
+def beat_prompt(sc: Script, b, refs: dict[str, Path], loc_refs: dict[str, Path] | None = None
+                ) -> tuple[str, list[Path]]:
     text, used = b.image, []
+    expression = getattr(b, "expression", "") or ""
     for name in b.cast:
         c = sc.cast.get(name, {"desc": name, "label": name})
-        if name in refs:
+        if name in refs and len(used) < MAX_REFS - 1:
             used.append(refs[name])
             text = text.replace(name.upper(), f"{c['label']} from reference image {len(used)}")
         else:
             text = text.replace(name.upper(), c["desc"])
+        expression = re.sub(rf"\b{re.escape(name)}\s*:", f"{c['label']}:", expression, flags=re.I)
+    loc = getattr(b, "location", "")
+    if loc_refs and loc in loc_refs:
+        used.append(loc_refs[loc])
+        text += f". The place looks like reference image {len(used)}"
+    if expression.strip():
+        text += f". Expressions: {expression.strip()}"
     people = bool(b.cast) or re.search(r"\bhands?\b", text, re.I)
     return f"{text}. {style(sc.kind) if people else style_env(sc.kind)}", used
 
@@ -89,7 +101,8 @@ def render(jobs: list[dict], kind: str) -> dict[str, bytes]:
 
 # ---------- QA ----------
 
-def qa(sc: Script, items: list[dict], refs: dict[str, Path]) -> dict[tuple[str, int], float]:
+def qa(sc: Script, items: list[dict], refs: dict[str, Path], loc_refs: dict[str, Path] | None = None
+       ) -> dict[tuple[str, int], float]:
     """Scores per (beat, candidate). If QA itself fails, every candidate scores KEEP_SCORE (don't block the video)."""
     beats = {b.id: b for b in sc.beats}
     scores = {}
@@ -104,9 +117,15 @@ def qa(sc: Script, items: list[dict], refs: dict[str, Path]) -> dict[tuple[str, 
         for n in names:
             images.append(refs[n])
             legend.append(f"Image {len(images)}: reference of {n.upper()} ({sc.cast[n]['desc']})")
+        places = sorted({beats[bid].location for bid, _ in chunk} & set(loc_refs or {}))
+        for loc in places:
+            images.append(loc_refs[loc])
+            legend.append(f"Image {len(images)}: reference of the place {loc} ({sc.locations[loc]['desc']})")
         for bid, its in chunk:
             b = beats[bid]
-            legend.append(f"Shot {bid}: {b.image}" + ("" if b.cast else " (no people in this shot)"))
+            legend.append(f"Shot {bid}: {b.image}" + ("" if b.cast else " (no people in this shot)")
+                          + (f" Place: {b.location}." if b.location else "")
+                          + (f" Expressions: {b.expression}" if b.expression else ""))
             for it in its:
                 images.append(it["path"])
                 index[len(images)] = (bid, it["n"])
@@ -126,9 +145,10 @@ def qa(sc: Script, items: list[dict], refs: dict[str, Path]) -> dict[tuple[str, 
 
 
 def make(sc: Script, video_dir: Path, kind: str, refs: dict[str, Path] | None = None,
-         candidates: int = 2, rounds: int = 3) -> dict[str, Path]:
+         candidates: int = 2, rounds: int = 3, loc_refs: dict[str, Path] | None = None) -> dict[str, Path]:
     video_dir = Path(video_dir)
     refs = cast_refs(sc, video_dir) if refs is None else refs
+    loc_refs = loc_refs or {}
     out_dir = video_dir / "keys"
     out_dir.mkdir(parents=True, exist_ok=True)
     w, h = SIZE[kind]
@@ -137,7 +157,7 @@ def make(sc: Script, video_dir: Path, kind: str, refs: dict[str, Path] | None = 
     for rnd in range(rounds):
         jobs = []
         for b in pending:
-            text, used = beat_prompt(sc, b, refs)
+            text, used = beat_prompt(sc, b, refs, loc_refs)
             for n in range(candidates):
                 seed = 11 * (n + 1) + 100 * rnd
                 jobs.append({"id": f"{b.id}_{seed}", "beat": b.id, "n": n, "prompt": text, "seed": seed,
@@ -151,7 +171,7 @@ def make(sc: Script, video_dir: Path, kind: str, refs: dict[str, Path] | None = 
                 p.write_bytes(images[j["id"]])
             if p.exists():
                 items.append({"beat": j["beat"], "n": j["n"], "path": p})
-        scores = qa(sc, items, refs)
+        scores = qa(sc, items, refs, loc_refs)
         for it in items:
             s = scores.get((it["beat"], it["n"]), 0)
             if s > best.get(it["beat"], (-1, None))[0]:
@@ -206,4 +226,33 @@ def cast_refs(sc: Script, video_dir: Path, seeds=(1, 2)) -> dict[str, Path]:
         full = cast_dir / f"{name}.png"
         shutil.copy(lib_png, full)
         out[name] = head_crop(full, desc, cast_dir / f"{name}_head.png")
+    return out
+
+
+def location_refs(sc: Script, video_dir: Path, seeds=(3, 4)) -> dict[str, Path]:
+    """An establishing painting per place, reused across videos, so every shot of a place looks like the same place."""
+    lib = runtime.cfg().data_dir / "cast_lib"
+    lib.mkdir(parents=True, exist_ok=True)
+    loc_dir = Path(video_dir) / "locations"
+    loc_dir.mkdir(parents=True, exist_ok=True)
+    out = {}
+    for name, loc in sc.locations.items():
+        desc = loc["desc"]
+        lib_png = lib / f"loc_{hashlib.sha1(desc.lower().encode()).hexdigest()[:12]}.png"
+        if not lib_png.exists():
+            text = f"wide establishing shot of {desc}, empty scene with no people. {style_env('long')}"
+            jobs = [{"id": f"loc_{name}_{s}", "beat": name, "n": i, "prompt": text, "seed": s, "refs": [],
+                     "w": 1344, "h": 768} for i, s in enumerate(seeds)]
+            images = render(jobs, "short")  # Cloudflare first, Modal fallback
+            paths = []
+            for j in jobs:
+                if j["id"] in images:
+                    p = loc_dir / f"{j['id']}.png"
+                    p.write_bytes(images[j["id"]])
+                    paths.append(p)
+            if not paths:
+                continue  # a place without a reference still gets drawn from its description
+            shutil.copy(paths[qa_cast(name, desc, paths)], lib_png)
+        out[name] = loc_dir / f"{name}.png"
+        shutil.copy(lib_png, out[name])
     return out
