@@ -20,6 +20,23 @@ MUSIC_GAIN = 0.22
 XFADE = 2.0
 
 
+def grade_lut() -> np.ndarray:
+    """One shared, gentle grade: a soft S-curve, lifted blacks and warm highlights (BGR LUT for cv2.LUT)."""
+    x = np.arange(256) / 255.0
+    s = 0.5 + (x - 0.5) * 1.06 - 0.03 * np.sin(2 * np.pi * x)   # gentle S
+    s = 0.03 + s * 0.97                                          # lifted blacks
+    warm = {0: -0.025, 1: 0.0, 2: 0.03}                          # B, G, R in the highlights
+    lut = np.stack([np.clip(s + warm[c] * x ** 2, 0, 1) for c in range(3)], axis=-1)
+    return np.round(np.maximum.accumulate(lut, axis=0) * 255).astype(np.uint8)[None]
+
+
+def vignette(size, strength: float = 0.22) -> np.ndarray:
+    w, h = size
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    r = np.sqrt(((xx - w / 2) / (w / 2)) ** 2 + ((yy - h / 2) / (h / 2)) ** 2) / np.sqrt(2)
+    return (1 - strength * np.clip((r - 0.35) / 0.65, 0, 1) ** 2)[:, :, None].astype(np.float32)
+
+
 def _mono(path: Path, sr: int | None = None):
     a, r = sf.read(str(path), dtype="float32")
     a = a.mean(axis=1) if a.ndim > 1 else a
@@ -163,6 +180,11 @@ def assemble(d: Path, plan: dict, kind: str, opts: dict) -> dict:
                             "slow" if kind == "short" else "medium", "-crf", "18" if kind == "short" else "20",
                             "-pix_fmt", "yuv420p", "-af", "loudnorm=I=-14:TP=-1.5:LRA=11", "-ar", "48000", "-ac", "2",
                             "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", str(out)], stdin=subprocess.PIPE)
+    graded = opts.get("grade", True)  # adopted in the section 5 A/B (docs/quality-results.md)
+    lut = grade_lut() if graded else None
+    vig = vignette((W, H)) if graded else None
+    # seconds of cross-dissolve at every beat change: hard cuts for Shorts, soft for long videos
+    scene_dissolve = float(opts.get("dissolve", 0.25 if kind == "long" else 0.0))
     src, cur, prev_last, overflow = None, -1, None, []
     for k in range(int(total * FPS)):
         t = k / FPS
@@ -175,9 +197,12 @@ def assemble(d: Path, plan: dict, kind: str, opts: dict) -> dict:
                 overflow.append(beats[i]["id"])
         local = t - windows[i][0]
         frame = src.frame(local)
-        if i in first_of_chapter and prev_last is not None and local < DISSOLVE:
-            frame = cv2.addWeighted(prev_last, 1 - local / DISSOLVE, frame, local / DISSOLVE, 0)
+        fade = DISSOLVE if i in first_of_chapter else scene_dissolve
+        if i and prev_last is not None and local < fade:
+            frame = cv2.addWeighted(prev_last, 1 - local / fade, frame, local / fade, 0)
         last = frame
+        if lut is not None:
+            frame = (cv2.LUT(frame, lut) * vig).astype(np.uint8)
         if caps:
             frame = caps.draw(frame, t)
         enc.stdin.write(np.ascontiguousarray(frame).tobytes())

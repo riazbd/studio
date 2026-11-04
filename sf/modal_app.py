@@ -358,7 +358,7 @@ def cleanup(vid: str) -> None:
 
 
 @app.local_entrypoint()
-def recut(vid: str = "smoke-hachiko"):
+def recut(vid: str = "smoke-hachiko", grade: bool = False, dissolve: float = 0.0, out_name: str = "final.mp4"):
     """Re-run only the cut of a smoke video already in the work volume."""
     from sf.render_local import download
 
@@ -366,12 +366,12 @@ def recut(vid: str = "smoke-hachiko"):
     plan = json.loads((spike / "plan_v3.json").read_text(encoding="utf-8"))
     beats = [{**b, "framing": "medium", "animate": True, "chapter": 0} for b in plan["beats"]]
     t = time.time()
-    res = cut.remote(vid, {"beats": beats, "kind": "short"}, "short")
+    res = cut.remote(vid, {"beats": beats, "kind": "short"}, "short", {"grade": grade, "dissolve": dissolve})
     print(f"cut {time.time() - t:.0f}s: {json.dumps({k: v for k, v in res.items() if k != 'path'})}")
     out = Path(__file__).resolve().parents[1] / "data" / "smoke"
     out.mkdir(parents=True, exist_ok=True)
-    download(vid, "final.mp4", out / "final.mp4")
-    print("wrote", out / "final.mp4")
+    download(vid, "final.mp4", out / out_name)
+    print("wrote", out / out_name)
 
 
 # ------------------------------------------------------------------------------------------------ smoke test
