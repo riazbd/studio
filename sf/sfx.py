@@ -15,6 +15,8 @@ from sf import jsonio, runtime
 PARTS = ([f"https://downloads.sonniss.com/Sonniss.com-GDC2024-GameAudioBundle{i}of9.zip" for i in range(1, 10)]
          + [f"https://downloads.sonniss.com/Sonniss.com-GDC2023-GameAudioBundle{i}of14.zip" for i in range(1, 15)])
 MAX_SECONDS = 90
+UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"  # the download host refuses requests without a browser UA + referer
+REFERER = "https://sonniss.com/gameaudiogdc/"
 AUDIO = (".wav", ".flac", ".aif", ".aiff", ".ogg")
 # UCS category / sub-category codes and common abbreviations in sound-library file names
 CODES = {"amb": "ambience", "ambience": "ambience", "atmos": "ambience", "atmo": "ambience", "rt": "ambience",
@@ -122,7 +124,7 @@ def build(rate: str = "10M", parts: list[str] | None = None) -> None:
         z = root / "part.zip"
         print("downloading", url, flush=True)
         r = subprocess.run(["curl", "-sSfL", "--retry", "5", "--retry-delay", "30", "--limit-rate", rate, "-C", "-",
-                            "-o", str(z), url])
+                            "-A", UA, "-e", REFERER, "-o", str(z), url])
         if r.returncode:
             print("download failed", url, r.returncode, flush=True)
             continue
