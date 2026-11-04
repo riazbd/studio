@@ -55,9 +55,11 @@ def beat_prompt(sc: Script, b, refs: dict[str, Path], loc_refs: dict[str, Path] 
             text = text.replace(name.upper(), c["desc"])
         expression = re.sub(rf"\b{re.escape(name)}\s*:", f"{c['label']}:", expression, flags=re.I)
     loc = getattr(b, "location", "")
-    if loc_refs and loc in loc_refs:
+    if loc_refs and loc in loc_refs and getattr(b, "framing", "medium") == "wide":
         used.append(loc_refs[loc])
-        text += f". The place looks like reference image {len(used)}"
+        text += f". The place looks like reference image {len(used)}, seen from this shot's own camera angle"
+    elif loc in getattr(sc, "locations", {}):  # closer shots: the picture would be pasted in as a backdrop
+        text += f". The place: {sc.locations[loc]['desc']}"
     if expression.strip():
         text += f". Expressions: {expression.strip()}"
     people = bool(b.cast) or re.search(r"\bhands?\b", text, re.I)

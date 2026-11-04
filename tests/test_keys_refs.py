@@ -6,9 +6,9 @@ from sf import keys
 from sf.script import Beat, Script
 
 
-def sc_with(location="station", expression="hachi: ears down, sad eyes"):
+def sc_with(location="station", expression="hachi: ears down, sad eyes", framing="wide"):
     b = Beat(id="b01", words="w", cast=["hachi"], image="HACHI lies by the gate", motion="m",
-             location=location, expression=expression)
+             location=location, expression=expression, framing=framing)
     return Script(title="T", kind="long", narration="w", beats=[b],
                   cast={"hachi": {"desc": "a cream Akita dog", "label": "the dog"}},
                   locations={"station": {"desc": "Shibuya station, 1930s"}})
@@ -66,3 +66,9 @@ def test_animal_reference_stands_on_four_legs(rt, tmp_path, monkeypatch):
     dog = [p for p in seen if "husky" in p][0]
     man = [p for p in seen if "musher" in p][0]
     assert "all four legs" in dog and "all four legs" not in man
+
+
+def test_close_shots_get_the_place_in_words_not_the_picture(tmp_path):
+    sc = sc_with(framing="close")
+    text, used = keys.beat_prompt(sc, sc.beats[0], {"hachi": tmp_path / "h.png"}, {"station": tmp_path / "s.png"})
+    assert used == [tmp_path / "h.png"] and "Shibuya station, 1930s" in text
