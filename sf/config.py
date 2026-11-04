@@ -16,7 +16,6 @@ class Config:
     monthly_modal_usd: float = 30.0
     modal_stop_frac: float = 0.8
     cf_daily_neurons: int = 9000
-    cf_neurons_per_image: int = 150
     audited: bool = False
 
 
@@ -47,6 +46,5 @@ def load(path: str | Path = ".env") -> Config:
         data_dir=Path(g("SF_DATA_DIR", "data")),
         monthly_modal_usd=float(g("SF_MODAL_MONTHLY_USD", "30")),
         cf_daily_neurons=int(g("SF_CF_DAILY_NEURONS", "9000")),
-        cf_neurons_per_image=int(g("SF_CF_NEURONS_PER_IMAGE", "150")),
         audited=g("SF_AUDITED", "0").lower() in ("1", "true", "yes"),
     )

@@ -34,3 +34,11 @@ def test_can_modal_respects_stop_fraction(tmp_path):
     led.spend_modal(23, "x")
     assert led.can_modal(0.5) is True
     assert led.can_modal(1.5) is False
+
+
+def test_ledger_threadsafe(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    led = Ledger(tmp_path / "l.json", now=lambda: at(2026, 11, 4))
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(lambda i: led.spend_cf(1), range(80)))
+    assert led.cf_left() == 9000 - 80
