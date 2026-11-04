@@ -135,3 +135,13 @@ def test_cast_refs_reuse_library(tmp_path, posts, rt, monkeypatch):
     n = len(posts)
     second = keys.cast_refs(sc, tmp_path / "v2")
     assert set(first) == {"hachi", "girl"} and len(posts) == n and second["hachi"].exists()
+
+
+def test_existing_candidates_are_reused(tmp_path, posts, monkeypatch):
+    monkeypatch.setattr(keys, "qa", lambda sc, items, refs: {(i["beat"], i["n"]): 8 for i in items})
+    sc = script_with([beat("b01", cast=[])])
+    (tmp_path / "keys").mkdir()
+    for seed in (11, 22):
+        (tmp_path / "keys" / f"b01_{seed}.png").write_bytes(png())
+    out = keys.make(sc, tmp_path, "short", refs={})
+    assert posts == [] and out["b01"].exists()

@@ -83,7 +83,7 @@ python -m sf auth client_secret.json
 
 ```
 modal deploy sf/modal_app.py
-VPS_HOST=194.163.191.50 VPS_PASS=... python deploy/deploy.py
+VPS_HOST=<VPS-এর IP> VPS_PASS=... python deploy/deploy.py
 ```
 
 সার্ভারে `story` নামে আলাদা ইউজারের অধীনে `/opt/story-factory` ফোল্ডারে দুটো সার্ভিস চলবে: `story-producer` আর `story-tick`।
@@ -92,6 +92,7 @@ VPS_HOST=194.163.191.50 VPS_PASS=... python deploy/deploy.py
 অবস্থা দেখার কমান্ড: `sudo -u story /opt/story-factory/venv/bin/python -m sf status`
 
 ## খরচের সীমা
-- **Modal:** মাসে $30 ফ্রি ক্রেডিট। সিস্টেম $24-এ (৮০%) নিজে থেকে থেমে যায়, আর নতুন মাসে আবার চালু হয়। spend limit $0, তাই কার্ডে কখনো টাকা কাটবে না।
+- **Modal:** মাসে $30 ফ্রি ক্রেডিট। ৮০% ($24) থেকে মডেল রাখার স্টোরেজ খরচ (~$6.5) বাদ দিলে রেন্ডারের জন্য থাকে ~$17.5। সেটা শেষ হলে সিস্টেম নিজে থেকে থামে, আর নতুন মাসে আবার চালু হয়। spend limit $0, তাই কার্ডে কখনো টাকা কাটবে না।
+- **Google Cloud প্রজেক্টে কখনো billing (কার্ড) যোগ কোরো না।** যোগ করলে Gemini-র ব্যবহার বিলযোগ্য হয়ে যায়।
 - **Cloudflare:** দিনে 10,000 ফ্রি neuron। সিস্টেম 9,000-এ থামে, আর রাত 00:00 UTC-তে আবার শুরু করে।
 - **Gemini:** ফ্রি সীমার মধ্যে চলে। সীমা শেষ হলে Cloudflare ব্যবহার করে।

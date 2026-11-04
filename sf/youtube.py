@@ -38,7 +38,7 @@ def _service():
     return build("youtube", "v3", credentials=creds, cache_discovery=False)
 
 
-def upload(path: Path, meta: dict, publish_at: datetime | None = None, thumbnail: Path | None = None) -> str:
+def upload(path: Path, meta: dict, publish_at: datetime | None = None) -> str:
     from googleapiclient.errors import HttpError
     from googleapiclient.http import MediaFileUpload
 
@@ -63,13 +63,17 @@ def upload(path: Path, meta: dict, publish_at: datetime | None = None, thumbnail
             if e.resp.status < 500 or tries > 4:
                 raise
             time.sleep(2 ** tries)
-    vid = resp["id"]
-    if thumbnail and Path(thumbnail).exists():
-        try:
-            yt.thumbnails().set(videoId=vid, media_body=MediaFileUpload(str(thumbnail), mimetype="image/jpeg")).execute()
-        except HttpError as e:  # needs a verified channel; the video is still fine without it
-            print("thumbnail not set:", e)
-    return vid
+    return resp["id"]
+
+
+def set_thumbnail(video_id: str, thumbnail: Path) -> None:
+    """Best effort, after the video is safely recorded: a failure here must never cause a re-upload."""
+    from googleapiclient.http import MediaFileUpload
+    try:
+        _service().thumbnails().set(videoId=video_id,
+                                    media_body=MediaFileUpload(str(thumbnail), mimetype="image/jpeg")).execute()
+    except Exception as e:  # noqa: BLE001 - needs a verified channel, or the network blinked
+        print("thumbnail not set:", e)
 
 
 def publish(store, v) -> bool:
@@ -79,9 +83,12 @@ def publish(store, v) -> bool:
 
     m = v.steps["meta"]
     wd = store.workdir(v)
-    thumb = wd / "thumb.jpg"
+    if "upload" in v.steps:  # uploaded before but not finished bookkeeping: never upload twice
+        v.status = "published"
+        store.save(v)
+        return True
     try:
-        yt_id = upload(wd / "final.mp4", m, None, thumb if v.kind == "long" else None)
+        yt_id = upload(wd / "final.mp4", m, None)
     except (HttpError, GoogleAuthError, OSError, ValueError, KeyError) as e:
         v.fails += 1
         v.note = f"upload failed: {str(e)[:300]}"
@@ -91,10 +98,12 @@ def publish(store, v) -> bool:
                           "retried at the next check.")
         return False
     audited = runtime.cfg().audited
+    v.status, v.note, v.fails = "published", "", 0
     store.mark(v, "upload", video_id=yt_id, privacy="public" if audited else "private",
                at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
-    v.status, v.note = "published", ""
-    store.save(v)
+    thumb = wd / "thumb.jpg"
+    if v.kind == "long" and thumb.exists():
+        set_thumbnail(yt_id, thumb)
     if audited:
         telegram.send(f"Published {v.kind}: {m['title']}\nhttps://youtu.be/{yt_id}")
     else:

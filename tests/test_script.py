@@ -133,3 +133,13 @@ def test_short_narration_gets_resized(fake_llm):
 def test_script_roundtrip():
     sc = make()
     assert Script.from_dict(sc.to_dict()) == sc
+
+
+def test_long_beats_too_long_for_a_clip_get_a_pan():
+    sc = make(kind="long", per_beat=10, n=60, animate=lambda i: True)
+    for i in range(0, 60, 4):
+        sc.beats[i].words = words(20, 10000 + i * 20)  # a beat longer than one 81-frame clip can cover
+    script._balance_animate(sc.beats)
+    assert all(not b.animate for b in sc.beats if len(b.words.split()) > script.MAX_ANIMATED_WORDS)
+    frac = sum(b.animate for b in sc.beats) / len(sc.beats)
+    assert script.ANIMATE_FRAC[0] <= frac <= script.ANIMATE_FRAC[1]

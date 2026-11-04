@@ -4,7 +4,9 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from sf import cf_image, keys, llm, meta, render_local, runtime, script, story, telegram, thumb
+from datetime import datetime, timedelta, timezone
+
+from sf import cf_image, jsonio, keys, llm, meta, render_local, runtime, script, story, telegram, thumb
 from sf import timeline as tl
 from sf.render_local import BudgetWait
 from sf.script import Script, prompt, tokens
@@ -12,8 +14,10 @@ from sf.state import STEPS, VideoStore, next_step
 
 BUFFER = {"long": 1, "short": 2}
 START_RESERVE = {"long": 2.5, "short": 1.2}  # Modal $ a whole new video needs before it is started
-SHORT_COST = 0.5  # measured Modal $ per Short; daily Shorts get their money before a long video does
-MAX_FAILS = 4
+SHORT_COST = 0.75  # measured Modal $ per Short (end-to-end run, conservative ledger); daily Shorts get their money before a long video does
+MAX_FAILS = 6        # with backoff this spans ~2 hours of retries before a video is dropped
+HALT_AFTER_DROPS = 2  # this many dropped videos within HALT_WINDOW stops new videos for HALT_FOR
+HALT_WINDOW_H, HALT_FOR_H = 48, 24
 CLIP_QA_KEEP = 5
 
 
@@ -124,7 +128,7 @@ def step_motion(store, v):
     bad = [bid for bid, s in clip_qa(sc, clips, wd / "qa").items() if s < CLIP_QA_KEEP]
     panned = []
     if bad:
-        retry = [dict(t, seed=t["seed"] + 7, prompt="slow subtle motion, every person, animal and object keeps its "
+        retry = [dict(t, seed=t["seed"] + 7, force=True, prompt="slow subtle motion, every person, animal and object keeps its "
                       "shape, " + t["prompt"]) for t in tasks if t["output_filename"] in bad]
         render_local.motion(v.id, retry, v.kind, stills=[])
         again = {bid: render_local.download(v.id, f"clips/{bid}.mp4", clip_dir / f"{bid}.mp4") for bid in bad}
@@ -193,6 +197,34 @@ def _shorts_reserve(vids, ledger) -> float:
     return max(0, days_left - _buffer(vids, "short")) * SHORT_COST
 
 
+def backoff_s(fails: int) -> int:
+    return min(3600, 60 * 2 ** fails)
+
+
+def _drops_path():
+    return runtime.cfg().data_dir / "producer.json"
+
+
+def _halted(now: datetime) -> str | None:
+    st = jsonio.read(_drops_path(), {"drops": []})
+    recent = [d for d in st["drops"] if now - datetime.fromisoformat(d) < timedelta(hours=HALT_WINDOW_H)]
+    if len(recent) >= HALT_AFTER_DROPS:
+        until = max(datetime.fromisoformat(d) for d in recent) + timedelta(hours=HALT_FOR_H)
+        if now < until:
+            return until.strftime("%Y-%m-%d %H:%M UTC")
+    return None
+
+
+def _record_drop(now: datetime) -> None:
+    st = jsonio.read(_drops_path(), {"drops": []})
+    st["drops"] = (st["drops"] + [now.isoformat()])[-20:]
+    jsonio.write(_drops_path(), st)
+    until = _halted(now)
+    if until:
+        telegram.send(f"{HALT_AFTER_DROPS} videos failed within {HALT_WINDOW_H} h, so new videos are halted until {until} "
+                      "to protect the free credit. Check `python -m sf status`.")
+
+
 def _choose(store, ledger):
     vids = store.all()
     working = [v for v in vids if v.status in ("new", "working")]
@@ -202,6 +234,8 @@ def _choose(store, ledger):
         mine = [v for v in working if v.kind == kind]
         if mine:
             return mine[0]
+        if _halted(datetime.now(timezone.utc)):
+            continue
         spare = ledger.modal_left() - (_shorts_reserve(vids, ledger) if kind == "long" else 0)
         if spare >= START_RESERVE[kind]:
             return store.new(kind)
@@ -218,6 +252,9 @@ def run_once(store: VideoStore, ledger=None) -> str:
         vids = store.all()
         if all(_buffer(vids, k) >= BUFFER[k] for k in BUFFER):
             return "idle: buffer full"
+        until = _halted(datetime.now(timezone.utc))
+        if until:
+            return f"waiting: new videos halted until {until} after repeated failures"
         return f"waiting for credit reset (${ledger.modal_left():.2f} left this month)"
     step = next_step(v)
     try:
@@ -231,9 +268,13 @@ def run_once(store: VideoStore, ledger=None) -> str:
         v.note = f"{step} failed: {type(e).__name__}: {str(e)[:400]}"
         if v.fails >= MAX_FAILS:
             v.status = "failed"
+            store.save(v)
+            if step in ("motion", "music", "cut"):
+                render_local.cleanup(v.id)  # don't leave a dropped video's files billing in the work volume
             telegram.send(f"A {v.kind} video failed at step '{step}' after {v.fails} tries and was dropped:\n{v.note}")
+            _record_drop(datetime.now(timezone.utc))
         store.save(v)
-        return f"error: {v.id} {v.note}"
+        return f"error (retry in {backoff_s(v.fails)}s): {v.id} {v.note}"
     v.fails, v.note = 0, ""
     store.mark(v, step, **result)
     if step == "meta":

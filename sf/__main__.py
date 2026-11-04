@@ -19,7 +19,10 @@ def main(argv: list[str]) -> int:
             print(datetime.now(timezone.utc).strftime("%H:%M:%S"), out, flush=True)
             if out.startswith("did"):
                 continue
-            time.sleep(900 if out.startswith(("waiting", "idle")) else 60)
+            if out.startswith("error (retry in "):
+                time.sleep(int(out.split("retry in ", 1)[1].split("s)", 1)[0]))
+            else:
+                time.sleep(900 if out.startswith(("waiting", "idle")) else 60)
     if cmd == "tick":
         from sf import tick
         print(json.dumps(tick.run(store=store)))

@@ -10,9 +10,11 @@ from sf import timeline as tl
 from sf.style import style_env
 
 APP = "story-factory"
-L40S_PER_S = 0.000542                      # Modal L40S $/s
-CPU_PER_S = 4 * 0.0000131 + 16 * 0.00000222  # 4 cores + 16 GiB
-STARTUP_S = 25
+# Modal rates: L40S $1.95/h, memory $0.008/GiB-h, CPU $0.0473/core-h. GPU functions ask for 32 GiB and use ~2 cores.
+GPU_PER_S = 1.95 / 3600 + 32 * 0.008 / 3600 + 2 * 0.0473 / 3600
+L40S_PER_S = GPU_PER_S
+CPU_PER_S = 4 * 0.0473 / 3600 + 16 * 0.008 / 3600  # the cut: 4 cores + 16 GiB
+STARTUP_S = 45  # container start plus the idle seconds before it scales down
 WAN_RES = {"short": "480x832", "long": "832x480"}
 OUT_SIZE = {"short": (1080, 1920), "long": (1920, 1080)}
 
@@ -35,11 +37,12 @@ def call(fn_name: str, est_usd: float, rate: float, *args, **kw):
     led = runtime.ledger()
     if not led.can_modal(est_usd):
         raise BudgetWait(f"modal budget: ${led.modal_left():.2f} left this month, {fn_name} needs ~${est_usd:.2f}")
+    led.spend_modal(est_usd, f"{fn_name} (estimate, booked before the call)")
     t0 = time.time()
     try:
         return _fn(fn_name).remote(*args, **kw)
     finally:
-        led.spend_modal((time.time() - t0 + STARTUP_S) * rate, fn_name)
+        led.spend_modal((time.time() - t0 + STARTUP_S) * rate - est_usd, f"{fn_name} (actual - estimate)")
 
 
 # ---------- estimates (seconds of GPU time, measured in the spikes) ----------

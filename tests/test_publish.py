@@ -128,3 +128,34 @@ def test_thumb_size_and_words(tmp_path):
     im = Image.open(out)
     assert im.size == (1280, 720) and out.stat().st_size < 2_000_000
     assert thumb.words("one two three four five six") == "ONE TWO THREE FOUR"
+
+
+def test_thumbnail_network_error_never_reuploads(tmp_path, sent, rt, monkeypatch):
+    class ThumbTimeout(FakeService):
+        def set(self, videoId, media_body):
+            raise TimeoutError("thumbnail upload timed out")
+    svc = ThumbTimeout()
+    monkeypatch.setattr(youtube, "_service", lambda: svc)
+    store, v = ready_video(tmp_path)
+    v.kind = "long"
+    (store.workdir(v) / "thumb.jpg").write_bytes(b"jpg")
+    store.save(v)
+    assert youtube.publish(store, v) is True
+    assert store.get(v.id).status == "published" and len(svc.bodies) == 1
+
+
+def test_video_id_recorded_even_if_later_steps_crash(tmp_path, sent, rt, monkeypatch):
+    svc = FakeService()
+    monkeypatch.setattr(youtube, "_service", lambda: svc)
+    store, v = ready_video(tmp_path)
+
+    def boom(text):
+        raise RuntimeError("telegram exploded")
+    monkeypatch.setattr(telegram, "send", boom)
+    try:
+        youtube.publish(store, v)
+    except RuntimeError:
+        pass
+    again = store.get(v.id)
+    assert again.steps["upload"]["video_id"] == "VID123" and again.status == "published"
+    assert youtube.publish(store, again) is True and len(svc.bodies) == 1  # never uploaded twice

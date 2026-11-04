@@ -107,7 +107,7 @@ def _vdir(vid: str) -> Path:
 
 
 # ------------------------------------------------------------------------------------------------ keyframes
-@app.function(image=klein_image, gpu=GPU, volumes=VOLS, timeout=3 * 3600, memory=32768)
+@app.function(image=klein_image, gpu=GPU, volumes=VOLS, timeout=3600, memory=32768, scaledown_window=10)
 def keyframes_modal(jobs: list[dict]) -> dict:
     """FLUX.2 klein 4B (Apache-2.0), the same model as on Cloudflare, with the cast references as input images.
     jobs: {id, prompt, seed, w, h, refs: [jpeg bytes]} -> {"images": {id: jpeg bytes}, "total_s"}"""
@@ -196,7 +196,7 @@ def _upscale_clip(net, src: str, dst: str, size) -> int:
     return n
 
 
-@app.function(image=wan_image, gpu=GPU, volumes=VOLS, timeout=4 * 3600, memory=32768)
+@app.function(image=wan_image, gpu=GPU, volumes=VOLS, timeout=5400, memory=32768, scaledown_window=10)
 def motion(vid: str, tasks: list[dict], profile: str = "3", upscaler: str = "general", size=(1080, 1920),
            stills: list[str] = ()) -> dict:
     """Wan 2.2 I2V Lightning via Wan2GP. Reads /work/<vid>/keys/<image_start>, writes clips/<beat>.mp4 at `size`,
@@ -214,6 +214,10 @@ def motion(vid: str, tasks: list[dict], profile: str = "3", upscaler: str = "gen
         shutil.rmtree("/app/ckpts", ignore_errors=True)
         os.symlink("/models/ckpts", "/app/ckpts")  # model weights persist in the volume
     tail, code = [], 0
+    from sf.resume import pending
+    (d / "clips").mkdir(exist_ok=True)
+    tasks = [{k: v for k, v in t.items() if k != "force"}  # Wan2GP only sees its own keys
+             for t in pending(tasks, {p.stem for p in (d / "clips").glob("*.mp4")})]  # retries skip finished clips
     if tasks:
         for t in tasks:
             t["image_start"] = str(d / "keys" / t["image_start"])
@@ -239,6 +243,8 @@ def motion(vid: str, tasks: list[dict], profile: str = "3", upscaler: str = "gen
             done.append(name)
     big = (round(size[0] * 1.25), round(size[1] * 1.25))
     for key in stills:
+        if (d / "stills" / f"{Path(key).stem}.png").exists():
+            continue
         img = cv2.imread(str(d / "keys" / key))
         if img is not None:
             cv2.imwrite(str(d / "stills" / f"{Path(key).stem}.png"), _sr(net, img, big))
@@ -247,7 +253,7 @@ def motion(vid: str, tasks: list[dict], profile: str = "3", upscaler: str = "gen
 
 
 # ------------------------------------------------------------------------------------------------ narration
-@app.function(image=qwen_image, gpu=GPU, volumes=VOLS, timeout=2 * 3600)
+@app.function(image=qwen_image, gpu=GPU, volumes=VOLS, timeout=2700, memory=32768, scaledown_window=10)
 def narrate(vid: str, text: str) -> dict:
     """The channel narrator (Qwen3-TTS clone of one fixed reference) reads each sentence with 0.28 s gaps; whisper
     gives word timings. Writes /work/<vid>/voice.wav + voice.json."""
@@ -304,12 +310,14 @@ def narrate(vid: str, text: str) -> dict:
 
 
 # ------------------------------------------------------------------------------------------------ music
-@app.function(image=music_image, gpu=GPU, volumes=VOLS, timeout=3600)
+@app.function(image=music_image, gpu=GPU, volumes=VOLS, timeout=1800, memory=32768, scaledown_window=10)
 def music(vid: str, caption: str, duration: float, seed: int = 42, name: str = "music_0") -> dict:
     """ACE-Step 1.5 (MIT) instrumental -> /work/<vid>/<name>.flac"""
     t0 = time.time()
     work.reload()
     d = _vdir(vid)
+    if (d / f"{name}.flac").exists():  # a retried step skips finished tracks
+        return {"name": name, "total_s": 0, "skipped": True}
     os.makedirs("/models/ace_ckpts", exist_ok=True)
     if not os.path.islink("/ace/checkpoints"):
         subprocess.run(["rm", "-rf", "/ace/checkpoints"])
@@ -338,7 +346,7 @@ def music(vid: str, caption: str, duration: float, seed: int = 42, name: str = "
 
 
 # ------------------------------------------------------------------------------------------------ cut
-@app.function(image=cut_image, volumes=VOLS, timeout=3 * 3600, memory=16384, cpu=4)
+@app.function(image=cut_image, volumes=VOLS, timeout=5400, memory=16384, cpu=4, scaledown_window=10)
 def cut(vid: str, plan: dict, kind: str, opts: dict | None = None) -> dict:
     """Assemble /work/<vid>/final.mp4 from clips/, stills/ (or keys/), voice.wav + voice.json, music_*.flac."""
     from sf import cutter

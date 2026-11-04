@@ -15,13 +15,16 @@ PROMPTS = Path(__file__).parent / "prompts"
 WORDS = {"short": (90, 130), "long": (1100, 1600)}
 BEAT_WORDS = {"short": (2, 12), "long": (4, 28)}
 ANIMATE_FRAC = (0.25, 0.45)
+# one Wan clip is at most 81 frames (~5 s, ~6.6 s with stretch and hold); longer beats get a slow pan instead
+MAX_ANIMATED_WORDS = 14
 FRAMINGS = {"close", "medium", "wide"}
 # Words the image and video models draw literally when they're meant as metaphors (the spike drew a spider).
 FIGURATIVE = re.compile(r"\b(spider\w*|snak(?:e|es|ed|ing)|bleed\w*|bled|explod\w*|swallow\w*|devour\w*)\b", re.I)
 SHORT_FORMAT = ("This is a vertical Short: each beat covers 3 to 9 words (2 to 3 seconds), split at natural phrase "
                 "breaks, so a new picture appears every 2 to 3 seconds.")
 LONG_FORMAT = ("This is one chapter of a long horizontal video: each beat covers 9 to 20 words (4 to 8 seconds). "
-               "Mark about one beat in three \"animate\": true. Use beat ids $prefix01, $prefix02, ...")
+               "Mark about one beat in three \"animate\": true; an animated beat covers at most 14 words. "
+               "Use beat ids $prefix01, $prefix02, ...")
 
 
 class PlanError(ValueError):
@@ -166,6 +169,9 @@ def _apply_fixes(sc: Script, problems: list[dict]) -> bool:
 def _balance_animate(beats: list[Beat]) -> None:
     """Long videos: keep the LLM's choices but bring the animated share into 25-45% (target 35%)."""
     n = len(beats)
+    for b in beats:
+        if len(tokens(b.words)) > MAX_ANIMATED_WORDS:
+            b.animate = False
     on = [b for b in beats if b.animate]
     lo, hi = int(n * ANIMATE_FRAC[0]) + 1, int(n * ANIMATE_FRAC[1])
     if len(on) > hi:
@@ -173,8 +179,8 @@ def _balance_animate(beats: list[Beat]) -> None:
         for b in on:
             b.animate = id(b) in keep
     elif len(on) < lo:
-        off = [b for b in beats if not b.animate]
-        need = round(n * 0.35) - len(on)
+        off = [b for b in beats if not b.animate and len(tokens(b.words)) <= MAX_ANIMATED_WORDS]
+        need = min(len(off), round(n * 0.35) - len(on))
         for i in range(need):
             off[round(i * len(off) / need)].animate = True
 

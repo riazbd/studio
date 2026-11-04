@@ -142,12 +142,14 @@ def make(sc: Script, video_dir: Path, kind: str, refs: dict[str, Path] | None = 
                 seed = 11 * (n + 1) + 100 * rnd
                 jobs.append({"id": f"{b.id}_{seed}", "beat": b.id, "n": n, "prompt": text, "seed": seed,
                              "refs": used, "w": w, "h": h})
-        images = render(jobs, kind)
+        have = {j["id"] for j in jobs if (out_dir / f"{j['id']}.png").exists()}  # from an interrupted run
+        images = render([j for j in jobs if j["id"] not in have], kind)
         items = []
         for j in jobs:
+            p = out_dir / f"{j['id']}.png"
             if j["id"] in images:
-                p = out_dir / f"{j['id']}.png"
                 p.write_bytes(images[j["id"]])
+            if p.exists():
                 items.append({"beat": j["beat"], "n": j["n"], "path": p})
         scores = qa(sc, items, refs)
         for it in items:

@@ -29,9 +29,11 @@ def steps(monkeypatch):
     return done
 
 
-def test_long_first_when_budget(store, steps, rt):
-    rt.ledger().spend_modal(4, "x")  # $20 left of the $24 stop line
-    out = producer.run_once(store, rt.ledger())
+def test_long_first_when_budget(store, steps, tmp_path):
+    from sf.ledger import Ledger
+    led = Ledger(tmp_path / "l.json", now=lambda: at(2026, 11, 27, 12))  # 4 Shorts still due this month
+    led.spend_modal(4, "x")  # $20 left of the $24 stop line
+    out = producer.run_once(store, led)
     assert steps == [("long", "story")] and "long" in out
 
 
@@ -174,10 +176,11 @@ def test_cleanup_after_seven_days(store, published, sent, monkeypatch):
 def test_daily_shorts_reserved_before_long(store, steps, tmp_path):
     from sf.ledger import Ledger
     led = Ledger(tmp_path / "l.json", now=lambda: at(2026, 11, 20, 12))  # 11 Shorts still due this month
-    led.spend_modal(24 - 8, "x")  # $8 left: 11 Shorts need ~$5.5, leaving room for a long video
+    reserve = 11 * producer.SHORT_COST
+    led.spend_modal(24 - (reserve + 2.6), "x")  # 11 Shorts' money plus enough to start a long video
     producer.run_once(store, led)
     assert steps == [("long", "story")]
-    led.spend_modal(2, "x")  # $6 left: the long video would eat the Shorts' money
+    led.spend_modal(2, "x")  # now the long video would eat the Shorts' money
     store2 = VideoStore(tmp_path / "v2")
     steps.clear()
     producer.run_once(store2, led)
@@ -201,3 +204,23 @@ def test_waits_for_gemini_key_before_starting(store, steps, rt):
     rt.set(cfg=Config(gemini_key="", require_gemini=True, data_dir=rt.cfg().data_dir), ledger=rt.ledger())
     out = producer.run_once(store, rt.ledger())
     assert steps == [] and "GEMINI_API_KEY" in out
+
+
+def test_backoff_grows_and_caps():
+    assert producer.backoff_s(1) == 120 and producer.backoff_s(3) == 480 and producer.backoff_s(20) == 3600
+
+
+def test_two_drops_halt_new_videos(store, rt, monkeypatch, sent):
+    def boom(store, v):
+        raise RuntimeError("cut is broken")
+    monkeypatch.setattr(producer, "STEP_FNS", {s: boom for s in STEPS})
+    lv = store.new("long")
+    lv.status = "ready"
+    store.save(lv)
+    for _ in range(producer.MAX_FAILS * 2):
+        producer.run_once(store, rt.ledger())
+    dropped = [v for v in store.all() if v.status == "failed"]
+    assert len(dropped) == 2
+    out = producer.run_once(store, rt.ledger())
+    assert "halted" in out and len([v for v in store.all() if v.kind == "short"]) == 2
+    assert any("halt" in m.lower() for m in sent)
