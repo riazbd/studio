@@ -1,0 +1,52 @@
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+
+@dataclass(frozen=True)
+class Config:
+    modal_profile: str = "riaznur96"
+    cf_account: str = ""
+    cf_token: str = ""
+    gemini_key: str = ""
+    youtube_key: str = ""
+    telegram_token: str = ""
+    telegram_chat: str = ""
+    data_dir: Path = Path("data")
+    monthly_modal_usd: float = 30.0
+    modal_stop_frac: float = 0.8
+    cf_daily_neurons: int = 9000
+    cf_neurons_per_image: int = 150
+    audited: bool = False
+
+
+def _parse_env(path: Path) -> dict[str, str]:
+    out = {}
+    if not path.exists():
+        return out
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        out[k.strip()] = v.strip().strip("'\"")
+    return out
+
+
+def load(path: str | Path = ".env") -> Config:
+    env = {**_parse_env(Path(path)), **{k: v for k, v in os.environ.items() if k.startswith(("SF_", "CF_"))}}
+    g = env.get
+    return Config(
+        modal_profile=g("MODAL_PROFILE", "riaznur96"),
+        cf_account=g("CF_ACCOUNT_ID", ""),
+        cf_token=g("CF_API_TOKEN", ""),
+        gemini_key=g("GEMINI_API_KEY", ""),
+        youtube_key=g("YOUTUBE_API_KEY", ""),
+        telegram_token=g("TELEGRAM_TOKEN", ""),
+        telegram_chat=g("TELEGRAM_CHAT", ""),
+        data_dir=Path(g("SF_DATA_DIR", "data")),
+        monthly_modal_usd=float(g("SF_MODAL_MONTHLY_USD", "30")),
+        cf_daily_neurons=int(g("SF_CF_DAILY_NEURONS", "9000")),
+        cf_neurons_per_image=int(g("SF_CF_NEURONS_PER_IMAGE", "150")),
+        audited=g("SF_AUDITED", "0").lower() in ("1", "true", "yes"),
+    )

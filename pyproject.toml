@@ -1,0 +1,19 @@
+[project]
+name = "story-factory"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+  "requests",
+  "pillow",
+  "numpy",
+  "modal",
+  "google-api-python-client",
+  "google-auth-oauthlib",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
