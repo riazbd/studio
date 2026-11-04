@@ -71,3 +71,8 @@ def test_review_unavailable_does_not_block(rt, tmp_path, monkeypatch):
     monkeypatch.setattr(producer, "_beat_ids", lambda store, v: ["b1", "b2", "b3"])
     monkeypatch.setattr("sf.render_local.cleanup", lambda vid: None)
     assert producer.step_review(store, v)["skipped"].startswith("review unavailable")
+
+
+def test_auto_checks_without_ffmpeg_do_not_fail(tmp_path, monkeypatch):
+    monkeypatch.setattr(review, "_ffmpeg", lambda: None)
+    assert review.auto_checks(tmp_path / "x.mp4") == {"black": [], "freeze": [], "skipped": "no ffmpeg"}

@@ -106,9 +106,24 @@ def watch(path: Path, text: str) -> dict:
         requests.delete(f"{API}/v1beta/{f['name']}", headers=_headers(), timeout=60)
 
 
+def _ffmpeg() -> str | None:
+    import shutil
+    exe = shutil.which("ffmpeg")
+    if exe:
+        return exe
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except (ImportError, RuntimeError):
+        return None
+
+
 def auto_checks(path: Path, skip_until: float = 0.0, skip_after: float | None = None) -> dict:
     """Black frames (>= 1 s) and frozen picture (>= 4 s) outside the bumper and end screen."""
-    r = subprocess.run(["ffmpeg", "-v", "info", "-i", str(path), "-an", "-vf",
+    exe = _ffmpeg()
+    if not exe:
+        return {"black": [], "freeze": [], "skipped": "no ffmpeg"}
+    r = subprocess.run([exe, "-v", "info", "-i", str(path), "-an", "-vf",
                         "blackdetect=d=1:pix_th=0.06,freezedetect=n=0.002:d=4", "-f", "null", "-"],
                        capture_output=True, text=True)
     black = [float(x) for x in re.findall(r"black_start:([\d.]+)", r.stderr)]
