@@ -145,7 +145,8 @@ def qa(sc: Script, items: list[dict], refs: dict[str, Path], loc_refs: dict[str,
 
 
 def make(sc: Script, video_dir: Path, kind: str, refs: dict[str, Path] | None = None,
-         candidates: int = 2, rounds: int = 3, loc_refs: dict[str, Path] | None = None) -> dict[str, Path]:
+         candidates: int = 2, rounds: int = 3, loc_refs: dict[str, Path] | None = None,
+         seed_offset: int = 0) -> dict[str, Path]:
     video_dir = Path(video_dir)
     refs = cast_refs(sc, video_dir) if refs is None else refs
     loc_refs = loc_refs or {}
@@ -159,7 +160,7 @@ def make(sc: Script, video_dir: Path, kind: str, refs: dict[str, Path] | None = 
         for b in pending:
             text, used = beat_prompt(sc, b, refs, loc_refs)
             for n in range(candidates):
-                seed = 11 * (n + 1) + 100 * rnd
+                seed = 11 * (n + 1) + 100 * rnd + seed_offset
                 jobs.append({"id": f"{b.id}_{seed}", "beat": b.id, "n": n, "prompt": text, "seed": seed,
                              "refs": used, "w": w, "h": h})
         have = {j["id"] for j in jobs if (out_dir / f"{j['id']}.png").exists()}  # from an interrupted run

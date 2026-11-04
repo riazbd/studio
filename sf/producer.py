@@ -6,7 +6,8 @@ from pathlib import Path
 
 from datetime import datetime, timedelta, timezone
 
-from sf import cf_image, jsonio, keys, llm, meta, render_local, runtime, script, sfx, sound, story, telegram, thumb
+from sf import (cf_image, jsonio, keys, llm, meta, render_local, review, runtime, script, sfx, sound, story,
+                telegram, thumb)
 from sf import timeline as tl
 from sf.render_local import BudgetWait
 from sf.script import Script, prompt, tokens
@@ -19,6 +20,8 @@ MAX_FAILS = 6        # with backoff this spans ~2 hours of retries before a vide
 HALT_AFTER_DROPS = 2  # this many dropped videos within HALT_WINDOW stops new videos for HALT_FOR
 HALT_WINDOW_H, HALT_FOR_H = 48, 24
 CLIP_QA_KEEP = 5
+REVIEW_MIN = 6                    # director scores for story and visuals below this are not published
+MAX_REDO = {"long": 8, "short": 3}  # beats re-rendered after the director's review, once
 
 
 # ---------------------------------------------------------------- steps: each returns the dict recorded for the step
@@ -181,12 +184,95 @@ def step_sound(store, v):
     return {"beds": len(p["beds"]), "spots": len(p["spots"])}
 
 
+def _cut_opts(v) -> dict:
+    return {}
+
+
 def step_cut(store, v):
+    """The work dir stays in the volume until the review is done (a redo re-renders a few beats and recuts)."""
     sc = _script(store, v)
-    res = render_local.cut(v.id, sc.to_dict(), v.kind, v.steps["voice"]["seconds"])
+    res = render_local.cut(v.id, sc.to_dict(), v.kind, v.steps["voice"]["seconds"], _cut_opts(v))
     render_local.download(v.id, "final.mp4", store.workdir(v) / "final.mp4")
+    return {k: res[k] for k in ("seconds", "overflow", "beats", "lead", "story") if k in res}
+
+
+def _beat_ids(store, v) -> list[str]:
+    return [b.id for b in _script(store, v).beats]
+
+
+def _redo(store, v, ids: list[str]) -> None:
+    """Re-render the flagged beats with new seeds (keyframe, clip or still, depth) and recut."""
+    from dataclasses import replace
+    sc, wd = _script(store, v), store.workdir(v)
+    refs = {k: Path(p) for k, p in v.steps["cast"]["refs"].items()}
+    locs = {k: Path(p) for k, p in v.steps["cast"].get("locations", {}).items()}
+    sub = replace(sc, beats=[b for b in sc.beats if b.id in ids])
+    files = keys.make(sub, wd, v.kind, refs=refs, loc_refs=locs, candidates=3, rounds=2, seed_offset=1000)
+    v.steps["keys"]["files"].update({k: str(p) for k, p in files.items()})
+    store.save(v)
+    render_local.upload_files(v.id, {f"keys/{bid}.png": Path(p) for bid, p in files.items()})
+    for bid in ids:
+        for rel in (f"clips/{bid}.mp4", f"stills/{bid}.png", f"depth/{bid}.png"):
+            render_local.remove(v.id, rel)
+    by = {b.id: (b, e - s) for b, (s, e) in zip(sc.beats, v.steps["voice"]["windows"])}
+    animated = [by[bid] for bid in ids if bid in by and (v.kind == "short" or by[bid][0].animate)]
+    tasks = render_local.motion_tasks([b.__dict__ for b, _ in animated], [w for _, w in animated], v.kind)
+    for t in tasks:
+        t["seed"] += 50
+    render_local.motion(v.id, tasks, v.kind, stills=[f"{bid}.png" for bid in ids])
+    moving = {b.id for b, _ in animated}
+    still = [bid for bid in ids if v.kind == "long" and bid in by and bid not in moving
+             and by[bid][0].camera == "parallax"]
+    if still:
+        render_local.depth(v.id, [f"{bid}.png" for bid in still])
+    render_local.cut(v.id, sc.to_dict(), v.kind, v.steps["voice"]["seconds"], _cut_opts(v))
+    render_local.download(v.id, "final.mp4", wd / "final.mp4")
+
+
+def _num(x, default=10.0) -> float:
+    try:
+        return float(x)
+    except (TypeError, ValueError):
+        return default
+
+
+def step_review(store, v):
+    """Gemini watches the cut like a director; flagged beats are re-rendered once; low scores are not published."""
+    wd = store.workdir(v)
+    final = wd / "final.mp4"
+    cut = v.steps.get("cut", {})
+    windows = v.steps["voice"]["windows"]
+    lead, story_s = cut.get("lead", 0.0), cut.get("story", v.steps["voice"]["seconds"] + 0.6)
+    ids = _beat_ids(store, v)
+    text = prompt("review", title=v.steps.get("script", {}).get("title", ""),
+                  format="films" if v.kind == "long" else "Shorts")
+    checks = review.auto_checks(final, lead, lead + story_s)
+    try:
+        first = review.watch(final, text)
+    except review.QuotaExhausted:
+        raise
+    except (review.LLMError, ValueError, OSError) as e:
+        render_local.cleanup(v.id)
+        return {"skipped": f"review unavailable: {e}"[:300], "checks": checks}
+    frozen = [{"start": t, "end": t + 4, "severity": "high", "issue": "frozen picture"} for t in checks["freeze"]]
+    flagged = review.beats_at((first.get("problems") or []) + frozen, windows, lead, story_s, ids)
+    flagged = flagged[:MAX_REDO[v.kind]]
+    last = first
+    if flagged:
+        _redo(store, v, flagged)
+        try:
+            last = review.watch(final, text)
+        except (review.LLMError, ValueError, OSError):
+            last = first
     render_local.cleanup(v.id)
-    return {k: res[k] for k in ("seconds", "overflow", "beats") if k in res}
+    scores = {k: _num(x) for k, x in (last.get("scores") or {}).items()}
+    low = [k for k in ("story", "visuals") if scores.get(k, 10.0) < REVIEW_MIN]
+    if low:
+        raise review.Rejected(f"director scores too low ({', '.join(f'{k} {scores[k]:.0f}' for k in low)}): "
+                              f"{str(last.get('summary', ''))[:300]}")
+    return {"scores": scores, "first": {k: _num(x) for k, x in (first.get("scores") or {}).items()},
+            "redone": flagged, "problems": (last.get("problems") or [])[:20],
+            "summary": str(last.get("summary", ""))[:500], "checks": checks}
 
 
 def step_meta(store, v):
@@ -206,7 +292,8 @@ def step_meta(store, v):
 
 
 STEP_FNS = {"story": step_story, "script": step_script, "cast": step_cast, "keys": step_keys, "voice": step_voice,
-            "motion": step_motion, "music": step_music, "sound": step_sound, "cut": step_cut, "meta": step_meta}
+            "motion": step_motion, "music": step_music, "sound": step_sound, "cut": step_cut,
+            "review": step_review, "meta": step_meta}
 
 
 # ---------------------------------------------------------------- scheduling
@@ -288,6 +375,12 @@ def run_once(store: VideoStore, ledger=None) -> str:
         v.note = str(e)
         store.save(v)
         return f"waiting for credit reset: {e}"
+    except review.Rejected as e:
+        v.status, v.note = "failed", f"review: {e}"[:500]
+        store.save(v)
+        telegram.send(f"The director's review stopped a {v.kind} video: {e}")
+        _record_drop(datetime.now(timezone.utc))
+        return f"rejected {v.id}: {e}"
     except Exception as e:  # noqa: BLE001 - any step failure is recorded and retried
         v.fails += 1
         v.note = f"{step} failed: {type(e).__name__}: {str(e)[:400]}"
