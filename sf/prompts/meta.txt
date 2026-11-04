@@ -5,12 +5,13 @@ Title of the story: $title
 Narration:
 $narration
 
-- "title": at most 60 characters, curiosity plus emotion, true to the story, no clickbait lies, no ALL CAPS words, no
-  emojis, no hashtags. Lead with the most surprising concrete fact ("This Dog Waited 10 Years For His Owner").
+- "titles": three different titles, each at most 60 characters, curiosity plus emotion, true to the story, no
+  clickbait lies, no ALL CAPS words, no emojis, no hashtags. Try three angles: the most surprising concrete fact
+  ("This Dog Waited 10 Years For His Owner"), the emotional question, and the place or legend's name.
 - "description": 2 to 3 short sentences that tease the story without spoiling the ending, then one line of
   2-3 relevant hashtags. No links.
 - "tags": 8 to 15 search tags (the story's names and places, the kind of story, "anime story", "ghibli style").
 - "thumb_words": 2 to 4 words for a thumbnail, in capitals, that make people need to know what happened
   ("HE NEVER CAME BACK").
 
-Return JSON {"title": "...", "description": "...", "tags": ["..."], "thumb_words": "..."}
+Return JSON {"titles": ["...", "...", "..."], "description": "...", "tags": ["..."], "thumb_words": "..."}

@@ -2,6 +2,7 @@
 import json
 import shutil
 import subprocess
+from urllib.parse import quote
 from pathlib import Path
 
 from datetime import datetime, timedelta, timezone
@@ -284,10 +285,23 @@ def step_meta(store, v):
             long_url = f"https://youtu.be/{up['video_id']}" if up.get("privacy") == "public" else None
         except (OSError, TypeError, KeyError):
             pass
-    m = meta.write(sc, v.kind, v.steps.get("music", {}).get("chapter_starts"), long_url)
+    lead = v.steps.get("cut", {}).get("lead", 0.0)  # chapter stamps count the logo bumper
+    starts = [s + lead for s in v.steps.get("music", {}).get("chapter_starts") or []] or None
+    st = v.steps.get("story", {})
+    wiki = st.get("wikipedia") if st.get("true_story") else ""
+    url = f"https://en.wikipedia.org/wiki/{quote(wiki.replace(' ', '_'))}" if wiki else None
+    m = meta.write(sc, v.kind, starts, long_url, sources_url=url)
     if v.kind == "long":
-        first = sc.beats[0].id
-        thumb.make(Path(v.steps["keys"]["files"][first]), m["thumb_words"] or sc.title, wd / "thumb.jpg")
+        art = None
+        try:
+            refs = {k: Path(p) for k, p in v.steps["cast"]["refs"].items()}
+            locs = {k: Path(p) for k, p in v.steps["cast"].get("locations", {}).items()}
+            art = keys.key_art(sc, wd, refs, locs)
+        except (llm.LLMError, KeyError, ValueError, TypeError, OSError, RuntimeError) as e:
+            print("key art unavailable, using the first keyframe:", e)
+        key = art or Path(v.steps["keys"]["files"][sc.beats[0].id])
+        thumb.make(key, m["thumb_words"] or sc.title, wd / "thumb.jpg", font="cinzel")
+        m["thumb_from"] = "keyart" if art else "keyframe"
     return m
 
 

@@ -1,0 +1,18 @@
+TASK: keyart
+You design the YouTube thumbnail painting for "$title", a hand-painted Studio Ghibli-style animated film.
+It must make a stranger stop scrolling and still read when it is shown tiny (320 x 180 pixels).
+
+Story bible:
+$bible
+
+Cast (refer to them only by their KEY IN CAPITALS):
+$cast
+Locations (by key):
+$locations
+
+Design one still: one or two characters at most, big in the frame (close-up or medium close-up), the single most
+emotional moment of the story, one clear focal point, strong light-dark contrast and a warm glow against cool shadows,
+a simple background, and empty space on the left third for 2-4 words of title text. No text in the painting.
+
+Return JSON {"image": "the painting, literal and concrete, using cast KEYS", "cast": ["key"],
+"location": "key or empty", "expression": "key: face and body language"}

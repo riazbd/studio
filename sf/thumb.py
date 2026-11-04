@@ -6,7 +6,8 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from sf import runtime
 
-FONT_URL = "https://github.com/google/fonts/raw/main/ofl/poppins/Poppins-Bold.ttf"
+FONTS = {"poppins": ("Poppins-Bold.ttf", "https://github.com/google/fonts/raw/main/ofl/poppins/Poppins-Bold.ttf"),
+         "cinzel": ("Cinzel.ttf", "https://github.com/google/fonts/raw/main/ofl/cinzel/Cinzel%5Bwght%5D.ttf")}
 SIZE = (1280, 720)
 
 
@@ -14,17 +15,24 @@ def words(text: str) -> str:
     return " ".join(text.upper().split()[:4])
 
 
-def _font(px: int):
-    path = runtime.cfg().data_dir / "fonts" / "Poppins-Bold.ttf"
+def _font(px: int, name: str = "poppins"):
+    fname, url = FONTS[name]
+    path = runtime.cfg().data_dir / "fonts" / fname
     if not path.exists():
         try:
-            r = requests.get(FONT_URL, timeout=30)
+            r = requests.get(url, timeout=30)
             r.raise_for_status()
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(r.content)
         except (requests.RequestException, OSError):
             return ImageFont.load_default(px)
-    return ImageFont.truetype(str(path), px)
+    f = ImageFont.truetype(str(path), px)
+    if name == "cinzel":
+        try:
+            f.set_variation_by_name("Bold")
+        except (OSError, ValueError):
+            pass
+    return f
 
 
 def _cover(im: Image.Image, size) -> Image.Image:
@@ -35,7 +43,7 @@ def _cover(im: Image.Image, size) -> Image.Image:
     return im.crop((x, y, x + w, y + h))
 
 
-def make(key_path: Path, text: str, out: Path | None = None) -> Path:
+def make(key_path: Path, text: str, out: Path | None = None, font: str = "poppins") -> Path:
     out = Path(out or Path(key_path).with_name("thumb.jpg"))
     im = _cover(Image.open(key_path).convert("RGB"), SIZE)
     # darken the lower-left so the words read on any picture
@@ -51,7 +59,7 @@ def make(key_path: Path, text: str, out: Path | None = None) -> Path:
     if line:
         lines.append(" ".join(line))
     px = 128 if len(lines) <= 2 else 104
-    font = _font(px)
+    font = _font(px, font)
     d = ImageDraw.Draw(im)
     y = SIZE[1] - 60 - len(lines) * int(px * 1.05)
     for ln in lines:

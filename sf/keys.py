@@ -257,3 +257,40 @@ def location_refs(sc: Script, video_dir: Path, seeds=(3, 4)) -> dict[str, Path]:
         out[name] = loc_dir / f"{name}.png"
         shutil.copy(lib_png, out[name])
     return out
+
+
+def key_art(sc: Script, video_dir: Path, refs: dict[str, Path], loc_refs: dict[str, Path],
+            seeds=(7, 19, 31)) -> Path | None:
+    """A painting made for the thumbnail (not a frame of the film), the most legible of three picked by Gemini."""
+    import json
+
+    from sf.script import Beat, _cast_text, _locations_text
+    d = llm.complete(prompt("keyart", title=sc.title, bible=json.dumps(sc.bible, ensure_ascii=False)[:6000],
+                            cast=_cast_text(sc.cast), locations=_locations_text(sc.locations)),
+                     json_schema={}, temperature=0.8)
+    b = Beat(id="keyart", words="", cast=[str(c).lower() for c in (d.get("cast") or []) if str(c).lower() in sc.cast],
+             image=str(d["image"]), motion="", location=str(d.get("location") or "").lower(),
+             expression=str(d.get("expression") or ""))
+    text, used = beat_prompt(sc, b, refs, loc_refs)
+    jobs = [{"id": f"keyart_{s}", "beat": "keyart", "n": i, "prompt": text, "seed": s, "refs": used,
+             "w": 1344, "h": 768} for i, s in enumerate(seeds)]
+    out_dir = Path(video_dir) / "keyart"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    images = render(jobs, "short")
+    paths, small = [], []
+    for j in jobs:
+        if j["id"] in images:
+            p = out_dir / f"{j['id']}.png"
+            p.write_bytes(images[j["id"]])
+            sp = out_dir / f"{j['id']}_small.jpg"
+            Image.open(p).convert("RGB").resize((320, 180), Image.LANCZOS).save(sp, quality=90)
+            paths.append(p)
+            small.append(sp)
+    if not paths:
+        return None
+    try:
+        res = llm.complete(prompt("pick_thumb", title=sc.title), json_schema={}, image_paths=small, temperature=0.1)
+        best = int(res.get("best", 0))
+    except (llm.LLMError, ValueError, TypeError, AttributeError):
+        best = 0
+    return paths[best if 0 <= best < len(paths) else 0]
