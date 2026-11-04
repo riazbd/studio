@@ -1,0 +1,12 @@
+.env
+data/
+__pycache__/
+*.mp4
+*.wav
+*.png
+*.jpg
+*.flac
+token.json
+client_secret*.json
+.superpowers/
+.pytest_cache/
