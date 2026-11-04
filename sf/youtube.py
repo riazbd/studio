@@ -87,6 +87,15 @@ def publish(store, v) -> bool:
         v.status = "published"
         store.save(v)
         return True
+    film = v.steps.get("story", {}).get("teaser_of")
+    if film:  # a trailer links to its film, which is out by now (tick never publishes it earlier)
+        try:
+            fid = store.get(film).steps.get("upload", {}).get("video_id")
+        except (OSError, TypeError):
+            fid = None
+        if fid:
+            m = {**m, "description": m["description"].replace("Full story on the channel.",
+                                                              f"Full story: https://youtu.be/{fid}")}
     try:
         yt_id = upload(wd / "final.mp4", m, None)
     except (HttpError, GoogleAuthError, OSError, ValueError, KeyError) as e:

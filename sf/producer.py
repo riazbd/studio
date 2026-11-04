@@ -1,4 +1,4 @@
-"""Fills the publish buffer one resumable step at a time: 1 long video ready, then 2 Shorts ready."""
+"""Fills the publish buffer one resumable step at a time: 1 film ready, then the 2 Shorts cut from it."""
 import json
 import shutil
 import subprocess
@@ -15,8 +15,8 @@ from sf.script import Script, prompt, tokens
 from sf.state import STEPS, VideoStore, next_step
 
 BUFFER = {"long": 1, "short": 2}
-START_RESERVE = {"long": 2.5, "short": 1.2}  # Modal $ a whole new video needs before it is started
-SHORT_COST = 0.75  # measured Modal $ per Short (end-to-end run, conservative ledger); daily Shorts get their money before a long video does
+# Modal $ a whole new video needs before it is started; a Short also leaves the next film's reserve untouched
+START_RESERVE = {"long": 4.0, "short": 0.8}
 MAX_FAILS = 6        # with backoff this spans ~2 hours of retries before a video is dropped
 HALT_AFTER_DROPS = 2  # this many dropped videos within HALT_WINDOW stops new videos for HALT_FOR
 HALT_WINDOW_H, HALT_FOR_H = 48, 24
@@ -36,7 +36,13 @@ def step_story(store, v):
 
 
 def step_script(store, v):
-    sc = script.write(v.steps["story"], v.kind)
+    st = v.steps["story"]
+    if v.kind == "short" and st.get("segment"):  # a trailer cut from its film
+        film = Script.from_dict(json.loads((store.workdir(store.get(st["teaser_of"])) / "script.json")
+                                           .read_text(encoding="utf-8")))
+        sc = script.from_segment(film, *st["segment"], teaser_of=st["teaser_of"])
+    else:
+        sc = script.write(st, v.kind)
     (store.workdir(v) / "script.json").write_text(json.dumps(sc.to_dict(), indent=1, ensure_ascii=False),
                                                   encoding="utf-8")
     return {"title": sc.title, "beats": len(sc.beats), "words": len(tokens(sc.narration))}
@@ -186,6 +192,8 @@ def step_sound(store, v):
 
 
 def _cut_opts(v) -> dict:
+    if v.kind == "short" and v.steps.get("story", {}).get("teaser_of"):
+        return {"end_card": "Full story on the channel"}
     return {}
 
 
@@ -316,13 +324,6 @@ def _buffer(vids, kind) -> int:
     return sum(v.kind == kind and v.status == "ready" for v in vids)
 
 
-def _shorts_reserve(vids, ledger) -> float:
-    import calendar
-    now = ledger.now()
-    days_left = calendar.monthrange(now.year, now.month)[1] - now.day + 1
-    return max(0, days_left - _buffer(vids, "short")) * SHORT_COST
-
-
 def backoff_s(fails: int) -> int:
     return min(3600, 60 * 2 ** fails)
 
@@ -362,7 +363,9 @@ def _choose(store, ledger):
             return mine[0]
         if _halted(datetime.now(timezone.utc)):
             continue
-        spare = ledger.modal_left() - (_shorts_reserve(vids, ledger) if kind == "long" else 0)
+        if kind == "short" and story.film_to_cut(store) is None:
+            continue  # Shorts are only ever cut from a film
+        spare = ledger.modal_left() - (START_RESERVE["long"] if kind == "short" else 0)
         if spare >= START_RESERVE[kind]:
             return store.new(kind)
     return None

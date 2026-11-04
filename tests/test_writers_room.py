@@ -123,3 +123,16 @@ def test_series_alternates(tmp_path, fake_llm, monkeypatch):
              same_story={"duplicates": []})
     got = story.pick("long", store)
     assert got["series"] == "true" and got["title"] == "Balto" and "TRUE" in seen[0]
+
+
+def test_short_from_film_segment(fake_llm):
+    beats = [Beat(id=f"c2b{i:02d}", words=words(15, i * 15), cast=["hachi"], image="x", motion="m", chapter=1,
+                  location="station") for i in range(10)]
+    film = Script(title="Hachiko", kind="long", narration=" ".join(b.words for b in beats),
+                  cast={"hachi": {"desc": "a cream Akita dog", "label": "the dog"}, "keeper": script.KEEPER},
+                  beats=beats, music=["host", "strings"], locations={"station": {"desc": "Shibuya"}, "hill": script.HILL})
+    fake_llm(beats=beats_for, lint={"problems": []})
+    sc = script.from_segment(film, 2, 8, teaser_of="film1")
+    assert sc.kind == "short" and sc.narration == " ".join(b.words for b in beats[2:9])
+    assert set(sc.cast) == {"hachi"} and set(sc.locations) == {"station"} and sc.music == "strings"
+    assert sc.teaser_of == "film1" and all(len(b.words.split()) <= 12 for b in sc.beats)

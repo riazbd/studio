@@ -230,6 +230,29 @@ def _balance_animate(beats: list[Beat]) -> None:
             off[round(i * len(off) / need)].animate = True
 
 
+def from_segment(film: Script, i: int, j: int, teaser_of: str | None = None) -> Script:
+    """A Short cut from a film: the narration of beats i..j, re-planned as fast vertical shots with the same cast
+    and places (so the reference sheets are reused)."""
+    seg = film.beats[i:j + 1]
+    narration = " ".join(b.words for b in seg)
+    names = {n for b in seg for n in b.cast}
+    cast = {k: v for k, v in film.cast.items() if k in names}
+    locations = {k: film.locations[k] for k in {b.location for b in seg} if k in film.locations}
+    beats = _plan_chunk(narration, cast, "short", 0, locations=locations)
+    music = film.music[min(seg[0].chapter, len(film.music) - 1)] if isinstance(film.music, list) and film.music \
+        else film.music
+    sc = Script(title=film.title, kind="short", narration=narration, cast=cast, beats=beats, music=music or "",
+                true_story=film.true_story, teaser_of=teaser_of, locations=locations, bible=film.bible,
+                series=film.series)
+    try:
+        validate(sc)
+    except PlanError as e:
+        if not (e.problems and _apply_fixes(sc, e.problems)):
+            raise
+        validate(sc, lint=False)
+    return sc
+
+
 def critic_ok(scores: dict) -> bool:
     return bool(scores) and all(float(scores.get(k, 0)) >= 8 for k in RUBRIC)
 

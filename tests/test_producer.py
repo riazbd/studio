@@ -39,10 +39,34 @@ def test_long_first_when_budget(store, steps, tmp_path):
 
 def test_short_when_long_buffer_full(store, steps, rt):
     lv = store.new("long")
+    store.mark(lv, "script", title="T")
     lv.status = "ready"
     store.save(lv)
     producer.run_once(store, rt.ledger())
     assert steps == [("short", "story")]
+
+
+def test_no_short_without_film(store, steps, rt, monkeypatch):
+    monkeypatch.setattr(producer, "START_RESERVE", {"long": 99.0, "short": 1.0})  # no money for a film
+    out = producer.run_once(store, rt.ledger())
+    assert steps == [] and "waiting" in out
+
+
+def test_film_has_two_shorts_at_most(store, steps, rt):
+    lv = store.new("long")
+    store.mark(lv, "script", title="T")
+    lv.status = "ready"
+    store.save(lv)
+    for _ in range(2):
+        sv = store.new("short")
+        store.mark(sv, "story", title="T", teaser_of=lv.id)
+        sv.status = "published"
+        store.save(sv)
+    lv2 = store.get(lv.id)
+    lv2.status = "published"
+    store.save(lv2)
+    from sf import story
+    assert story.film_to_cut(store) is None
 
 
 def test_waits_when_budget_low(store, steps, rt):
@@ -78,6 +102,7 @@ def test_step_failure_counts_then_fails(store, rt, monkeypatch, sent):
         raise RuntimeError("model fell over")
     monkeypatch.setattr(producer, "STEP_FNS", {s: boom for s in STEPS})
     lv = store.new("long")
+    store.mark(lv, "script", title="T")
     lv.status = "ready"
     store.save(lv)
     for _ in range(producer.MAX_FAILS):
@@ -142,16 +167,20 @@ def test_publish_slots(store, published, sent, monkeypatch, rt):
     for _ in range(3):
         ready(store, "short")
     ready(store, "long")
-    clock = {"now": at(2026, 11, 6, 22, 50)}  # Friday 22:50
+    clock = {"now": at(2026, 11, 7, 14, 50)}  # Saturday 14:50
     monkeypatch.setattr(tick, "_now_iso", lambda: clock["now"].isoformat())
     assert tick.run(clock["now"], store)["published"] == []
-    clock["now"] = at(2026, 11, 6, 23, 5)
-    assert tick.run(clock["now"], store)["published"] == ["short"]
-    clock["now"] = at(2026, 11, 6, 23, 15)
-    assert tick.run(clock["now"], store)["published"] == []  # one per slot
-    clock["now"] = at(2026, 11, 7, 15, 5)  # Saturday
+    clock["now"] = at(2026, 11, 7, 15, 5)
     assert tick.run(clock["now"], store)["published"] == ["long"]
-    clock["now"] = at(2026, 11, 7, 23, 0)
+    clock["now"] = at(2026, 11, 7, 23, 5)  # Saturday is not a Short day
+    assert tick.run(clock["now"], store)["published"] == []
+    clock["now"] = at(2026, 11, 8, 23, 5)  # Sunday
+    assert tick.run(clock["now"], store)["published"] == ["short"]
+    clock["now"] = at(2026, 11, 8, 23, 15)
+    assert tick.run(clock["now"], store)["published"] == []  # one per slot
+    clock["now"] = at(2026, 11, 10, 23, 5)  # Tuesday
+    assert tick.run(clock["now"], store)["published"] == []
+    clock["now"] = at(2026, 11, 11, 23, 1)  # Wednesday
     assert tick.run(clock["now"], store)["published"] == ["short"]
 
 
@@ -160,12 +189,13 @@ def test_teaser_waits_for_its_long_video(store, published, sent, monkeypatch, rt
     lv = ready(store, "long")
     teaser = ready(store, "short")
     store.mark(teaser, "story", title="Balto", teaser_of=lv.id)
-    normal = ready(store, "short")
-    store.mark(normal, "story", title="The Crane Wife", teaser_of=None)
-    now = at(2026, 11, 5, 23, 1)
+    now = at(2026, 11, 8, 23, 1)  # Sunday, but the film isn't out yet
     monkeypatch.setattr(tick, "_now_iso", lambda: now.isoformat())
-    tick.run(now, store)
-    assert store.get(normal.id).status == "published" and store.get(teaser.id).status == "ready"
+    assert tick.run(now, store)["published"] == [] and store.get(teaser.id).status == "ready"
+    lv = store.get(lv.id)
+    lv.status = "published"
+    store.save(lv)
+    assert tick.run(now, store)["published"] == ["short"]
 
 
 def test_daily_summary_once(store, sent, published, rt):
@@ -188,17 +218,18 @@ def test_cleanup_after_seven_days(store, published, sent, monkeypatch, rt):
     assert not (wd / "final.mp4").exists() and not (wd / "keys").exists() and (wd / "video.json").exists()
 
 
-def test_daily_shorts_reserved_before_long(store, steps, tmp_path):
+def test_film_money_comes_first(store, steps, tmp_path):
     from sf.ledger import Ledger
-    led = Ledger(tmp_path / "l.json", now=lambda: at(2026, 11, 20, 12))  # 11 Shorts still due this month
-    reserve = 11 * producer.SHORT_COST
-    led.spend_modal(24 - (reserve + 2.6), "x")  # 11 Shorts' money plus enough to start a long video
-    producer.run_once(store, led)
-    assert steps == [("long", "story")]
-    led.spend_modal(2, "x")  # now the long video would eat the Shorts' money
-    store2 = VideoStore(tmp_path / "v2")
-    steps.clear()
-    producer.run_once(store2, led)
+    led = Ledger(tmp_path / "l.json", now=lambda: at(2026, 11, 20, 12))
+    lv = store.new("long")
+    store.mark(lv, "script", title="T")
+    lv.status = "ready"
+    store.save(lv)
+    # enough for a Short, but not for a Short plus the next film's reserve
+    led.spend_modal(24 - (producer.START_RESERVE["long"] + producer.START_RESERVE["short"] - 0.5), "x")
+    assert "waiting" in producer.run_once(store, led) and steps == []
+    led2 = Ledger(tmp_path / "l2.json", now=lambda: at(2026, 11, 20, 12))
+    producer.run_once(store, led2)
     assert steps == [("short", "story")]
 
 
@@ -230,6 +261,7 @@ def test_two_drops_halt_new_videos(store, rt, monkeypatch, sent):
         raise RuntimeError("cut is broken")
     monkeypatch.setattr(producer, "STEP_FNS", {s: boom for s in STEPS})
     lv = store.new("long")
+    store.mark(lv, "script", title="T")
     lv.status = "ready"
     store.save(lv)
     for _ in range(producer.MAX_FAILS * 2):

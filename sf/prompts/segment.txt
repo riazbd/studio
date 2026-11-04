@@ -1,0 +1,12 @@
+TASK: segment
+You cut a YouTube Short from the film "$title". Pick one continuous run of shots that works on its own as a
+35-55 second vertical Short: it opens on a line that hooks a stranger in the first two seconds, has a small arc,
+and ends on a moment that makes people want the full story. Do not spoil the film's ending.
+
+Shots you may use (index: narration):
+$beats
+
+Already used for another Short (do not overlap): $taken
+The run must have between $lo and $hi words in total.
+
+Return JSON {"start": first shot index, "end": last shot index, "hook": "one sentence on why it hooks"}

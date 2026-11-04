@@ -73,24 +73,73 @@ def wiki_extract(title: str) -> str:
     return text[:8000]
 
 
-def _teaser(kind: str, store) -> dict | None:
-    """1-2 teaser Shorts per long story: the latest long video from the last 8 days, never two teasers in a row."""
-    if kind != "short":
-        return None
+SHORTS_PER_FILM = 2
+
+
+def film_to_cut(store):
+    """The newest film with a script and fewer than SHORTS_PER_FILM Shorts cut from it."""
     vids = store.all()
-    cutoff = (datetime.now(timezone.utc) - timedelta(days=8)).isoformat()
-    longs = [v for v in vids if v.kind == "long" and "story" in v.steps and v.created >= cutoff]
-    if not longs:
+    films = [v for v in vids if v.kind == "long" and "script" in v.steps and v.status != "failed"]
+    for f in reversed(films):
+        n = sum(v.kind == "short" and v.status != "failed" and v.steps.get("story", {}).get("teaser_of") == f.id
+                for v in vids)
+        if n < SHORTS_PER_FILM:
+            return f
+    return None
+
+
+def _taken(store, film_id: str) -> list[tuple[int, int]]:
+    return [tuple(v.steps["story"]["segment"]) for v in store.all()
+            if v.kind == "short" and v.status != "failed" and v.steps.get("story", {}).get("teaser_of") == film_id
+            and v.steps["story"].get("segment")]
+
+
+def _valid(i: int, j: int, n_words: list[int], allowed: set[int], taken, lo: int, hi: int) -> bool:
+    return (0 <= i <= j < len(n_words) and all(k in allowed for k in range(i, j + 1))
+            and lo <= sum(n_words[i:j + 1]) <= hi and all(j < a or i > b for a, b in taken))
+
+
+def _fallback(n_words: list[int], allowed: set[int], taken, lo: int, hi: int) -> tuple[int, int] | None:
+    for i in sorted(allowed):
+        total = 0
+        for j in range(i, len(n_words)):
+            if j not in allowed:
+                break
+            total += n_words[j]
+            if total > hi:
+                break
+            if total >= lo and _valid(i, j, n_words, allowed, taken, lo, hi):
+                return i, j
+    return None
+
+
+def segment_short(store) -> dict | None:
+    """Pick a stand-alone 35-55 s run of a film's story chapters (never the prologue or epilogue) for a Short."""
+    from sf.script import WORDS, Script
+    film = film_to_cut(store)
+    if film is None:
         return None
-    lv = longs[-1]
-    shorts = [v for v in vids if v.kind == "short" and "story" in v.steps]
-    if shorts and shorts[-1].steps["story"].get("teaser_of"):
+    sc = Script.from_dict(json.loads((store.workdir(film) / "script.json").read_text(encoding="utf-8")))
+    last = max(b.chapter for b in sc.beats)
+    allowed = {k for k, b in enumerate(sc.beats) if 0 < b.chapter < last} or set(range(len(sc.beats)))
+    n_words = [len(b.words.split()) for b in sc.beats]
+    taken = _taken(store, film.id)
+    lo, hi = WORDS["short"]
+    hook = ""
+    try:
+        res = llm.complete(prompt("segment", title=sc.title, lo=lo, hi=hi,
+                                  taken=", ".join(f"{a}-{b}" for a, b in taken) or "none",
+                                  beats="\n".join(f"{k}: {sc.beats[k].words}" for k in sorted(allowed))),
+                           json_schema={}, temperature=0.4)
+        i, j, hook = int(res["start"]), int(res["end"]), str(res.get("hook", ""))
+        pick = (i, j) if _valid(i, j, n_words, allowed, taken, lo, hi) else None
+    except (llm.LLMError, KeyError, ValueError, TypeError):
+        pick = None
+    pick = pick or _fallback(n_words, allowed, taken, lo, hi)
+    if pick is None:
         return None
-    if sum(v.steps["story"].get("teaser_of") == lv.id for v in shorts) >= 2:
-        return None
-    s = lv.steps["story"]
-    return {"title": s["title"], "summary": s.get("summary", ""), "true_story": s.get("true_story", False),
-            "family": s.get("family", ""), "sources": s.get("sources", ""), "teaser_of": lv.id}
+    return {"title": sc.title, "summary": hook, "true_story": sc.true_story, "family": "", "series": "",
+            "teaser_of": film.id, "segment": list(pick), "sources": ""}
 
 
 SERIES_RULES = {
@@ -108,9 +157,11 @@ def next_series(store) -> str:
 
 
 def pick(kind: str, store) -> dict:
-    teaser = _teaser(kind, store)
-    if teaser:
-        return teaser
+    if kind == "short":  # Shorts are trailers cut from a film, never separate productions
+        seg = segment_short(store)
+        if seg is None:
+            raise llm.LLMError("no film to cut a Short from yet")
+        return seg
     made = _made(store)
     series = next_series(store) if kind == "long" else ""
     fmt = ("a vertical Short of 40-60 seconds" if kind == "short"

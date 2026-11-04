@@ -4,7 +4,8 @@ from datetime import datetime, timedelta, timezone
 
 from sf import jsonio, runtime, telegram, youtube
 
-SHORT_HOUR = 23            # daily, UTC
+SHORT_HOUR = 23            # UTC, on SHORT_DAYS
+SHORT_DAYS = (2, 6)        # Wednesday and Sunday: the two Shorts cut from Saturday's film
 LONG_DAY, LONG_HOUR = 5, 15  # Saturday 15:00 UTC
 SUMMARY_HOUR = 16
 SHORT_GRACE = timedelta(hours=12)  # a slot missed by more than this waits for the next one
@@ -18,8 +19,11 @@ def _now_iso() -> str:
 
 def _last_slot(now: datetime, kind: str) -> datetime:
     if kind == "short":
-        slot = now.replace(hour=SHORT_HOUR, minute=0, second=0, microsecond=0)
-        return slot if slot <= now else slot - timedelta(days=1)
+        for back in range(8):
+            day = now - timedelta(days=back)
+            slot = day.replace(hour=SHORT_HOUR, minute=0, second=0, microsecond=0)
+            if day.weekday() in SHORT_DAYS and slot <= now:
+                return slot
     slot = (now - timedelta(days=(now.weekday() - LONG_DAY) % 7)).replace(hour=LONG_HOUR, minute=0, second=0,
                                                                           microsecond=0)
     return slot if slot <= now else slot - timedelta(days=7)
@@ -41,8 +45,7 @@ def _pick(store, vids, kind):
                 return store.get(lid).status == "published"
             except (OSError, TypeError):
                 return True
-        ok = [v for v in ready if long_is_out(v)]
-        ready = ok or ready[1:] or ready  # a teaser goes out early only if nothing else is ready
+        ready = [v for v in ready if long_is_out(v)]  # a trailer never goes out before its film
     return ready[0] if ready else None
 
 
