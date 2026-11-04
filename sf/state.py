@@ -17,6 +17,7 @@ class Video:
     steps: dict[str, dict] = field(default_factory=dict)
     created: str = ""
     note: str = ""
+    fails: int = 0
 
     @property
     def dir(self) -> str:

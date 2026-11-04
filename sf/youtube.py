@@ -1,0 +1,103 @@
+"""YouTube Data API: one-time OAuth, resumable uploads, and publishing a ready video."""
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+from sf import runtime, telegram
+
+SCOPES = ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube"]
+CATEGORY_FILM = "1"
+
+
+def _token_path() -> Path:
+    return runtime.cfg().data_dir / "token.json"
+
+
+def auth_cli(client_secret: str = "client_secret.json") -> Path:
+    """Run once on a computer with a browser; copy data/token.json to the VPS (deploy.sh does it)."""
+    from google_auth_oauthlib.flow import InstalledAppFlow
+    flow = InstalledAppFlow.from_client_secrets_file(client_secret, SCOPES)
+    creds = flow.run_local_server(port=0, prompt="consent", access_type="offline")
+    p = _token_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(creds.to_json())
+    print("saved", p)
+    return p
+
+
+def _service():
+    from google.auth.transport.requests import Request
+    from google.oauth2.credentials import Credentials
+    from googleapiclient.discovery import build
+
+    p = _token_path()
+    creds = Credentials.from_authorized_user_file(str(p), SCOPES)
+    if not creds.valid:
+        creds.refresh(Request())
+        p.write_text(creds.to_json())
+    return build("youtube", "v3", credentials=creds, cache_discovery=False)
+
+
+def upload(path: Path, meta: dict, publish_at: datetime | None = None, thumbnail: Path | None = None) -> str:
+    from googleapiclient.errors import HttpError
+    from googleapiclient.http import MediaFileUpload
+
+    audited = runtime.cfg().audited
+    status = {"privacyStatus": "public" if audited and not publish_at else "private",
+              "selfDeclaredMadeForKids": False, "containsSyntheticMedia": True, "embeddable": True}
+    if audited and publish_at:
+        status["publishAt"] = publish_at.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    body = {"snippet": {"title": meta["title"], "description": meta.get("description", ""),
+                        "tags": meta.get("tags", []), "categoryId": CATEGORY_FILM, "defaultLanguage": "en",
+                        "defaultAudioLanguage": "en"}, "status": status}
+    yt = _service()
+    req = yt.videos().insert(part="snippet,status", body=body,
+                             media_body=MediaFileUpload(str(path), chunksize=8 * 1024 * 1024, resumable=True,
+                                                        mimetype="video/mp4"))
+    resp, tries = None, 0
+    while resp is None:
+        try:
+            _, resp = req.next_chunk()
+        except HttpError as e:
+            tries += 1
+            if e.resp.status < 500 or tries > 4:
+                raise
+            time.sleep(2 ** tries)
+    vid = resp["id"]
+    if thumbnail and Path(thumbnail).exists():
+        try:
+            yt.thumbnails().set(videoId=vid, media_body=MediaFileUpload(str(thumbnail), mimetype="image/jpeg")).execute()
+        except HttpError as e:  # needs a verified channel; the video is still fine without it
+            print("thumbnail not set:", e)
+    return vid
+
+
+def publish(store, v) -> bool:
+    """Upload a ready video. On failure it stays 'ready' for the next slot, and the owner hears about it once."""
+    from google.auth.exceptions import GoogleAuthError
+    from googleapiclient.errors import HttpError
+
+    m = v.steps["meta"]
+    wd = store.workdir(v)
+    thumb = wd / "thumb.jpg"
+    try:
+        yt_id = upload(wd / "final.mp4", m, None, thumb if v.kind == "long" else None)
+    except (HttpError, GoogleAuthError, OSError, ValueError, KeyError) as e:
+        v.fails += 1
+        v.note = f"upload failed: {str(e)[:300]}"
+        store.save(v)
+        if v.fails == 1 or v.fails % 12 == 0:
+            telegram.send(f"Upload failed for \"{m['title']}\" ({v.kind}): {str(e)[:300]}\nIt stays ready and will be "
+                          "retried at the next check.")
+        return False
+    audited = runtime.cfg().audited
+    store.mark(v, "upload", video_id=yt_id, privacy="public" if audited else "private",
+               at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+    v.status, v.note = "published", ""
+    store.save(v)
+    if audited:
+        telegram.send(f"Published {v.kind}: {m['title']}\nhttps://youtu.be/{yt_id}")
+    else:
+        telegram.send(f"Uploaded {v.kind} as PRIVATE (the API project isn't audited yet): {m['title']}\n"
+                      f"Make it public in Studio: https://studio.youtube.com/video/{yt_id}/edit")
+    return True
