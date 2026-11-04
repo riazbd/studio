@@ -48,6 +48,12 @@ class Ledger:
         d["cf"] = {day: d["cf"].get(day, 0) + int(neurons)}
         jsonio.write(self.path, d)
 
+    def exhaust_cf(self) -> None:
+        """Cloudflare says today's free allocation is gone (other usage counts too): stop until 00:00 UTC."""
+        left = self.cf_left()
+        if left > 0:
+            self.spend_cf(left)
+
     def cf_left(self) -> int:
         return self.cf_daily - self._load()["cf"].get(self._day(), 0)
 

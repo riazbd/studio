@@ -1,0 +1,14 @@
+TASK: lint
+An image model and a video model read these shot prompts literally. Find phrases they would draw wrongly:
+- metaphors and figurative verbs ("cracks spider across" draws a spider, "a road snakes" draws a snake, "the sky
+  bleeds", "explodes with color", "a sea of people")
+- readable text, signs with words, subtitles
+- an emotion that contradicts the narration (a character smiling in a sad moment)
+- a motion that would break a body (an animal standing on two legs, a mouth opening while it should be closed)
+- a shot with "cast": [] that still mentions a person, or a character described against their cast description
+
+Shots:
+$shots
+
+Return JSON {"problems": [{"beat": "b03", "phrase": "...", "fix": "a literal rewrite"}]} or {"problems": []}.
+Only real problems; literal mentions (a real spider in a story about a spider) are fine.

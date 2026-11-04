@@ -1,0 +1,34 @@
+TASK: beats
+Split this narration into shots ("beats") for an anime story video. Each beat gets one painted keyframe, which is then
+animated. $format_rules
+
+Narration:
+$narration
+
+Cast (refer to them only by their KEY IN CAPITALS in "image", e.g. HACHI; never describe their looks again, a
+reference image does that):
+$cast
+$feedback
+Rules for every beat:
+- "words": the exact narration words this shot covers. Joining all beats' words in order must give back the narration
+  word for word: never skip, add, reorder or reword anything.
+- "cast": the keys of the cast members visible in the shot (can be empty).
+- "image": one still frame, literal and concrete: who is where doing what, the place, era, time of day, weather, light,
+  and the camera (close-up, medium shot, wide shot, from behind, low angle...). One moment, not a sequence.
+- When nothing can be shown with a character, show the place, an object or nature instead, with "cast": [] and the
+  words "empty scene with no people" in the image.
+- "motion": what moves in the next 3 to 5 seconds, literally: one or two physical actions, plus the background (wind,
+  rain, petals, steam, crowds). Also say what does NOT change ("he keeps lying down", "his mouth stays closed", "the
+  hat does not move"). Emotions match the narration: a sad character does not smile.
+- Write everything literally. An image model draws every word: never use metaphors or figurative verbs (not "cracks
+  spider across", "a road snakes through", "the sky bleeds red", "explodes with color", "a wall of water"). Say "thin
+  cracks spread across the glass", "a winding road", "a deep red sunset".
+- No readable text, letters, signs with words or subtitles in any image.
+- "framing": "close", "medium" or "wide". Vary it like a film editor. Never three "close" beats of the same character
+  in a row. Open with the most striking image of the story.
+- "animate": true when the shot has clear physical action worth animating (walking, running, falling snow, a train
+  arriving, water), false for calm shots that only need a slow camera move.
+
+Return JSON:
+{"beats": [{"id": "b01", "words": "...", "cast": ["key"], "image": "...", "motion": "...", "framing": "wide",
+  "animate": true}]}

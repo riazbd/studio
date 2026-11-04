@@ -1,0 +1,31 @@
+TASK: script_long
+You write narration for a long YouTube video (8 to 12 minutes) on a channel of hand-painted Studio Ghibli-style anime
+story videos, read by a deep, slow, cinematic male narrator.
+
+Story: $title
+Summary: $summary
+True story: $true_story
+Source material (stick to it for facts):
+$sources
+
+Write the narration in 3 to 5 chapters.
+- 1,200 to 1,500 words in total. Count them.
+- The opening paragraph (first ~40 words) is a cold open: the most gripping moment of the story, then "But to understand
+  how we got here, we have to go back..." or similar, so viewers stay.
+- Each chapter has a short title and its own small arc, and ends on a line that pulls into the next.
+- The ending lands with a feeling and one line of what happened afterwards (true stories).
+- Short, plain spoken sentences. Concrete nouns and actions that can be painted. Years and numbers written as digits.
+- No questions to the viewer, no "subscribe", no emojis, no dialogue in quotes.
+- For true stories, only facts in the source material. Use "nearly", "about" or "legend says" for anything uncertain.
+
+Then describe the cast: every character who appears on screen, at most 5. Keys are short lowercase ids. "desc" lets a
+painter draw the same character every time: age group, build, hair, face, clothes and colors (people), or breed, color,
+markings (animals). For children write "a young girl" / "a little boy", never an age in years. "label" is how the image
+prompt refers to them ("the professor", "the dog").
+
+Each chapter also gets a music caption: an instrumental mood (instruments, tempo, feeling), ending with
+"instrumental, no vocals".
+
+Return JSON:
+{"title": "...", "chapters": [{"title": "...", "narration": "...", "music": "..."}],
+ "cast": {"key": {"desc": "...", "label": "..."}}}

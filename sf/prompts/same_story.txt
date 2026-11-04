@@ -1,0 +1,9 @@
+TASK: same_story
+Some story ideas may be the same story as one already made, told under a different title (same hero, same event or
+same folktale). Ideas:
+$ideas
+
+Already made:
+$made
+
+Return JSON {"duplicates": [indexes of ideas that are the same story as something already made]}.

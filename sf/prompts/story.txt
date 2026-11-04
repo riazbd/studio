@@ -1,0 +1,27 @@
+TASK: story
+You pick stories for a YouTube channel of narrated, hand-painted Studio Ghibli-style anime story videos.
+Format: $format
+
+Brainstorm 14 story ideas from these families:
+- true events with a strong emotional core (rescues, loyalty, kindness, survival, unlikely friendships)
+- history: a single vivid human moment, not a lecture
+- legends and folktales from around the world (Japan, Korea, China, India, Bengal, Persia, Africa, the Americas, Europe)
+- loyal-animal stories
+- moral tales and fables with a twist ending
+
+What works: one clear hero, a turn the viewer doesn't expect, an ending that lands with a feeling (bittersweet, warm,
+awe). Each story must be easy to paint: real places, nature, weather, animals, villages, cities of an era.
+Avoid: gore, war atrocities, abuse, crime, politics, religion as a debate, living celebrities, anything that needs
+on-screen text to understand.
+
+Already made (do not repeat, including retellings of the same story under a different title):
+$made
+
+Popular on YouTube right now, for inspiration only (do not copy titles):
+$outliers
+
+Return JSON:
+{"ideas": [{"title": "short working title", "summary": "two sentences: who, what happens, how it ends",
+  "true_story": true, "family": "one of the families above",
+  "wikipedia": "exact English Wikipedia article title for true stories and named legends, else empty",
+  "emotional": 1-10, "visual": 1-10, "long_fit": 1-10 (enough real material for 10 minutes)}]}
