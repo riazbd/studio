@@ -132,6 +132,39 @@ def keyframes_modal(jobs: list[dict]) -> dict:
     return {"images": out, "total_s": round(time.time() - t0)}
 
 
+# ------------------------------------------------------------------------------------------------ depth
+@app.function(image=klein_image, gpu=GPU, volumes=VOLS, timeout=1800, memory=16384, scaledown_window=10)
+def depth(vid: str, keys: list[str]) -> dict:
+    """Depth Anything V2 Small (Apache-2.0) per keyframe -> /work/<vid>/depth/<beat>.png (uint16, 65535 = near),
+    for the cut's 2.5D parallax moves on still beats."""
+    import numpy as np
+    import torch
+    from PIL import Image
+    from transformers import pipeline
+
+    t0 = time.time()
+    work.reload()
+    d = _vdir(vid)
+    (d / "depth").mkdir(exist_ok=True)
+    pipe = pipeline("depth-estimation", model="depth-anything/Depth-Anything-V2-Small-hf", device=0)
+    models.commit()
+    done = []
+    for k in keys:
+        out, src = d / "depth" / f"{Path(k).stem}.png", d / "keys" / k
+        if not out.exists() and src.exists():
+            img = Image.open(src).convert("RGB")
+            pd = pipe(img)["predicted_depth"].float()
+            pd = pd.reshape(1, 1, *pd.shape[-2:])
+            pd = torch.nn.functional.interpolate(pd, size=(img.height, img.width), mode="bicubic")[0, 0]
+            arr = pd.cpu().numpy()
+            arr = (arr - arr.min()) / max(1e-6, float(arr.max() - arr.min()))
+            Image.fromarray((arr * 65535).astype(np.uint16)).save(out)
+        if out.exists():
+            done.append(Path(k).stem)
+    work.commit()
+    return {"done": done, "total_s": round(time.time() - t0)}
+
+
 # ------------------------------------------------------------------------------------------------ motion
 def _esrgan(kind: str):
     import torch

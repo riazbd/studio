@@ -139,7 +139,12 @@ def step_motion(store, v):
         for bid in still_bad:
             render_local.remove(v.id, f"clips/{bid}.mp4")
             panned.append(bid)
-    return {"clips": sorted(done - set(panned)), "panned": panned, "rerendered": bad}
+    depth = []
+    if v.kind == "long":  # still beats get a 2.5D parallax move from a depth map
+        stills = [b.id for b in sc.beats if b.id not in done - set(panned) and b.camera == "parallax"]
+        if stills:
+            depth = render_local.depth(v.id, [f"{bid}.png" for bid in stills])["done"]
+    return {"clips": sorted(done - set(panned)), "panned": panned, "rerendered": bad, "depth": depth}
 
 
 def step_music(store, v):

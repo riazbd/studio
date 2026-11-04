@@ -140,3 +140,22 @@ def pan_path(seconds: float, framing: str, seed: int = 0, fps: int = 30) -> list
         e = _ease(i / max(1, n - 1))
         path.append((z0 + (z1 - z0) * e, x0 + (x1 - x0) * e, y0 + (y1 - y0) * e))
     return path
+
+
+CAMERA_MOVES = {  # (zoom start, zoom end, centre x start, centre x end)
+    "push_in": (1.0, 1.12, 0.5, 0.5),
+    "pull_out": (1.12, 1.0, 0.5, 0.5),
+    "pan_left": (1.1, 1.1, 0.56, 0.44),
+    "pan_right": (1.1, 1.1, 0.44, 0.56),
+    "static": (1.03, 1.03, 0.5, 0.5),
+}
+
+
+def camera_path(seconds: float, camera: str, fps: int = 30) -> list[tuple[float, float, float]] | None:
+    """The storyboard's camera move as (zoom, centre x, centre y) per frame; None for parallax (depth warp)."""
+    if camera not in CAMERA_MOVES:
+        return None
+    z0, z1, x0, x1 = CAMERA_MOVES[camera]
+    n = max(1, round(seconds * fps))
+    return [(z0 + (z1 - z0) * _ease(i / max(1, n - 1)), x0 + (x1 - x0) * _ease(i / max(1, n - 1)), 0.5)
+            for i in range(n)]
