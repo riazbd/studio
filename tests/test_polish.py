@@ -27,3 +27,14 @@ def test_cards_skip_prologue_and_epilogue():
             "beats": [{"chapter": 0}, {"chapter": 1}, {"chapter": 2}, {"chapter": 3}]}
     windows = [(0, 10), (10, 20), (20, 30), (30, 40)]
     assert cutter.chapter_cards(plan, windows) == [(10, 1, "The Station"), (20, 2, "Winter")]
+
+
+def test_chapter_card_reads_on_bright_snow():
+    import numpy as np
+    white = np.full((360, 640, 3), 250, np.uint8)
+    card = cutter.TextCard([("Chapter 1", 14), ("The Expired Cure", 30)], (640, 360), 0.70, font_path="missing.ttf",
+                           scrim=True)
+    out = card.draw(white, 1.0)
+    band = out[int(360 * 0.70) - 10:int(360 * 0.70) + 50, 100:540]
+    assert band.mean() < 200  # a soft dark band sits behind the words
+    assert out[20:60, 20:100].mean() > 245  # the rest of the picture is untouched

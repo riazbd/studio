@@ -293,14 +293,17 @@ def _font(path: str, px: int, variation: str | None = None):
             f.set_variation_by_name(variation)
         return f
     except OSError:
-        return ImageFont.truetype(FONT, px)
+        try:
+            return ImageFont.truetype(FONT, px)
+        except OSError:
+            return ImageFont.load_default(px)
 
 
 class TextCard:
     """Centered text with a soft shadow, rendered once, alpha-blended onto frames."""
 
     def __init__(self, lines: list[tuple[str, int]], size, y_frac: float, font_path: str = CINZEL,
-                 color=(255, 246, 228)):
+                 color=(255, 246, 228), scrim: bool = False):
         w, h = size
         layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
         ld = ImageDraw.Draw(layer)
@@ -311,6 +314,11 @@ class TextCard:
             x = (w - ld.textlength(text, font=f)) / 2
             placed.append((x, y, text, f))
             y += int(px * 1.45)
+        if scrim:  # a soft dark band behind the words, so they read on bright snow or sky
+            top_y, bottom_y = placed[0][1] - lines[0][1] * 0.6, y + lines[-1][1] * 0.2
+            ld.rectangle((w * 0.12, top_y, w * 0.88, bottom_y), fill=(10, 8, 30, 120))
+            layer = layer.filter(ImageFilter.GaussianBlur(int(h * 0.04)))
+            ld = ImageDraw.Draw(layer)
         for x, y0, text, f in placed:
             ld.text((x + 3, y0 + 4), text, font=f, fill=(10, 8, 30, 190))
         layer = layer.filter(ImageFilter.GaussianBlur(7))
@@ -359,7 +367,7 @@ def assemble(d: Path, plan: dict, kind: str, opts: dict) -> dict:
     sf.write(str(d / "mix.wav"), np.clip(mix, -1, 1), sr)
     caps = Captions(tl.chunk_captions(meta["words"]), (W, H)) if opts.get("captions", kind == "short") else None
     first_of_chapter = {i for i, b in enumerate(beats) if i and b.get("chapter", 0) != beats[i - 1].get("chapter", 0)}
-    cards = [(s, TextCard([(f"Chapter {c}", int(H * 0.03)), (title, int(H * 0.058))], (W, H), 0.70))
+    cards = [(s, TextCard([(f"Chapter {c}", int(H * 0.034)), (title, int(H * 0.058))], (W, H), 0.70, scrim=True))
              for s, c, title in chapter_cards(plan, windows)] if kind == "long" else []
     end_card = TextCard([(opts["end_card"], int(H * 0.034))], (W, H), 0.42) if opts.get("end_card") else None
     bumper = bumper_frame((W, H)) if lead else None
