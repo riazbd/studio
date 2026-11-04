@@ -136,3 +136,13 @@ def test_short_from_film_segment(fake_llm):
     assert sc.kind == "short" and sc.narration == " ".join(b.words for b in beats[2:9])
     assert set(sc.cast) == {"hachi"} and set(sc.locations) == {"station"} and sc.music == "strings"
     assert sc.teaser_of == "film1" and all(len(b.words.split()) <= 12 for b in sc.beats)
+
+
+def test_factcheck_chapter_labels_are_not_narrated(room):
+    def fc(p):
+        return {"claims": [], "chapters": [f"Chapter {i + 1}: " + words(90 if i in (0, 4) else 450, 10000 * i)
+                                           for i in range(5)]}
+    fake = room()
+    fake.handlers["factcheck"] = fc
+    sc = script.write({**STORY, "true_story": True, "sources": "x"}, "long")
+    assert "Chapter" not in sc.narration and not any(b.words.startswith("Chapter") for b in sc.beats)

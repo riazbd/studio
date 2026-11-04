@@ -253,6 +253,14 @@ def from_segment(film: Script, i: int, j: int, teaser_of: str | None = None) -> 
     return sc
 
 
+LABEL = re.compile(r"^\s*(?:chapter\s+\d+(?:\s*\([^)]*\))?|prologue|epilogue)\s*[:.\-]\s*", re.I)
+
+
+def strip_label(text: str) -> str:
+    """'Chapter 2: January 1925...' -> 'January 1925...': labels the LLM copies from our prompts are not narrated."""
+    return LABEL.sub("", text.strip(), count=1)
+
+
 def critic_ok(scores: dict) -> bool:
     return bool(scores) and all(float(scores.get(k, 0)) >= 8 for k in RUBRIC)
 
@@ -297,8 +305,9 @@ def _film_draft(story: dict) -> dict:
                          json_schema={}, temperature=0.7)
     d = dict(best)
     host = d.get("host_music") or (d["chapters"][0].get("music", "") if d["chapters"] else "")
-    d["chapters"] = ([{"title": "Prologue", "narration": d["prologue"].strip(), "music": host}] + list(d["chapters"])
-                     + [{"title": "Epilogue", "narration": d["epilogue"].strip(), "music": host}])
+    d["chapters"] = ([{"title": "Prologue", "narration": strip_label(d["prologue"]), "music": host}]
+                     + [{**c, "narration": strip_label(c["narration"])} for c in d["chapters"]]
+                     + [{"title": "Epilogue", "narration": strip_label(d["epilogue"]), "music": host}])
     d["narration"] = " ".join(c["narration"].strip() for c in d["chapters"])
     d["cast"] = {**{k.lower(): v for k, v in (bible.get("cast") or {}).items()}, "keeper": KEEPER}
     d["locations"] = {**{k.lower(): v for k, v in (bible.get("locations") or {}).items()
@@ -309,7 +318,7 @@ def _film_draft(story: dict) -> dict:
                           json_schema={}, temperature=0.2)
         if len(fc.get("chapters") or []) == len(d["chapters"]):
             for c, text in zip(d["chapters"], fc["chapters"]):
-                c["narration"] = text.strip()
+                c["narration"] = strip_label(str(text))
             d["narration"] = " ".join(c["narration"] for c in d["chapters"])
     return d
 
