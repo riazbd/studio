@@ -113,13 +113,29 @@ def _convert(src: Path, dst: Path) -> float | None:
         return None
 
 
-def process_zip(zpath: Path, lib: Path, prefix: str) -> list[dict]:
-    """Keep the story-friendly sounds of one bundle zip as lib/<prefix>_<n>_<name>.ogg; returns index entries."""
+def process_zip(zpath: Path, lib: Path, prefix: str, out: list[dict] | None = None, depth: int = 0) -> list[dict]:
+    """Keep the story-friendly sounds of one bundle zip (and the zips inside it) as lib/<prefix>_<n>_<name>.ogg;
+    returns index entries."""
     lib.mkdir(parents=True, exist_ok=True)
-    out, tmp = [], lib.parent / f"{prefix}_src.tmp"
+    out = [] if out is None else out
+    tmp = lib.parent / f"{prefix}_{depth}_src.tmp"
     with zipfile.ZipFile(zpath) as zf:
         for info in zf.infolist():
-            if info.is_dir() or not info.filename.lower().endswith(AUDIO):
+            low = info.filename.lower()
+            if info.is_dir():
+                continue
+            if low.endswith(".zip") and depth < 3:  # bundle parts hold one zip per publisher library
+                inner = lib.parent / f"{prefix}_{depth}_inner.zip"
+                with zf.open(info) as src, open(inner, "wb") as dst:
+                    while chunk := src.read(1 << 22):
+                        dst.write(chunk)
+                try:
+                    process_zip(inner, lib, prefix, out, depth + 1)
+                except zipfile.BadZipFile:
+                    pass
+                inner.unlink(missing_ok=True)
+                continue
+            if not low.endswith(AUDIO):
                 continue
             t = tags(info.filename)
             if not keep(t):

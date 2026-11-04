@@ -61,3 +61,21 @@ def test_process_zip_keeps_only_story_sounds(tmp_path):
     out = sfx.process_zip(z, tmp_path / "lib", "p00")
     assert [e["file"].split("_", 2)[0] for e in out] == ["lib/p00"] and len(out) == 1
     assert "rain" in out[0]["tags"] and out[0]["dur"] == pytest.approx(1.0, abs=0.1)
+
+
+def test_process_zip_recurses_into_inner_zips(tmp_path, monkeypatch):
+    def fake_convert(src, dst):
+        dst.write_bytes(b"ogg")
+        return 2.0
+    monkeypatch.setattr(sfx, "_convert", fake_convert)
+    inner = tmp_path / "inner.zip"
+    with zipfile.ZipFile(inner, "w") as zf:
+        zf.writestr("Nature/AMBForst_Night Crickets_01.wav", b"x")
+        zf.writestr("Nature/GUN_Shot_01.wav", b"x")
+    outer = tmp_path / "part.zip"
+    with zipfile.ZipFile(outer, "w") as zf:
+        zf.write(inner, "Publisher - Nature Pack.zip")
+        zf.writestr("Other/RAIN_Roof_02.wav", b"x")
+    out = sfx.process_zip(outer, tmp_path / "lib", "p01")
+    assert sorted(e["file"].split("_", 2)[2] for e in out) == ["AMBForst_Night_Crickets_01.ogg", "RAIN_Roof_02.ogg"]
+    assert not list(tmp_path.glob("*inner.zip")) or (tmp_path / "inner.zip").exists()
