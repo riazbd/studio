@@ -125,7 +125,20 @@ def ready(store, kind):
     return v
 
 
-def test_publish_slots(store, published, sent, monkeypatch):
+def audited(rt):
+    from dataclasses import replace
+    rt.set(cfg=replace(rt.cfg(), audited=True), ledger=rt.ledger())
+
+
+def test_no_upload_before_audit(store, published, sent, monkeypatch):
+    """Unaudited API uploads are locked private for good, so the videos wait in the buffer instead."""
+    ready(store, "short")
+    assert tick.run(at(2026, 11, 6, 23, 5), store)["published"] == []
+    assert published == [] and store.all()[0].status == "ready"
+
+
+def test_publish_slots(store, published, sent, monkeypatch, rt):
+    audited(rt)
     for _ in range(3):
         ready(store, "short")
     ready(store, "long")
@@ -142,7 +155,8 @@ def test_publish_slots(store, published, sent, monkeypatch):
     assert tick.run(clock["now"], store)["published"] == ["short"]
 
 
-def test_teaser_waits_for_its_long_video(store, published, sent, monkeypatch):
+def test_teaser_waits_for_its_long_video(store, published, sent, monkeypatch, rt):
+    audited(rt)
     lv = ready(store, "long")
     teaser = ready(store, "short")
     store.mark(teaser, "story", title="Balto", teaser_of=lv.id)
@@ -160,7 +174,8 @@ def test_daily_summary_once(store, sent, published, rt):
     assert sum("Daily" in m for m in sent) == 1
 
 
-def test_cleanup_after_seven_days(store, published, sent, monkeypatch):
+def test_cleanup_after_seven_days(store, published, sent, monkeypatch, rt):
+    audited(rt)
     v = ready(store, "short")
     wd = store.workdir(v)
     (wd / "final.mp4").write_bytes(b"x")

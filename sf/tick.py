@@ -75,7 +75,8 @@ def _summary(store, now):
     telegram.send("\n".join([
         f"Daily summary {today}",
         f"Published in the last 24 h: {', '.join(v.steps.get('meta', {}).get('title', v.id) for v in recent) or 'none'}",
-        f"Ready: {count('short', 'ready')} Shorts, {count('long', 'ready')} long",
+        f"Ready: {count('short', 'ready')} Shorts, {count('long', 'ready')} long"
+        + ("" if runtime.cfg().audited else " (held until the YouTube API audit passes)"),
         f"In progress: {'; '.join(working) or 'none'}",
         f"Failed so far: {count('short', 'failed') + count('long', 'failed')}",
         f"Modal credit left this month (before the stop line): ${led.modal_left():.2f}",
@@ -93,6 +94,8 @@ def run(now: datetime | None = None, store=None) -> dict:
     vids = store.all()
     published = []
     for kind, grace in (("long", LONG_GRACE), ("short", SHORT_GRACE)):
+        if not runtime.cfg().audited:  # unaudited API uploads are locked private for good: keep them ready
+            break
         slot = _last_slot(now, kind)
         if now - slot > grace:
             continue
