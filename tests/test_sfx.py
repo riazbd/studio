@@ -79,3 +79,10 @@ def test_process_zip_recurses_into_inner_zips(tmp_path, monkeypatch):
     out = sfx.process_zip(outer, tmp_path / "lib", "p01")
     assert sorted(e["file"].split("_", 2)[2] for e in out) == ["AMBForst_Night_Crickets_01.ogg", "RAIN_Roof_02.ogg"]
     assert not list(tmp_path.glob("*inner.zip")) or (tmp_path / "inner.zip").exists()
+
+
+def test_search_skips_game_and_trailer_sounds_already_in_the_library():
+    index = [{"file": "a.ogg", "tags": ["game", "video", "snes", "power", "on", "static"], "dur": 2},
+             {"file": "b.ogg", "tags": ["metallic", "riser", "trailer", "designed", "haunted"], "dur": 5},
+             {"file": "c.ogg", "tags": ["ice", "crack", "water"], "dur": 3}]
+    assert [e["file"] for e in sfx.search(index, "ice crack static power riser")] == ["c.ogg"]

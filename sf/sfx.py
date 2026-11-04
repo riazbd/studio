@@ -40,7 +40,10 @@ DROP = {"gun", "guns", "rifle", "pistol", "shotgun", "weapon", "weapons", "bulle
         "laser", "scifi", "sci", "robot", "robotic", "ui", "interface", "menu", "glitch", "cyber", "spaceship",
         "alien", "zombie", "gore", "blood", "scream", "screams", "car", "cars", "engine", "motorcycle", "jet",
         "helicopter", "siren", "police", "electronic", "synth", "beep", "phone", "computer", "modern", "traffic",
-        "airplane", "aircraft", "tank", "military", "war", "punch", "kick", "fight", "impact", "hit", "hits"}
+        "airplane", "aircraft", "tank", "military", "war", "punch", "kick", "fight", "impact", "hit", "hits",
+        "game", "gaming", "video", "snes", "arcade", "console", "retro", "chiptune", "static", "power", "riser",
+        "trailer", "designed", "dsgn", "haunted", "horror", "creepy", "scary", "crsh", "crash", "debris", "scrap",
+        "cartoon", "comedy", "toon"}
 STOP = {"a", "an", "the", "of", "and", "or", "in", "on", "at", "with", "by", "to", "from", "very", "some", "busy",
         "gentle", "soft", "loud", "distant", "small", "big", "old", "light", "heavy", "one", "two", "once"}
 TOKEN = re.compile(r"[A-Z]{2,}(?=[A-Z][a-z])|[A-Z]?[a-z]+|[A-Z]+")
@@ -84,6 +87,8 @@ def search(index: list[dict], query: str, k: int = 12, bed: bool = False) -> lis
     q = _query(query)
     scored = []
     for e in index:
+        if set(e["tags"]) & DROP:  # filters files kept before a word joined DROP, without a rebuild
+            continue
         hit = len(q & set(e["tags"]))
         if not hit:
             continue
