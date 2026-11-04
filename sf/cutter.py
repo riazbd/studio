@@ -1,0 +1,188 @@
+"""Final assembly (runs in the Modal cut container): beats timed to the narration's words, clips stretched within
+limits, slow pans for still beats, captions for Shorts, chapter dissolves and crossfaded music for long videos."""
+import json
+import subprocess
+from pathlib import Path
+
+import cv2
+import numpy as np
+import soundfile as sf
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
+
+from sf import timeline as tl
+from sf.timeline import tokens
+
+FPS = 30
+SIZES = {"short": (1080, 1920), "long": (1920, 1080)}
+FONT = "/fonts/Poppins-SemiBold.ttf"
+DISSOLVE = 0.4
+MUSIC_GAIN = 0.22
+XFADE = 2.0
+
+
+def _mono(path: Path, sr: int | None = None):
+    a, r = sf.read(str(path), dtype="float32")
+    a = a.mean(axis=1) if a.ndim > 1 else a
+    if sr and r != sr:
+        from scipy.signal import resample_poly
+        a = resample_poly(a, sr, r).astype(np.float32)
+        r = sr
+    return a, r
+
+
+def _env(n: int, sr: int, fade_in: float, fade_out: float) -> np.ndarray:
+    i = np.arange(n)
+    return np.clip(np.minimum(i / max(1, sr * fade_in), (n - i) / max(1, sr * fade_out)), 0, 1).astype(np.float32)
+
+
+def chapter_starts(plan: dict, windows) -> list[float]:
+    starts, seen = [], set()
+    for b, (s, _) in zip(plan["beats"], windows):
+        if b.get("chapter", 0) not in seen:
+            seen.add(b.get("chapter", 0))
+            starts.append(s)
+    return starts
+
+
+def mix_audio(d: Path, voice: np.ndarray, sr: int, plan: dict, kind: str, windows, total: float) -> np.ndarray:
+    n = int(total * sr)
+    mix = np.zeros(n, np.float32)
+    mix[:len(voice)] = voice[:n] / (np.abs(voice).max() + 1e-9) * 0.9
+    tracks = sorted(d.glob("music_*.flac"), key=lambda p: int(p.stem.split("_")[1]))
+    if not tracks:
+        return mix
+    starts = chapter_starts(plan, windows) if kind == "long" else [0.0]
+    for k, path in enumerate(tracks[:len(starts)]):
+        bed, _ = _mono(path, sr)
+        bed = bed / (np.abs(bed).max() + 1e-9) * MUSIC_GAIN
+        a = max(0.0, starts[k] - (XFADE / 2 if k else 0))
+        b = total if k == len(starts) - 1 else starts[k + 1] + XFADE / 2
+        seg = bed[:int((b - a) * sr)]
+        seg = seg * _env(len(seg), sr, XFADE if k else 1.0, XFADE if k < len(starts) - 1 else 1.5)
+        i0 = int(a * sr)
+        mix[i0:i0 + len(seg)] += seg[:n - i0]
+    return mix
+
+
+def _cover(img: np.ndarray, w: int, h: int, zoom: float = 1.0, cx: float = 0.5, cy: float = 0.5) -> np.ndarray:
+    """Crop the largest w:h window of img (shrunk by zoom) around (cx, cy), resized to w x h."""
+    ih, iw = img.shape[:2]
+    cw, ch = (iw, iw * h / w) if iw / ih < w / h else (ih * w / h, ih)
+    cw, ch = cw / zoom, ch / zoom
+    x0 = min(max(0, cx * iw - cw / 2), iw - cw)
+    y0 = min(max(0, cy * ih - ch / 2), ih - ch)
+    crop = img[int(y0):int(y0 + ch), int(x0):int(x0 + cw)]
+    interp = cv2.INTER_AREA if crop.shape[1] >= w else cv2.INTER_CUBIC
+    return cv2.resize(crop, (w, h), interpolation=interp)
+
+
+class BeatSource:
+    def __init__(self, d: Path, beat: dict, window: tuple[float, float], size, seed: int):
+        self.w, self.h = size
+        self.len = window[1] - window[0]
+        self.frames, self.fps = [], tl.CLIP_FPS
+        clip = d / "clips" / f"{beat['id']}.mp4"
+        if clip.exists() and beat.get("animate", True):
+            cap = cv2.VideoCapture(str(clip))
+            self.fps = cap.get(cv2.CAP_PROP_FPS) or tl.CLIP_FPS
+            while True:
+                ok, f = cap.read()
+                if not ok:
+                    break
+                self.frames.append(f if f.shape[1] == self.w and f.shape[0] == self.h else _cover(f, self.w, self.h))
+        self.clip_len = len(self.frames) / self.fps if self.frames else 0.0
+        self.overflow = bool(self.frames) and tl.needs_longer(self.clip_len, self.len)
+        self.still = None
+        if not self.frames:
+            for p in (d / "stills" / f"{beat['id']}.png", d / "keys" / f"{beat['id']}.png"):
+                if p.exists():
+                    self.still = cv2.imread(str(p))
+                    break
+            if self.still is None:
+                self.still = np.zeros((self.h, self.w, 3), np.uint8)
+            self.pan = tl.pan_path(self.len + 0.5, beat.get("framing", "medium"), seed=seed, fps=FPS)
+
+    def frame(self, local: float) -> np.ndarray:
+        if self.frames:
+            idx = tl.frame_index(local, self.clip_len, self.len, self.fps)
+            if idx is not None:
+                return self.frames[idx]
+            # past the clip's covered time: keep moving with a slow push on the last frame, never a long freeze
+            covered = self.clip_len * tl.stretch(self.clip_len, self.len) + tl.MAX_HOLD
+            return _cover(self.frames[-1], self.w, self.h, 1.0 + 0.025 * (local - covered))
+        z, cx, cy = self.pan[min(len(self.pan) - 1, int(local * FPS))]
+        return _cover(self.still, self.w, self.h, z, cx, cy)
+
+
+class Captions:
+    def __init__(self, chunks, size, font_px=54, y_frac=0.64):
+        self.chunks, (self.w, self.h) = chunks, size
+        self.font = ImageFont.truetype(FONT, font_px)
+        self.y = int(self.h * y_frac)
+        self.band_h = font_px * 3
+        self.cache = {}
+
+    def _band(self, txt):
+        if txt not in self.cache:
+            layer = Image.new("RGBA", (self.w, self.band_h), (0, 0, 0, 0))
+            ld = ImageDraw.Draw(layer)
+            x, y = (self.w - ld.textlength(txt, font=self.font)) / 2, self.band_h // 3
+            ld.text((x + 3, y + 4), txt, font=self.font, fill=(0, 0, 0, 200))
+            layer = layer.filter(ImageFilter.GaussianBlur(6))
+            ImageDraw.Draw(layer).text((x, y), txt, font=self.font, fill=(255, 255, 255, 255))
+            a = np.asarray(layer).astype(np.float32)
+            self.cache[txt] = (a[:, :, 2::-1], a[:, :, 3:] / 255.0)  # BGR, alpha
+        return self.cache[txt]
+
+    def draw(self, frame: np.ndarray, t: float) -> np.ndarray:
+        txt = next((c[2] for c in self.chunks if c[0] <= t < c[1]), "").strip(" ,.;:")
+        if not txt:
+            return frame
+        rgb, alpha = self._band(txt)
+        y0 = self.y - self.band_h // 3
+        region = frame[y0:y0 + self.band_h].astype(np.float32)
+        out = frame.copy()
+        out[y0:y0 + self.band_h] = (region * (1 - alpha) + rgb * alpha).astype(np.uint8)
+        return out
+
+
+def assemble(d: Path, plan: dict, kind: str, opts: dict) -> dict:
+    W, H = SIZES[kind]
+    meta = json.loads((d / "voice.json").read_text())
+    voice, sr = _mono(d / "voice.wav")
+    total = len(voice) / sr + 0.6
+    beats = plan["beats"]
+    windows = tl.beat_windows(meta["words"], [max(1, len(tokens(b["words"]))) for b in beats], total,
+                              [b["words"] for b in beats])
+    sf.write(str(d / "mix.wav"), np.clip(mix_audio(d, voice, sr, plan, kind, windows, total), -1, 1), sr)
+    caps = Captions(tl.chunk_captions(meta["words"]), (W, H)) if opts.get("captions", kind == "short") else None
+    first_of_chapter = {i for i, b in enumerate(beats) if i and b.get("chapter", 0) != beats[i - 1].get("chapter", 0)}
+    out = d / "final.mp4"
+    enc = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}",
+                            "-r", str(FPS), "-i", "-", "-i", str(d / "mix.wav"), "-c:v", "libx264", "-preset",
+                            "slow" if kind == "short" else "medium", "-crf", "18" if kind == "short" else "20",
+                            "-pix_fmt", "yuv420p", "-af", "loudnorm=I=-14:TP=-1.5:LRA=11", "-ar", "48000", "-ac", "2",
+                            "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", str(out)], stdin=subprocess.PIPE)
+    src, cur, prev_last, overflow = None, -1, None, []
+    for k in range(int(total * FPS)):
+        t = k / FPS
+        i = max(j for j, (s, _) in enumerate(windows) if s <= t + 1e-9)
+        if i != cur:
+            if src is not None:
+                prev_last = last
+            src, cur = BeatSource(d, beats[i], windows[i], (W, H), seed=i), i
+            if src.overflow:
+                overflow.append(beats[i]["id"])
+        local = t - windows[i][0]
+        frame = src.frame(local)
+        if i in first_of_chapter and prev_last is not None and local < DISSOLVE:
+            frame = cv2.addWeighted(prev_last, 1 - local / DISSOLVE, frame, local / DISSOLVE, 0)
+        last = frame
+        if caps:
+            frame = caps.draw(frame, t)
+        enc.stdin.write(np.ascontiguousarray(frame).tobytes())
+    enc.stdin.close()
+    if enc.wait():
+        raise RuntimeError("ffmpeg failed")
+    return {"path": "final.mp4", "seconds": round(total, 2), "overflow": overflow,
+            "beats": [round(e - s, 2) for s, e in windows]}

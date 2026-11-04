@@ -9,6 +9,7 @@ from pathlib import Path
 from string import Template
 
 from sf import llm
+from sf.timeline import tokens  # noqa: F401 - re-exported for callers
 
 PROMPTS = Path(__file__).parent / "prompts"
 WORDS = {"short": (90, 130), "long": (1100, 1600)}
@@ -63,10 +64,6 @@ class Script:
 
 def prompt(name: str, **values) -> str:
     return Template((PROMPTS / f"{name}.txt").read_text(encoding="utf-8")).safe_substitute(**values)
-
-
-def tokens(text: str) -> list[str]:
-    return re.findall(r"[a-z0-9]+", text.lower())
 
 
 # ---------- validation ----------

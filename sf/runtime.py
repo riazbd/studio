@@ -19,7 +19,8 @@ def ledger() -> Ledger:
     global _ledger
     if _ledger is None:
         c = cfg()
-        _ledger = Ledger(c.data_dir / "ledger.json", c.monthly_modal_usd, c.modal_stop_frac, c.cf_daily_neurons)
+        _ledger = Ledger(c.data_dir / "ledger.json", c.monthly_modal_usd, c.modal_stop_frac, c.cf_daily_neurons,
+                         fixed_usd=c.modal_fixed_usd)
     return _ledger
 
 

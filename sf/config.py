@@ -15,6 +15,7 @@ class Config:
     data_dir: Path = Path("data")
     monthly_modal_usd: float = 30.0
     modal_stop_frac: float = 0.8
+    modal_fixed_usd: float = 6.5  # ~70 GB of model weights at $0.09/GB-month, plus egress
     cf_daily_neurons: int = 9000
     audited: bool = False
 
@@ -45,6 +46,7 @@ def load(path: str | Path = ".env") -> Config:
         telegram_chat=g("TELEGRAM_CHAT", ""),
         data_dir=Path(g("SF_DATA_DIR", "data")),
         monthly_modal_usd=float(g("SF_MODAL_MONTHLY_USD", "30")),
+        modal_fixed_usd=float(g("SF_MODAL_FIXED_USD", "6.5")),
         cf_daily_neurons=int(g("SF_CF_DAILY_NEURONS", "9000")),
         audited=g("SF_AUDITED", "0").lower() in ("1", "true", "yes"),
     )

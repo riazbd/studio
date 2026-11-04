@@ -7,9 +7,9 @@ def test_resume_skips_done_steps(tmp_path):
     for s in ["story", "script", "cast"]:
         store.mark(v, s, ok=True)
     store.mark(v, "keys", files=["b01.png"])
-    assert next_step(v) == "motion"
+    assert next_step(v) == "voice"
     again = VideoStore(tmp_path).get(v.id)
-    assert next_step(again) == "motion"
+    assert next_step(again) == "voice"
     assert again.steps["keys"]["files"] == ["b01.png"]
 
 
