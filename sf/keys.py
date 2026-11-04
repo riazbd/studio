@@ -14,7 +14,7 @@ from sf.style import style, style_env
 SIZE = {"short": (576, 1024), "long": (1344, 768)}
 KEEP_SCORE = 6
 QA_BATCH = 3
-ANIMAL = re.compile(r"\b(dog|puppy|akita|hound|cat|kitten|fox|wolf|horse|pony|foal|bird|crane|owl|eagle|sparrow|deer|"
+ANIMAL = re.compile(r"\b(dog|puppy|akita|hound|husky|huskie|malamute|terrier|collie|spaniel|retriever|cat|kitten|fox|wolf|horse|pony|foal|bird|crane|owl|eagle|sparrow|deer|"
                     r"bear|elephant|tiger|lion|monkey|rabbit|hare|cow|ox|bull|goat|sheep|lamb|whale|dolphin|turtle|"
                     r"frog|mouse|rat|squirrel|raccoon|tanuki|badger|otter|pig|duck|goose|swan|animal|creature|dragon)s?\b",
                     re.I)
