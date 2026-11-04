@@ -72,7 +72,7 @@ def test_cf_budget_exhausted_falls_back(tmp_path, posts, rt, monkeypatch):
     rt.ledger().spend_cf(rt.ledger().cf_left() - 100)
     sent = []
     monkeypatch.setattr(keys, "_modal_batch", lambda jobs: sent.extend(jobs) or {j["id"]: png() for j in jobs})
-    monkeypatch.setattr(keys, "qa", lambda sc, items, refs: {(i["beat"], i["n"]): 8 for i in items})
+    monkeypatch.setattr(keys, "qa", lambda sc, items, refs, *_: {(i["beat"], i["n"]): 8 for i in items})
     sc = script_with([beat("b01", cast=[]), beat("b02", cast=[])])
     out = keys.make(sc, tmp_path, "short", refs={})
     assert posts == [] and set(out) == {"b01", "b02"} and len(sent) == 4
@@ -88,7 +88,7 @@ def test_flagged_output_retries_with_softened_prompt(tmp_path, rt, monkeypatch):
     monkeypatch.setattr(cf_image.requests, "post", fake_post)
     fallback = []
     monkeypatch.setattr(keys, "_modal_batch", lambda jobs: fallback.extend(jobs) or {j["id"]: png() for j in jobs})
-    monkeypatch.setattr(keys, "qa", lambda sc, items, refs: {(i["beat"], i["n"]): 8 for i in items})
+    monkeypatch.setattr(keys, "qa", lambda sc, items, refs, *_: {(i["beat"], i["n"]): 8 for i in items})
     ref = tmp_path / "girl_head.png"
     ref.write_bytes(png())
     sc = script_with([beat("b01", cast=["girl"], image="GIRL runs through a field")])
@@ -111,7 +111,7 @@ def test_people_free_beat_uses_env_style(tmp_path):
 def test_qa_picks_best_and_regenerates_low_scores(tmp_path, posts, monkeypatch):
     rounds = []
 
-    def fake_qa(sc, items, refs):
+    def fake_qa(sc, items, refs, *_):
         rounds.append(len(items))
         return {(i["beat"], i["n"]): (4 if len(rounds) == 1 else 7 + i["n"] % 2) for i in items}
     monkeypatch.setattr(keys, "qa", fake_qa)
@@ -138,7 +138,7 @@ def test_cast_refs_reuse_library(tmp_path, posts, rt, monkeypatch):
 
 
 def test_existing_candidates_are_reused(tmp_path, posts, monkeypatch):
-    monkeypatch.setattr(keys, "qa", lambda sc, items, refs: {(i["beat"], i["n"]): 8 for i in items})
+    monkeypatch.setattr(keys, "qa", lambda sc, items, refs, *_: {(i["beat"], i["n"]): 8 for i in items})
     sc = script_with([beat("b01", cast=[])])
     (tmp_path / "keys").mkdir()
     for seed in (11, 22):
