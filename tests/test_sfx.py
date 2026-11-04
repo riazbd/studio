@@ -1,3 +1,9 @@
+import shutil
+import wave
+import zipfile
+
+import pytest
+
 from sf import sfx
 
 
@@ -38,3 +44,20 @@ def test_search_bed_prefers_long_ambience():
 def test_search_no_match_empty():
     assert sfx.search(INDEX, "spaceship laser") == []
     assert sfx.search([], "forest") == []
+
+
+@pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("ffprobe")), reason="needs ffmpeg")
+def test_process_zip_keeps_only_story_sounds(tmp_path):
+    def tone(path):
+        with wave.open(str(path), "wb") as w:
+            w.setnchannels(1), w.setsampwidth(2), w.setframerate(8000)
+            w.writeframes(bytes([0, 16]) * 8000)
+    z = tmp_path / "part.zip"
+    with zipfile.ZipFile(z, "w") as zf:
+        for name in ("Lib/RAIN_On Roof_01.wav", "Lib/GUN_Rifle_01.wav", "Lib/readme.txt"):
+            src = tmp_path / "x.wav"
+            tone(src)
+            zf.write(src, name)
+    out = sfx.process_zip(z, tmp_path / "lib", "p00")
+    assert [e["file"].split("_", 2)[0] for e in out] == ["lib/p00"] and len(out) == 1
+    assert "rain" in out[0]["tags"] and out[0]["dur"] == pytest.approx(1.0, abs=0.1)

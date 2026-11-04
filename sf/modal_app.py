@@ -91,7 +91,7 @@ music_image = (
 )
 cut_image = (
     modal.Image.debian_slim(python_version="3.12")
-    .apt_install("ffmpeg", "wget", "libgl1", "libglib2.0-0", "libsndfile1")
+    .apt_install("ffmpeg", "wget", "curl", "libgl1", "libglib2.0-0", "libsndfile1")
     .pip_install("numpy", "opencv-python-headless", "pillow", "scipy", "soundfile")
     .run_commands("mkdir -p /fonts && wget -q -O /fonts/Poppins-SemiBold.ttf "
                   "https://github.com/google/fonts/raw/main/ofl/poppins/Poppins-SemiBold.ttf"
@@ -355,6 +355,18 @@ def cut(vid: str, plan: dict, kind: str, opts: dict | None = None) -> dict:
     res = cutter.assemble(_vdir(vid), plan, kind, opts or {})
     work.commit()
     return {**res, "total_s": round(time.time() - t0)}
+
+
+@app.function(image=cut_image, volumes=VOLS, timeout=3600, memory=4096, cpu=2)
+def sfx_part(url: str, prefix: str) -> list[dict]:
+    """One Sonniss bundle part: download, keep the story-friendly sounds as /models/sfx/lib/*.ogg (sf.sfx)."""
+    from sf import sfx
+    z = Path("/tmp/part.zip")
+    if not sfx.download(url, z):
+        raise RuntimeError(f"download failed: {url}")
+    out = sfx.process_zip(z, Path("/models/sfx/lib"), prefix)
+    models.commit()
+    return out
 
 
 @app.function(image=cut_image, volumes=VOLS, timeout=600)

@@ -1,7 +1,7 @@
 """Sound library from the Sonniss GDC bundles (royalty free, monetized YouTube allowed, no attribution; the license
 only bans ML training, which we never do). Only ambience, nature and foley that fit hand-painted stories is kept.
 
-    python -m sf.sfx build              # on the VPS, one bundle part at a time, rate-limited; resumable
+    python -m sf.sfx build [n_parts]    # on the VPS: Modal processes one bundle part at a time; resumable
     python -m sf.sfx search "night forest crickets"
 """
 import re
@@ -97,12 +97,12 @@ def load_index() -> list[dict]:
     return jsonio.read(runtime.cfg().data_dir / "sfx" / "index.json", {"files": []})["files"]
 
 
-# ---------- build (VPS) ----------
+# ---------- build: each bundle part is processed in a Modal container (the download host blocks the VPS) ----------
 
 def _convert(src: Path, dst: Path) -> float | None:
     """48 kHz stereo Ogg Vorbis, at most MAX_SECONDS; returns the duration."""
-    r = subprocess.run(["nice", "-n", "19", "ffmpeg", "-v", "error", "-y", "-i", str(src), "-t", str(MAX_SECONDS),
-                        "-ac", "2", "-ar", "48000", "-c:a", "libvorbis", "-q:a", "5", str(dst)], capture_output=True)
+    r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(src), "-t", str(MAX_SECONDS), "-ac", "2", "-ar",
+                        "48000", "-c:a", "libvorbis", "-q:a", "5", str(dst)], capture_output=True)
     if r.returncode or not dst.exists():
         return None
     p = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(dst)],
@@ -113,46 +113,54 @@ def _convert(src: Path, dst: Path) -> float | None:
         return None
 
 
-def build(rate: str = "10M", parts: list[str] | None = None) -> None:
-    root = runtime.cfg().data_dir / "sfx"
-    (root / "lib").mkdir(parents=True, exist_ok=True)
-    idx_path = root / "index.json"
+def process_zip(zpath: Path, lib: Path, prefix: str) -> list[dict]:
+    """Keep the story-friendly sounds of one bundle zip as lib/<prefix>_<n>_<name>.ogg; returns index entries."""
+    lib.mkdir(parents=True, exist_ok=True)
+    out, tmp = [], lib.parent / f"{prefix}_src.tmp"
+    with zipfile.ZipFile(zpath) as zf:
+        for info in zf.infolist():
+            if info.is_dir() or not info.filename.lower().endswith(AUDIO):
+                continue
+            t = tags(info.filename)
+            if not keep(t):
+                continue
+            name = f"{prefix}_{len(out)}_" + re.sub(r"[^A-Za-z0-9]+", "_", Path(info.filename).stem)[:70] + ".ogg"
+            tmp.write_bytes(zf.read(info))
+            dur = _convert(tmp, lib / name)
+            if dur:
+                out.append({"file": f"lib/{name}", "tags": t, "dur": dur})
+    tmp.unlink(missing_ok=True)
+    return out
+
+
+def download(url: str, dest: Path) -> bool:
+    r = subprocess.run(["curl", "-sSfL", "--retry", "5", "--retry-delay", "30", "-A", UA, "-e", REFERER, "-o",
+                        str(dest), url])
+    return r.returncode == 0
+
+
+EST_PART_S = 1500  # one part: ~3 GB download, unzip and convert the kept files on 2 CPU cores
+
+
+def build(parts: list[str] | None = None) -> None:
+    """Drive the Modal build part by part (resumable) and keep the merged index on this machine."""
+    from sf import render_local
+    idx_path = runtime.cfg().data_dir / "sfx" / "index.json"
     idx = jsonio.read(idx_path, {"parts_done": [], "files": []})
-    for url in parts or PARTS:
+    for n, url in enumerate(parts or PARTS):
         if url in idx["parts_done"]:
             continue
-        z = root / "part.zip"
-        print("downloading", url, flush=True)
-        r = subprocess.run(["curl", "-sSfL", "--retry", "5", "--retry-delay", "30", "--limit-rate", rate, "-C", "-",
-                            "-A", UA, "-e", REFERER, "-o", str(z), url])
-        if r.returncode:
-            print("download failed", url, r.returncode, flush=True)
-            continue
-        kept = 0
-        tmp = root / "tmp_src"
-        with zipfile.ZipFile(z) as zf:
-            for info in zf.infolist():
-                if info.is_dir() or not info.filename.lower().endswith(AUDIO):
-                    continue
-                t = tags(info.filename)
-                if not keep(t):
-                    continue
-                name = re.sub(r"[^A-Za-z0-9]+", "_", Path(info.filename).stem)[:80] + f"_{len(idx['files'])}.ogg"
-                tmp.write_bytes(zf.read(info))
-                dur = _convert(tmp, root / "lib" / name)
-                if dur:
-                    idx["files"].append({"file": f"lib/{name}", "tags": t, "dur": dur})
-                    kept += 1
-        tmp.unlink(missing_ok=True)
-        z.unlink(missing_ok=True)
+        entries = render_local.call("sfx_part", EST_PART_S * render_local.CPU_PER_S, render_local.CPU_PER_S,
+                                    url, f"p{n:02d}")
+        idx["files"] += entries
         idx["parts_done"].append(url)
         jsonio.write(idx_path, idx)
-        print(f"kept {kept} from {url}; library has {len(idx['files'])} files", flush=True)
+        print(f"kept {len(entries)} from {url}; library has {len(idx['files'])} files", flush=True)
 
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["build"]:
-        build(*(sys.argv[2:3] or []))
+        build(PARTS[:int(sys.argv[2])] if len(sys.argv) > 2 else None)
     elif sys.argv[1:2] == ["search"]:
         for e in search(load_index(), " ".join(sys.argv[2:])):
             print(e["dur"], e["file"], " ".join(e["tags"][:10]))
