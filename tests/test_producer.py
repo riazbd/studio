@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from sf import producer, tick
+from sf import llm, producer, tick
 from sf.state import STEPS, VideoStore
 
 
@@ -280,15 +280,32 @@ def test_voice_rereads_a_chunk_the_narrator_skipped(store, monkeypatch, rt):
     beats = [NS(chapter=1, words="One dog ran."), NS(chapter=2, words="Snow fell.")]
     monkeypatch.setattr(producer, "_script", lambda s, v: NS(narration="One dog ran. Snow fell.", beats=beats))
     reads, sent = [], []
-    monkeypatch.setattr(speech, "synth", lambda t: reads.append(t) or b"RIFF")
+    monkeypatch.setattr(speech, "synth", lambda t, models=speech.MODELS: reads.append((t, models)) or (b"RIFF", "m1"))
     monkeypatch.setattr(render_local, "upload_files", lambda vid, files: sent.append(sorted(files)))
-    heard = iter([["one", "dog", "ran"], ["one", "dog", "ran", "snow", "fell"]])
+    heard = iter([["one", "dog", "ran"], ["one", "dog", "ran"] + "you are a veteran audiobook narrator by the fireside".split() + ["snow", "fell"],
+                  ["one", "dog", "ran", "snow", "fell"]])
 
     def narrate(vid, files, gaps, text):
         assert len(files) == len(gaps) == 2 and text == "One dog ran. Snow fell."
         return {"words": [{"word": w, "start": i, "end": i + 0.5} for i, w in enumerate(next(heard))], "seconds": 5.0}
     monkeypatch.setattr(render_local, "narrate", narrate)
     out = producer.step_voice(store, store.new("long"))
-    assert reads == ["One dog ran.", "Snow fell.", "Snow fell."]
+    # skipped words, then words that were never in the script: both get the chunk read again, by the same model
+    assert [t for t, _ in reads] == ["One dog ran.", "Snow fell.", "Snow fell.", "Snow fell."]
+    assert reads[1][1] == ("m1",) and reads[3][1] == ("m1",)
     assert len(sent[1]) == 1  # only the re-read chunk goes up again
     assert out["seconds"] == 5.0 and len(out["windows"]) == 2
+
+
+def test_voice_never_ships_a_reading_that_stays_wrong(store, monkeypatch, rt):
+    from types import SimpleNamespace as NS
+
+    from sf import render_local, speech
+    beats = [NS(chapter=1, words="One dog ran.")]
+    monkeypatch.setattr(producer, "_script", lambda s, v: NS(narration="One dog ran.", beats=beats))
+    monkeypatch.setattr(speech, "synth", lambda t, models=speech.MODELS: (b"RIFF", "m1"))
+    monkeypatch.setattr(render_local, "upload_files", lambda vid, files: None)
+    monkeypatch.setattr(render_local, "narrate", lambda *a: {"words": [{"word": "dog", "start": 0, "end": 1}],
+                                                            "seconds": 1.0})
+    with pytest.raises(llm.LLMError):
+        producer.step_voice(store, store.new("long"))

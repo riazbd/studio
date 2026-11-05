@@ -72,6 +72,7 @@ def step_voice(store, v):
     # a file per chunk text: a resumed step keeps what was read, an edited script re-reads only what changed
     files = [f"vo/{i:03d}-{hashlib.sha1(t.encode()).hexdigest()[:8]}.wav" for i, t in enumerate(texts)]
     wd = store.workdir(v)
+    pin = wd / "vo" / "model.txt"  # the model that read the first chunk reads them all
     redo = set(range(len(texts)))
     for attempt in range(3):
         fresh = {}
@@ -79,14 +80,19 @@ def step_voice(store, v):
             path = wd / files[i]
             if attempt or not path.exists():
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(speech.synth(texts[i]))
+                wav, model = speech.synth(texts[i], (pin.read_text().strip(),) if pin.exists() else speech.MODELS)
+                path.write_bytes(wav)
+                pin.write_text(model)
             fresh[files[i]] = path
         render_local.upload_files(v.id, fresh)
         res = render_local.narrate(v.id, files, [g for _, g in parts], sc.narration)
-        redo = {i for i, c in enumerate(speech.coverage(texts, res["words"])) if c < speech.MIN_COVERAGE}
+        cov, extra = speech.coverage(texts, res["words"]), speech.extras(texts, res["words"])
+        redo = {i for i in range(len(texts)) if cov[i] < speech.MIN_COVERAGE or extra[i] > speech.MAX_EXTRA}
         if not redo:
             break
-        print("narrator skipped words, reading again:", sorted(redo))
+        print("narrator skipped or added words, reading again:", sorted(redo))
+    else:
+        raise llm.LLMError(f"narrator still skips or adds words in chunks {sorted(redo)}; trying again later")
     (wd / "voice.json").write_text(json.dumps(res))
     total = res["seconds"] + 0.6
     windows = tl.beat_windows(res["words"], [max(1, len(tokens(b.words))) for b in sc.beats], total,

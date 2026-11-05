@@ -12,17 +12,21 @@ import requests
 from sf import runtime
 from sf.llm import LLMError, QuotaExhausted
 
-# best first; a retired (404) or out-of-quota (429) model hands over to the next
-MODELS = ("gemini-3.8-flash-tts", "gemini-3.1-flash-tts-preview", "gemini-2.5-flash-preview-tts")
+# best first; a retired (404) or out-of-quota (429) model hands over to the next. One video keeps the model its
+# first chunk was read with, so the voice never changes mid-film (free tier: about 10 requests a day per model).
+MODELS = ("gemini-3.8-flash-tts", "gemini-3.1-flash-tts-preview", "gemini-3.8-flash-lite-tts",
+          "gemini-2.5-flash-preview-tts")
 VOICE = "Algieba"  # smooth, warm male; picked by ear in the 2026-11-05 voice test
-DIRECTION = ("You are a veteran audiobook narrator telling a story by the fireside to a quiet room. Read the "
-             "following in a warm, low, intimate voice, at a steady, unhurried audiobook pace. Natural and human: "
-             "real breaths, small pauses where a storyteller would pause, a little weight on the important words, "
-             "softer on the sad lines. Never announce, never sound like an advertisement. Read only the text below.")
-MAX_WORDS = 170  # about a minute of speech per request: long enough for flowing intonation, short enough not to drift
+# Plain instructions in front of the text get read aloud by gemini-3.8; under a profile header they never are.
+DIRECTION = ("A veteran audiobook narrator telling a true story by the fireside to a quiet room: a warm, low, "
+             "intimate voice at a steady, unhurried audiobook pace. Natural and human, with real breaths and small "
+             "pauses where a storyteller would pause, a little weight on the important words, softer on the sad "
+             "lines. Never announcing, never like an advertisement.")
+MAX_WORDS = 220  # under two minutes of speech per request: flowing intonation, few requests, no drift
 RATE = 24000
-TRIES = 3  # per model, with a minute's wait after a 429 (the free tier allows only a few requests per minute)
+TRIES = 3  # per model, with a minute's wait after a per-minute 429 (the free tier allows a few requests a minute)
 MIN_COVERAGE = 0.8  # share of a chunk's words whisper must hear back, or the chunk is read again
+MAX_EXTRA = 8  # words heard that were never in the chunk (whisper slips, years heard as words), or read again
 
 
 def _wav(pcm: bytes) -> bytes:
@@ -37,13 +41,13 @@ def _wav(pcm: bytes) -> bytes:
     return buf.getvalue()
 
 
-def synth(text: str, voice: str = VOICE) -> bytes:
-    """One chunk read aloud, as wav bytes. Raises QuotaExhausted when every model is out of free quota."""
-    body = {"contents": [{"parts": [{"text": f"{DIRECTION}\n\n{text}"}]}],
+def synth(text: str, models=MODELS, voice: str = VOICE) -> tuple[bytes, str]:
+    """One chunk read aloud: (wav bytes, the model that read it). QuotaExhausted when every model is out of quota."""
+    body = {"contents": [{"parts": [{"text": f"# AUDIO PROFILE\n{DIRECTION}\n\n#### TRANSCRIPT\n{text}"}]}],
             "generationConfig": {"responseModalities": ["AUDIO"],
                                  "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}}}}
     quota, last = False, None
-    for model in MODELS:
+    for model in models:
         for attempt in range(TRIES):
             try:
                 r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
@@ -54,13 +58,15 @@ def synth(text: str, voice: str = VOICE) -> bytes:
             if r.status_code == 200:
                 try:
                     data = r.json()["candidates"][0]["content"]["parts"][0]["inlineData"]["data"]
-                    return _wav(base64.b64decode(data))
+                    return _wav(base64.b64decode(data)), model
                 except (KeyError, IndexError, ValueError) as e:
                     last = e  # an empty or blocked answer; ask again
                     continue
             last = f"{model} {r.status_code}: {r.text[:200]}"
             if r.status_code == 429:
                 quota = True
+                if "per day" in r.text.lower() or "perday" in r.text.lower():
+                    break  # the daily limit: no use waiting a minute
                 if attempt < TRIES - 1:
                     time.sleep(65)
                 continue
@@ -76,17 +82,35 @@ def _norm(words) -> list[str]:
     return [t for t in (re.sub(r"[^a-z0-9]", "", w.lower()) for w in words) if t]
 
 
-def coverage(chunks: list[str], heard: list[dict]) -> list[float]:
-    """Per chunk, the share of its words found in whisper's transcript of the joined reading (in order)."""
+def _align(chunks: list[str], heard: list[dict]):
     toks, owner = [], []
     for i, c in enumerate(chunks):
         t = _norm(c.split())
         toks += t
         owner += [i] * len(t)
+    blocks = SequenceMatcher(None, toks, _norm(w["word"] for w in heard), autojunk=False).get_matching_blocks()
+    return owner, blocks
+
+
+def coverage(chunks: list[str], heard: list[dict]) -> list[float]:
+    """Per chunk, the share of its words found in whisper's transcript of the joined reading (in order)."""
+    owner, blocks = _align(chunks, heard)
     got = [0] * len(chunks)
-    sm = SequenceMatcher(None, toks, _norm(w["word"] for w in heard), autojunk=False)
-    for a, _, n in sm.get_matching_blocks():
+    for a, _, n in blocks:
         for k in range(a, a + n):
             got[owner[k]] += 1
     sizes = [max(1, owner.count(i)) for i in range(len(chunks))]
     return [round(g / s, 3) for g, s in zip(got, sizes)]
+
+
+def extras(chunks: list[str], heard: list[dict]) -> list[int]:
+    """Per chunk, the words heard that are not in the script. Each counts against the chunk read next after it:
+    a model that reads its instructions aloud does so before the chunk's text."""
+    owner, blocks = _align(chunks, heard)
+    out = [0] * len(chunks)
+    pos = 0
+    for a, b, n in blocks:
+        if b > pos and owner:
+            out[owner[min(a, len(owner) - 1)]] += b - pos
+        pos = b + n
+    return out
