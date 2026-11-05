@@ -62,6 +62,9 @@ def beat_prompt(sc: Script, b, refs: dict[str, Path], loc_refs: dict[str, Path] 
         text += f". The place: {sc.locations[loc]['desc']}"
     if expression.strip():
         text += f". Expressions: {expression.strip()}"
+    if any(is_animal(sc.cast.get(n, {}).get("desc", n)) for n in b.cast):
+        # image models give anime dogs a grin by default, even in the saddest scene
+        text += ". Animals have natural animal faces, mouth closed unless panting, no human-like smile"
     people = bool(b.cast) or re.search(r"\bhands?\b", text, re.I)
     return f"{text}. {style(sc.kind) if people else style_env(sc.kind)}", used
 

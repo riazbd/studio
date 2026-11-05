@@ -72,3 +72,12 @@ def test_close_shots_get_the_place_in_words_not_the_picture(tmp_path):
     sc = sc_with(framing="close")
     text, used = keys.beat_prompt(sc, sc.beats[0], {"hachi": tmp_path / "h.png"}, {"station": tmp_path / "s.png"})
     assert used == [tmp_path / "h.png"] and "Shibuya station, 1930s" in text
+
+
+def test_animals_do_not_smile_like_people(tmp_path):
+    sc = sc_with(location="", expression="")
+    text, _ = keys.beat_prompt(sc, sc.beats[0], {"hachi": tmp_path / "h.png"}, {})
+    assert "no human-like smile" in text
+    sc.cast = {"hachi": {"desc": "an old fisherman", "label": "the man"}}
+    text, _ = keys.beat_prompt(sc, sc.beats[0], {}, {})
+    assert "no human-like smile" not in text
