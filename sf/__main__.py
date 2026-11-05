@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 
 def main(argv: list[str]) -> int:
     from sf import runtime
-    from sf.state import VideoStore
+    from sf.state import STEPS, VideoStore
 
     cmd = argv[0] if argv else "status"
     cfg = runtime.cfg()
@@ -36,7 +36,7 @@ def main(argv: list[str]) -> int:
         print(f"Modal left this month: ${led.modal_left():.2f}   Cloudflare neurons left today: {led.cf_left()}")
         for v in store.all()[-30:]:
             title = v.steps.get("meta", {}).get("title") or v.steps.get("story", {}).get("title", "")
-            print(f"{v.id:34} {v.status:10} {len(v.steps):2}/10  {title[:50]}  {v.note[:60]}")
+            print(f"{v.id:34} {v.status:10} {len(v.steps):2}/{len(STEPS)}  {title[:50]}  {v.note[:60]}")
         return 0
     if cmd == "smoke":
         from sf import script, story
