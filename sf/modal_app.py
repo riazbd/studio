@@ -62,6 +62,13 @@ qwen_image = (
     .env({"HF_HOME": "/models/hf"})
     .add_local_python_source("sf")
 )
+voice_image = (
+    modal.Image.debian_slim(python_version="3.12")
+    .apt_install("ffmpeg", "espeak-ng", "libsndfile1")
+    .pip_install("kokoro>=0.9.4", "misaki[en]", "soundfile", "numpy", "openai-whisper")
+    .env({"HF_HOME": "/models/hf"})
+    .add_local_python_source("sf")
+)
 _ACE_DEPS = r"""
 import subprocess, sys, tomllib
 from packaging.requirements import Requirement
@@ -288,56 +295,37 @@ def motion(vid: str, tasks: list[dict], profile: str = "3", upscaler: str = "gen
 
 
 # ------------------------------------------------------------------------------------------------ narration
-@app.function(image=qwen_image, gpu=GPU, volumes=VOLS, timeout=2700, memory=32768, scaledown_window=10)
-def narrate(vid: str, text: str) -> dict:
-    """The channel narrator (Qwen3-TTS clone of one fixed reference) reads each sentence with 0.28 s gaps; whisper
-    gives word timings. Writes /work/<vid>/voice.wav + voice.json."""
-    import re
-
+@app.function(image=voice_image, volumes=VOLS, timeout=2700, memory=8192, cpu=4, scaledown_window=10)
+def narrate(vid: str, text: str, breaks: list[int] = ()) -> dict:
+    """The channel narrator (Kokoro-82M bm_george, see sf.voice) reads sentence groups with natural pauses, the
+    broadcast chain finishes it, whisper gives word timings. Writes /work/<vid>/voice.wav + voice.json."""
     import numpy as np
     import soundfile as sf
-    import torch
     import whisper
-    from qwen_tts import Qwen3TTSModel
+    from kokoro import KPipeline
+
+    from sf import voice as V
 
     t0 = time.time()
     work.reload()
     d = _vdir(vid)
-    ref_wav, ref_txt = Path("/models/narrator/ref.wav"), Path("/models/narrator/ref.txt")
-    sentences = [s for s in re.split(r"(?<=[.!?])\s+", text.strip()) if s]
-    if not ref_wav.exists():  # first run ever: design the narrator once; the voice is the brand
-        torch.manual_seed(1234)
-        design = Qwen3TTSModel.from_pretrained("Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign", device_map="cuda:0",
-                                               dtype=torch.bfloat16, attn_implementation="sdpa")
-        wavs, sr = design.generate_voice_design(text=sentences[0], language="English", instruct=NARRATOR)
-        ref_wav.parent.mkdir(parents=True, exist_ok=True)
-        sf.write(ref_wav, wavs[0], sr)
-        ref_txt.write_text(sentences[0])
-        del design
-        torch.cuda.empty_cache()
-    base = Qwen3TTSModel.from_pretrained("Qwen/Qwen3-TTS-12Hz-1.7B-Base", device_map="cuda:0", dtype=torch.bfloat16,
-                                         attn_implementation="sdpa")
+    kp = KPipeline(lang_code="b", repo_id="hexgrad/Kokoro-82M")
     models.commit()
-    ref, rsr = sf.read(ref_wav, dtype="float32")
-    prompt = base.create_voice_clone_prompt(ref_audio=(ref, rsr), ref_text=ref_txt.read_text().strip(),
-                                            x_vector_only_mode=False)
+    sents = V.sentences(text)
+    gaps = V.pauses(sents, set(breaks))
     parts, sr = [], 24000
-    for i, s in enumerate(sentences):
-        torch.manual_seed(1000 + i)
-        w, sr = base.generate_voice_clone(text=s, language="English", voice_clone_prompt=prompt)
-        a = np.asarray(w[0], np.float32)
-        if len(a) / sr > 2.5 + len(s.split()) * 0.9:  # runaway generation: retry once with another seed
-            torch.manual_seed(5000 + i)
-            w, sr = base.generate_voice_clone(text=s, language="English", voice_clone_prompt=prompt)
-            a = np.asarray(w[0], np.float32)
-        parts += [a, np.zeros(int(sr * 0.28), np.float32)]
-    voice = np.concatenate(parts)
-    sf.write(d / "voice.wav", voice, sr)
+    for chunk, last in V.groups(sents, set(breaks)):
+        audio = [np.asarray(r.audio, np.float32) for r in kp(chunk, voice=V.VOICE, speed=V.SPEED)]
+        parts += audio + [np.zeros(int(sr * gaps[last]), np.float32)]
+    sf.write("/tmp/raw.wav", np.concatenate(parts), sr)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", "/tmp/raw.wav", "-af", V.CHAIN, "-ar", "48000", "-ac", "1",
+                    str(d / "voice.wav")], check=True)
+    voice, vsr = sf.read(d / "voice.wav", dtype="float32")
     words = [{"word": w["word"], "start": round(w["start"], 3), "end": round(w["end"], 3)}
              for seg in whisper.load_model("base.en", download_root="/models/whisper").transcribe(
                  str(d / "voice.wav"), word_timestamps=True, initial_prompt=text[:800])["segments"]
              for w in seg["words"]]
-    meta = {"words": words, "seconds": round(len(voice) / sr, 3)}
+    meta = {"words": words, "seconds": round(len(voice) / vsr, 3)}
     (d / "voice.json").write_text(json.dumps(meta))
     work.commit()
     models.commit()

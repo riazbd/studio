@@ -8,7 +8,7 @@ from pathlib import Path
 from datetime import datetime, timedelta, timezone
 
 from sf import (cf_image, jsonio, keys, llm, meta, render_local, review, runtime, script, sfx, sound, story,
-                telegram, thumb)
+                telegram, thumb, voice)
 from sf import timeline as tl
 from sf.render_local import BudgetWait
 from sf.script import Script, prompt, tokens
@@ -64,7 +64,8 @@ def step_keys(store, v):
 
 def step_voice(store, v):
     sc = _script(store, v)
-    res = render_local.narrate(v.id, sc.narration)
+    chapters = [" ".join(b.words for b in sc.beats if b.chapter == c) for c in sorted({b.chapter for b in sc.beats})]
+    res = render_local.narrate(v.id, sc.narration, voice.chapter_breaks(chapters))
     (store.workdir(v) / "voice.json").write_text(json.dumps(res))
     total = res["seconds"] + 0.6
     windows = tl.beat_windows(res["words"], [max(1, len(tokens(b.words))) for b in sc.beats], total,

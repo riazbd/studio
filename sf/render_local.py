@@ -53,7 +53,8 @@ def est_motion(tasks: list[dict], stills: int = 0) -> float:
 
 
 def est_narrate(text: str) -> float:
-    return (100 + 4.5 * text.count(".") + 0.25 * len(text.split())) * L40S_PER_S
+    """Kokoro on 4 CPU cores: about real time for the voice, plus whisper and the model load."""
+    return (120 + 0.6 * len(text.split())) * CPU_PER_S
 
 
 def est_music(duration: float) -> float:
@@ -136,8 +137,8 @@ def depth(vid: str, keys: list[str]) -> dict:
     return call("depth", est_depth(len(keys)), GPU_PER_S, vid, keys)
 
 
-def narrate(vid: str, text: str) -> dict:
-    return call("narrate", est_narrate(text), L40S_PER_S, vid, text)
+def narrate(vid: str, text: str, breaks: list[int] = ()) -> dict:
+    return call("narrate", est_narrate(text), CPU_PER_S, vid, text, list(breaks))
 
 
 def music(vid: str, caption: str, duration: float, name: str, seed: int = 42) -> dict:
