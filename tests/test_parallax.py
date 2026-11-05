@@ -42,3 +42,8 @@ def test_camera_push_in_and_pull_out():
     push, pull = tl.camera_path(3.0, "push_in", fps=30), tl.camera_path(3.0, "pull_out", fps=30)
     assert push[-1][0] > push[0][0] and pull[-1][0] < pull[0][0]
     assert tl.camera_path(3.0, "parallax", fps=30) is None
+
+
+def test_static_camera_still_breathes():
+    path = tl.camera_path(6.0, "static", fps=30)
+    assert 0.01 <= path[-1][0] - path[0][0] <= 0.03  # never a frozen picture, never a visible move

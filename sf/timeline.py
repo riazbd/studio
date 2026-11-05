@@ -147,7 +147,7 @@ CAMERA_MOVES = {  # (zoom start, zoom end, centre x start, centre x end)
     "pull_out": (1.12, 1.0, 0.5, 0.5),
     "pan_left": (1.1, 1.1, 0.56, 0.44),
     "pan_right": (1.1, 1.1, 0.44, 0.56),
-    "static": (1.03, 1.03, 0.5, 0.5),
+    "static": (1.03, 1.05, 0.5, 0.5),  # a held shot still breathes: a frozen picture reads as a glitch
 }
 
 
