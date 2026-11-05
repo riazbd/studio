@@ -47,3 +47,26 @@ def test_bad_clips_become_stills_without_a_rerender(rt, tmp_path, monkeypatch):
     assert calls == [["b0", "b1"]]  # one render, no second pass for the bad clip
     assert res["clips"] == ["b0"] and res["stills"] == ["b1"] and "clips/b1.mp4" in removed
     assert set(res["depth"]) == {"b1", "b2"}
+
+
+def test_redo_checks_rerendered_clips(rt, tmp_path, monkeypatch):
+    store = VideoStore(tmp_path / "v")
+    v = store.new("long")
+    beats = [Beat(id="b0", words="a b c", cast=[], image="x", motion="snow falls", animate=True, motion_kind="fx",
+                  camera="parallax")]
+    sc = Script(title="T", kind="long", narration="a b c", cast={}, beats=beats)
+    (store.workdir(v) / "script.json").write_text(json.dumps(sc.to_dict()))
+    store.mark(v, "cast", refs={}, locations={})
+    store.mark(v, "keys", files={"b0": str(tmp_path / "b0.png")})
+    store.mark(v, "voice", seconds=3.0, windows=[(0, 3)])
+    monkeypatch.setattr("sf.keys.make", lambda *a, **k: {"b0": tmp_path / "b0_new.png"})
+    for name in ("upload_files", "cut"):
+        monkeypatch.setattr(f"sf.render_local.{name}", lambda *a, **k: {})
+    removed, depth = [], []
+    monkeypatch.setattr("sf.render_local.remove", lambda vid, rel: removed.append(rel))
+    monkeypatch.setattr("sf.render_local.motion", lambda vid, tasks, kind, stills: {"done": ["b0"]})
+    monkeypatch.setattr("sf.render_local.download", lambda vid, rel, dest: Path(dest))
+    monkeypatch.setattr("sf.render_local.depth", lambda vid, keys: depth.extend(keys) or {"done": keys})
+    monkeypatch.setattr(review, "clip_check", lambda path, intent: {"score": 2})
+    producer._redo(store, v, ["b0"])
+    assert removed.count("clips/b0.mp4") == 2 and depth == ["b0.png"]  # dropped, then shown as a parallax still

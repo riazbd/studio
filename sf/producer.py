@@ -94,6 +94,25 @@ def _sample_frames(clip: Path, out_dir: Path, n=3) -> list[Path]:
     return out
 
 
+def _check_clips(store, v, sc: Script, ids) -> list[str]:
+    """Gemini watches each clip at 8 fps; a clip that fails is removed from the work volume. Returns the failures."""
+    by = {b.id: b for b in sc.beats}
+    bad = []
+    for bid in sorted(ids):
+        path = render_local.download(v.id, f"clips/{bid}.mp4", store.workdir(v) / "clips" / f"{bid}.mp4")
+        try:
+            verdict = review.clip_check(path, by[bid].motion)
+        except review.QuotaExhausted:
+            raise
+        except (review.LLMError, ValueError, OSError) as e:
+            print("clip check unavailable, dropping the clip to be safe:", bid, e)
+            verdict = {"score": 0}
+        if review.num(verdict.get("score"), 0) < CLIP_OK:
+            bad.append(bid)
+            render_local.remove(v.id, f"clips/{bid}.mp4")
+    return bad
+
+
 def step_motion(store, v):
     """Wan only for safe motion; Gemini watches every clip at 8 fps and a clip that melts, morphs or doubles a
     character is thrown away: that beat becomes a parallax painting (re-rendering mostly fails the same way)."""
@@ -105,21 +124,7 @@ def step_motion(store, v):
     tasks = render_local.motion_tasks([b.__dict__ for b, _ in animated], [w for _, w in animated], v.kind)
     res = render_local.motion(v.id, tasks, v.kind, stills=[f"{bid}.png" for bid in key_files])
     done = set(res["done"])
-    by = {b.id: b for b in sc.beats}
-    clip_dir = wd / "clips"
-    bad = []
-    for bid in sorted(done):
-        path = render_local.download(v.id, f"clips/{bid}.mp4", clip_dir / f"{bid}.mp4")
-        try:
-            verdict = review.clip_check(path, by[bid].motion)
-        except review.QuotaExhausted:
-            raise
-        except (review.LLMError, ValueError, OSError) as e:
-            print("clip check unavailable, dropping the clip to be safe:", bid, e)
-            verdict = {"score": 0}
-        if review.num(verdict.get("score"), 0) < CLIP_OK:
-            bad.append(bid)
-            render_local.remove(v.id, f"clips/{bid}.mp4")
+    bad = _check_clips(store, v, sc, done)
     clips = sorted(done - set(bad))
     stills = [b.id for b in sc.beats if b.id not in clips and b.camera == "parallax"]
     depth = render_local.depth(v.id, [f"{bid}.png" for bid in stills])["done"] if stills else []
@@ -197,10 +202,9 @@ def _redo(store, v, ids: list[str]) -> None:
     tasks = render_local.motion_tasks([b.__dict__ for b, _ in animated], [w for _, w in animated], v.kind)
     for t in tasks:
         t["seed"] += 50
-    render_local.motion(v.id, tasks, v.kind, stills=[f"{bid}.png" for bid in ids])
-    moving = {b.id for b, _ in animated}
-    still = [bid for bid in ids if v.kind == "long" and bid in by and bid not in moving
-             and by[bid][0].camera == "parallax"]
+    done = set(render_local.motion(v.id, tasks, v.kind, stills=[f"{bid}.png" for bid in ids])["done"])
+    moving = done - set(_check_clips(store, v, sc, done))  # a re-rendered clip is checked like any other
+    still = [bid for bid in ids if bid in by and bid not in moving and by[bid][0].camera == "parallax"]
     if still:
         render_local.depth(v.id, [f"{bid}.png" for bid in still])
     render_local.cut(v.id, sc.to_dict(), v.kind, v.steps["voice"]["seconds"], _cut_opts(v))
