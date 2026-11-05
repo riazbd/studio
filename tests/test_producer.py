@@ -297,6 +297,26 @@ def test_voice_rereads_a_chunk_the_narrator_skipped(store, monkeypatch, rt):
     assert out["seconds"] == 5.0 and len(out["windows"]) == 2
 
 
+def test_a_new_narrator_voice_reads_every_chunk_again(store, monkeypatch, rt):
+    from types import SimpleNamespace as NS
+
+    from sf import render_local, speech
+    beats = [NS(chapter=1, words="One dog ran.")]
+    monkeypatch.setattr(producer, "_script", lambda s, v: NS(narration="One dog ran.", beats=beats))
+    reads = []
+    monkeypatch.setattr(speech, "synth", lambda t, models=speech.MODELS: reads.append(t) or (b"RIFF", "m1"))
+    monkeypatch.setattr(render_local, "upload_files", lambda vid, files: None)
+    monkeypatch.setattr(render_local, "narrate", lambda *a: {"words": [{"word": w, "start": 0, "end": 1}
+                                                                       for w in ("one", "dog", "ran")], "seconds": 1.0})
+    v = store.new("long")
+    producer.step_voice(store, v)
+    producer.step_voice(store, v)
+    assert len(reads) == 1  # the same voice keeps what it already read
+    monkeypatch.setattr(speech, "VOICE", "Other")
+    producer.step_voice(store, v)
+    assert len(reads) == 2
+
+
 def test_voice_never_ships_a_reading_that_stays_wrong(store, monkeypatch, rt):
     from types import SimpleNamespace as NS
 

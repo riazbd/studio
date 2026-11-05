@@ -16,12 +16,15 @@ from sf.llm import LLMError, QuotaExhausted
 # first chunk was read with, so the voice never changes mid-film (free tier: about 10 requests a day per model).
 MODELS = ("gemini-3.8-flash-tts", "gemini-3.1-flash-tts-preview", "gemini-3.8-flash-lite-tts",
           "gemini-2.5-flash-preview-tts")
-VOICE = "Algieba"  # smooth, warm male; picked by ear in the 2026-11-05 voice test
+# Algieba was rejected as too deep and heavy (2026-11-06). Puck sits about 115 Hz against Algieba's 99 and won a
+# blind listening test for human, pleasant storytelling.
+VOICE = "Puck"
 # Plain instructions in front of the text get read aloud by gemini-3.8; under a profile header they never are.
-DIRECTION = ("A veteran audiobook narrator telling a true story by the fireside to a quiet room: a warm, low, "
-             "intimate voice at a steady, unhurried audiobook pace. Natural and human, with real breaths and small "
-             "pauses where a storyteller would pause, a little weight on the important words, softer on the sad "
-             "lines. Never announcing, never like an advertisement.")
+DIRECTION = ("A storyteller telling a true story to a friend across the table: a natural, clear speaking voice "
+             "at its normal everyday pitch, light and easy, never deep, heavy or booming, never dramatic. "
+             "A relaxed, unhurried pace, real breaths and small pauses where a person would pause, "
+             "a little weight on the important words, softer on the sad lines. "
+             "Never announcing, never like an advertisement or a movie trailer.")
 MAX_WORDS = 220  # under two minutes of speech per request: flowing intonation, few requests, no drift
 RATE = 24000
 TRIES = 3  # per model, with a minute's wait after a per-minute 429 (the free tier allows a few requests a minute)

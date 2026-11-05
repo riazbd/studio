@@ -67,6 +67,13 @@ def test_a_pinned_model_waits_for_its_own_quota(monkeypatch, rt):
     assert len(calls) == 1 and "m-one" in calls[0]  # a daily limit is not retried
 
 
+def test_the_narrator_is_never_directed_deep_or_low():
+    # the owner rejected a deep, heavy narrator (2026-11-06)
+    assert speech.VOICE == "Puck"
+    words = speech.DIRECTION.lower().replace(",", " ").split()
+    assert "low" not in words and "never deep" in speech.DIRECTION.lower()
+
+
 def test_extras_catch_words_the_script_never_had():
     heard = [{"word": w} for w in "the dog ran you are a narrator snow fell".split()]
     assert speech.extras(["The dog ran.", "Snow fell."], heard) == [0, 4]

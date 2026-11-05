@@ -70,7 +70,7 @@ def step_voice(store, v):
     parts = voice.chunks(sc.narration, voice.chapter_breaks(chapters), speech.MAX_WORDS)
     texts = [t for t, _ in parts]
     # a file per chunk text: a resumed step keeps what was read, an edited script re-reads only what changed
-    files = [f"vo/{i:03d}-{hashlib.sha1(t.encode()).hexdigest()[:8]}.wav" for i, t in enumerate(texts)]
+    files = [f"vo/{i:03d}-{hashlib.sha1((speech.VOICE + t).encode()).hexdigest()[:8]}.wav" for i, t in enumerate(texts)]
     wd = store.workdir(v)
     pin = wd / "vo" / "model.txt"  # the model that read the first chunk reads them all
     redo = set(range(len(texts)))
