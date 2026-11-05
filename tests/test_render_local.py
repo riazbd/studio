@@ -23,11 +23,11 @@ def test_call_records_spend_and_blocks_when_over_budget(monkeypatch, rt):
     fn = FakeFn()
     monkeypatch.setattr(render_local, "_fn", lambda name: fn)
     before = rt.ledger().modal_left()
-    render_local.narrate("vid1", "One. Two.")
+    render_local.narrate("vid1", ["vo/000.wav"], [0.3], "One. Two.")
     assert rt.ledger().modal_left() < before
     rt.ledger().spend_modal(rt.ledger().modal_left(), "x")
     with pytest.raises(render_local.BudgetWait):
-        render_local.narrate("vid1", "One. Two.")
+        render_local.narrate("vid1", ["vo/000.wav"], [0.3], "One. Two.")
     assert len(fn.calls) == 1
 
 
@@ -46,7 +46,7 @@ def test_call_books_estimate_before_remote(monkeypatch, rt):
             raise KeyboardInterrupt  # a SIGTERM'd process never reaches `finally`-style bookkeeping
     monkeypatch.setattr(render_local, "_fn", lambda name: Spy())
     with pytest.raises(KeyboardInterrupt):
-        render_local.narrate("vid1", "One. Two.")
+        render_local.narrate("vid1", ["vo/000.wav"], [0.3], "One. Two.")
     assert seen[0] > 0  # the estimate was on the books while the call ran
 
 

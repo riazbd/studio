@@ -10,7 +10,8 @@ Score 1-10 (8 means you would proudly publish it):
 - "emotion": do faces and body language match what the narration says (no smiling at sad moments)?
 - Look hard for AI glitches at every moment: faces, bodies or animals that melt, smear or change shape, a character
   drawn twice, extra or missing limbs, objects that morph, flicker. Each one is a "high" problem.
-- "audio": is the narration clear, the music and ambience supportive and never too loud, no glitches?
+- "audio": does the narrator sound like a real human storyteller (not robotic, flat or rushed), is the music and
+  ambience supportive and never too loud, no glitches?
 - "pacing": does it move, with no dead stretches and no shot held too long?
 
 "problems": every moment a viewer would notice, with the time range (mm:ss), the severity ("high": would make

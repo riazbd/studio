@@ -271,3 +271,24 @@ def test_two_drops_halt_new_videos(store, rt, monkeypatch, sent):
     out = producer.run_once(store, rt.ledger())
     assert "halted" in out and len([v for v in store.all() if v.kind == "short"]) == 2
     assert any("halt" in m.lower() for m in sent)
+
+
+def test_voice_rereads_a_chunk_the_narrator_skipped(store, monkeypatch, rt):
+    from types import SimpleNamespace as NS
+
+    from sf import render_local, speech
+    beats = [NS(chapter=1, words="One dog ran."), NS(chapter=2, words="Snow fell.")]
+    monkeypatch.setattr(producer, "_script", lambda s, v: NS(narration="One dog ran. Snow fell.", beats=beats))
+    reads, sent = [], []
+    monkeypatch.setattr(speech, "synth", lambda t: reads.append(t) or b"RIFF")
+    monkeypatch.setattr(render_local, "upload_files", lambda vid, files: sent.append(sorted(files)))
+    heard = iter([["one", "dog", "ran"], ["one", "dog", "ran", "snow", "fell"]])
+
+    def narrate(vid, files, gaps, text):
+        assert len(files) == len(gaps) == 2 and text == "One dog ran. Snow fell."
+        return {"words": [{"word": w, "start": i, "end": i + 0.5} for i, w in enumerate(next(heard))], "seconds": 5.0}
+    monkeypatch.setattr(render_local, "narrate", narrate)
+    out = producer.step_voice(store, store.new("long"))
+    assert reads == ["One dog ran.", "Snow fell.", "Snow fell."]
+    assert len(sent[1]) == 1  # only the re-read chunk goes up again
+    assert out["seconds"] == 5.0 and len(out["windows"]) == 2

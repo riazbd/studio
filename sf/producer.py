@@ -1,4 +1,5 @@
 """Fills the publish buffer one resumable step at a time: 1 film ready, then the 2 Shorts cut from it."""
+import hashlib
 import json
 import shutil
 import subprocess
@@ -8,7 +9,7 @@ from pathlib import Path
 from datetime import datetime, timedelta, timezone
 
 from sf import (cf_image, jsonio, keys, llm, meta, render_local, review, runtime, script, sfx, sound, story,
-                telegram, thumb, voice)
+                speech, telegram, thumb, voice)
 from sf import timeline as tl
 from sf.render_local import BudgetWait
 from sf.script import Script, prompt, tokens
@@ -66,8 +67,27 @@ def step_keys(store, v):
 def step_voice(store, v):
     sc = _script(store, v)
     chapters = [" ".join(b.words for b in sc.beats if b.chapter == c) for c in sorted({b.chapter for b in sc.beats})]
-    res = render_local.narrate(v.id, sc.narration, voice.chapter_breaks(chapters))
-    (store.workdir(v) / "voice.json").write_text(json.dumps(res))
+    parts = voice.chunks(sc.narration, voice.chapter_breaks(chapters), speech.MAX_WORDS)
+    texts = [t for t, _ in parts]
+    # a file per chunk text: a resumed step keeps what was read, an edited script re-reads only what changed
+    files = [f"vo/{i:03d}-{hashlib.sha1(t.encode()).hexdigest()[:8]}.wav" for i, t in enumerate(texts)]
+    wd = store.workdir(v)
+    redo = set(range(len(texts)))
+    for attempt in range(3):
+        fresh = {}
+        for i in sorted(redo):
+            path = wd / files[i]
+            if attempt or not path.exists():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(speech.synth(texts[i]))
+            fresh[files[i]] = path
+        render_local.upload_files(v.id, fresh)
+        res = render_local.narrate(v.id, files, [g for _, g in parts], sc.narration)
+        redo = {i for i, c in enumerate(speech.coverage(texts, res["words"])) if c < speech.MIN_COVERAGE}
+        if not redo:
+            break
+        print("narrator skipped words, reading again:", sorted(redo))
+    (wd / "voice.json").write_text(json.dumps(res))
     total = res["seconds"] + 0.6
     windows = tl.beat_windows(res["words"], [max(1, len(tokens(b.words))) for b in sc.beats], total,
                               [b.words for b in sc.beats])

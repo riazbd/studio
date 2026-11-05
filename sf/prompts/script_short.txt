@@ -15,7 +15,9 @@ Write the narration.
   thing about the story (for example "This dog waited for his owner for ten years.").
 - Then a clear arc: setup, the turn, the emotional peak, and a last line that lands. The last line should echo the first,
   so the video loops.
-- Short, plain spoken sentences. Concrete nouns and actions that can be painted. Years and numbers written as digits.
+- Written for the ear, the way a storyteller talks: everyday words, contractions, short sentences, at most one
+  adjective before a noun. The pictures show the looks; the words tell what happens and why it matters. Years and
+  numbers written as digits.
 - No questions to the viewer, no "subscribe", no "you won't believe", no emojis, no dialogue in quotes.
 - For true stories, only facts in the source material. Use "nearly", "about" or "legend says" for anything uncertain.
 

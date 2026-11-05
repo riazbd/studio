@@ -1,11 +1,10 @@
-"""The channel narrator's reading: sentence splitting, natural pauses and the broadcast finishing chain.
-Pure helpers, used inside the Modal narrate container."""
+"""The channel narrator's reading: sentence splitting, natural pauses, chunking and the broadcast finishing chain.
+Pure helpers, used by the producer and inside the Modal narrate container."""
 import random
 import re
 
-VOICE = "bm_george"  # Kokoro-82M (Apache-2.0), a warm British storyteller; picked in the 2026-11-05 voice A/B
-SPEED = 0.92
 END_PAUSE = 0.3
+EDGE = 0.05  # silence kept at each end of a chunk before the measured pause is added
 # rumble cut, warmth, presence, de-ess, gentle compression, a touch of room; loudness is set later in the mix
 CHAIN = ("highpass=f=70,equalizer=f=160:t=q:w=1:g=2.5,equalizer=f=3200:t=q:w=1.2:g=1.5,deesser=i=0.4,"
          "acompressor=threshold=-21dB:ratio=2.5:attack=8:release=120:makeup=2,aecho=0.85:0.35:28|47:0.10|0.06")
@@ -48,6 +47,23 @@ def groups(sents: list[str], breaks: set[int] = frozenset(), max_words: int = 45
     if cur:
         out.append((" ".join(sents[j] for j in cur), cur[-1]))
     return out
+
+
+def chunks(text: str, breaks=(), max_words: int = 45) -> list[tuple[str, float]]:
+    """The narration as the voice reads it: (sentence group, seconds of silence after it)."""
+    sents = sentences(text)
+    gaps = pauses(sents, set(breaks))
+    return [(t, gaps[last]) for t, last in groups(sents, set(breaks), max_words)]
+
+
+def trim(a, sr: int, floor: float = 0.004):
+    """Cuts the silence a TTS model leaves at both ends, keeping EDGE seconds."""
+    import numpy as np
+    loud = np.flatnonzero(np.abs(a) > floor)
+    if not len(loud):
+        return a[:0]
+    edge = np.zeros(int(sr * EDGE), a.dtype)
+    return np.concatenate([edge, a[loud[0]:loud[-1] + 1], edge])
 
 
 def chapter_breaks(chapter_texts: list[str]) -> list[int]:

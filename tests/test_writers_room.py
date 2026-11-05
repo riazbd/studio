@@ -43,7 +43,7 @@ def beats_for(prompt_text):
     return {"beats": out}
 
 
-SCORES_OK = {"scores": {k: 9 for k in ("hook", "clarity", "emotion", "imagery", "pacing", "fidelity",
+SCORES_OK = {"scores": {k: 9 for k in ("hook", "clarity", "emotion", "spoken", "pacing", "fidelity",
                                        "originality")}, "notes": []}
 SCORES_LOW = {"scores": {**SCORES_OK["scores"], "hook": 6}, "notes": ["the cold open is slow"]}
 

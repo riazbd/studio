@@ -19,8 +19,13 @@ Write:
   "instrumental, no vocals". "host_music" is the caption for the prologue and epilogue.
 
 Style:
-- Short, plain spoken sentences with rhythm. Vary sentence length. Concrete nouns and actions that can be painted:
-  weather, light, hands, objects, animals, places. Show feelings through what people do.
+- Written for the ear: the way a gifted storyteller talks to people around a fire. Everyday words, contractions
+  ("he'd", "didn't"), mostly short sentences with now and then a longer one that flows. Say each sentence aloud in
+  your head; if no one would say it out loud, rewrite it.
+- The paintings show what things look like; the narration tells what happens, why it matters and what it costs the
+  people in it. Give a place one telling detail, not a catalogue. At most one adjective before a noun, never a pile
+  of them (not "the sub-zero indigo twilight stretches its oppressive twenty-four hours"; say "the sun never rose").
+- Show feelings through what people do. Use "..." sparingly, for a storyteller's pause before something that matters.
 - Years and numbers as digits. No questions to the viewer, no "subscribe", no emojis, no dialogue in quotes.
 - For true stories, only facts from the bible. Use "nearly", "about" or "legend says" for anything uncertain.
 - Avoid formula: no "little did they know", no "but then everything changed", no fake cliffhangers, no forced

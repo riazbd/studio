@@ -65,7 +65,7 @@ qwen_image = (
 voice_image = (
     modal.Image.debian_slim(python_version="3.12")
     .apt_install("ffmpeg", "espeak-ng", "libsndfile1")
-    .pip_install("kokoro>=0.9.4", "misaki[en]", "soundfile", "numpy", "openai-whisper")
+    .pip_install("soundfile", "numpy", "openai-whisper")
     .env({"HF_HOME": "/models/hf"})
     .add_local_python_source("sf")
 )
@@ -296,27 +296,27 @@ def motion(vid: str, tasks: list[dict], profile: str = "3", upscaler: str = "gen
 
 # ------------------------------------------------------------------------------------------------ narration
 @app.function(image=voice_image, volumes=VOLS, timeout=2700, memory=8192, cpu=4, scaledown_window=10)
-def narrate(vid: str, text: str, breaks: list[int] = ()) -> dict:
-    """The channel narrator (Kokoro-82M bm_george, see sf.voice) reads sentence groups with natural pauses, the
-    broadcast chain finishes it, whisper gives word timings. Writes /work/<vid>/voice.wav + voice.json."""
+def narrate(vid: str, files: list[str], gaps: list[float], text: str) -> dict:
+    """The narrator's chunks (read by Gemini TTS, see sf.speech) joined with natural pauses, the broadcast chain
+    finishes it, whisper gives word timings. Reads /work/<vid>/<files>, writes /work/<vid>/voice.wav + voice.json."""
     import numpy as np
     import soundfile as sf
     import whisper
-    from kokoro import KPipeline
 
     from sf import voice as V
 
     t0 = time.time()
     work.reload()
     d = _vdir(vid)
-    kp = KPipeline(lang_code="b", repo_id="hexgrad/Kokoro-82M")
-    models.commit()
-    sents = V.sentences(text)
-    gaps = V.pauses(sents, set(breaks))
-    parts, sr = [], 24000
-    for chunk, last in V.groups(sents, set(breaks)):
-        audio = [np.asarray(r.audio, np.float32) for r in kp(chunk, voice=V.VOICE, speed=V.SPEED)]
-        parts += audio + [np.zeros(int(sr * gaps[last]), np.float32)]
+    parts, sr = [], None
+    for f, gap in zip(files, gaps):
+        a, rate = sf.read(d / f, dtype="float32")
+        if a.ndim > 1:
+            a = a.mean(axis=1)
+        if sr not in (None, rate):
+            raise ValueError(f"{f}: {rate} Hz, expected {sr}")
+        sr = rate
+        parts += [V.trim(a, sr), np.zeros(int(sr * gap), np.float32)]
     sf.write("/tmp/raw.wav", np.concatenate(parts), sr)
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", "/tmp/raw.wav", "-af", V.CHAIN, "-ar", "48000", "-ac", "1",
                     str(d / "voice.wav")], check=True)

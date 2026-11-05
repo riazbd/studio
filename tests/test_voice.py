@@ -34,3 +34,17 @@ def test_groups_split_long_runs():
 
 def test_chapter_breaks_index_sentences():
     assert voice.chapter_breaks(["A. B.", "C.", "D. E."]) == [1, 2]
+
+
+def test_chunks_carry_the_pause_after_them():
+    out = voice.chunks("A one. B two. C three.", breaks=[0], max_words=100)
+    assert [t for t, _ in out] == ["A one.", "B two. C three."]
+    assert out[0][1] >= 0.85 and out[-1][1] == voice.END_PAUSE
+
+
+def test_trim_keeps_a_breath_of_silence():
+    import numpy as np
+    sr = 1000
+    a = np.concatenate([np.zeros(500), np.full(200, 0.3), np.zeros(800)]).astype(np.float32)
+    t = voice.trim(a, sr)
+    assert len(t) == 200 + 2 * int(sr * voice.EDGE)

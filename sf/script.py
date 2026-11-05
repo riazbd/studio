@@ -23,7 +23,7 @@ SAFE_MOTION = {"fx", "subtle"}
 MAX_ANIMATED_WORDS = 14
 FRAMINGS = {"close", "medium", "wide"}
 CAMERAS = {"static", "push_in", "pull_out", "pan_left", "pan_right", "parallax"}
-RUBRIC = ("hook", "clarity", "emotion", "imagery", "pacing", "fidelity", "originality")
+RUBRIC = ("hook", "clarity", "emotion", "spoken", "pacing", "fidelity", "originality")
 CRITIC_ROUNDS = 2
 # the host of every film: fixed descriptions, so the cast library reuses the same reference sheet forever
 KEEPER = {"desc": "an old storyteller with a kind wrinkled face, a long white beard, small round spectacles, a deep "
