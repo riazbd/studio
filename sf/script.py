@@ -14,8 +14,11 @@ from sf.timeline import tokens  # noqa: F401 - re-exported for callers
 PROMPTS = Path(__file__).parent / "prompts"
 WORDS = {"short": (90, 130), "long": (1400, 1900)}
 BEAT_WORDS = {"short": (2, 12), "long": (4, 28)}
-ANIMATE_FRAC = (0.2, 0.36)  # films: Wan for action beats only, parallax for the rest
+ANIMATE_FRAC = (0.0, 0.36)  # at most this share of a film is Wan video; the rest is parallax on paintings
 ANIMATE_TARGET = 0.3
+# Wan melts and duplicates bodies in motion (owner, 2026-11-05: "faces melting, characters double and triple").
+# Only motion that can't break a character is animated: effects in the world, or a blink / breath / sway.
+SAFE_MOTION = {"fx", "subtle"}
 # one Wan clip is at most 81 frames (~5 s, ~6.6 s with stretch and hold); longer beats get a slow pan instead
 MAX_ANIMATED_WORDS = 14
 FRAMINGS = {"close", "medium", "wide"}
@@ -40,7 +43,8 @@ FIGURATIVE = re.compile(r"\b(spider\w*|snak(?:e|es|ed|ing)|bleed\w*|bled|explod\
 SHORT_FORMAT = ("This is a vertical Short: each beat covers 3 to 9 words (2 to 3 seconds), split at natural phrase "
                 "breaks, so a new picture appears every 2 to 3 seconds.")
 LONG_FORMAT = ("This is one chapter of a long horizontal video: each beat covers 9 to 20 words (4 to 8 seconds). "
-               "Mark about one beat in three \"animate\": true; an animated beat covers at most 14 words. "
+               "Mark at most one beat in three \"animate\": true (only \"fx\" or \"subtle\" motion); an "
+               "animated beat covers at most 14 words. "
                "Use beat ids ${prefix}01, ${prefix}02, ...")
 
 
@@ -65,6 +69,7 @@ class Beat:
     camera: str = "parallax"
     ambience: str = ""
     sfx: str = ""
+    motion_kind: str = "action"  # fx | subtle | action; only fx and subtle are animated
 
 
 @dataclass
@@ -155,6 +160,8 @@ def _beats_from(res, chapter: int, locations: dict | None = None) -> list[Beat]:
     for b in res["beats"]:
         cam = str(b.get("camera") or "parallax").lower().replace("-", "_").replace(" ", "_")
         loc = str(b.get("location") or "").strip().lower()
+        kind = str(b.get("motion_kind") or "").strip().lower()
+        kind = kind if kind in SAFE_MOTION else "action"
         w = b["words"]
         out.append(Beat(id=str(b["id"]), words=(" ".join(map(str, w)) if isinstance(w, list) else str(w)).strip(),
                         cast=[str(c).strip().lower() for c in (b.get("cast") or [])],
@@ -162,7 +169,9 @@ def _beats_from(res, chapter: int, locations: dict | None = None) -> list[Beat]:
                         framing=str(b.get("framing", "medium")).lower(), chapter=chapter,
                         location=loc if locations and loc in locations else "",
                         expression=str(b.get("expression") or ""), camera=cam if cam in CAMERAS else "parallax",
-                        ambience=str(b.get("ambience") or ""), sfx=str(b.get("sfx") or "")))
+                        ambience=str(b.get("ambience") or ""), sfx=str(b.get("sfx") or ""),
+                        motion_kind=kind))
+        out[-1].animate = out[-1].animate and kind in SAFE_MOTION
     return out
 
 
@@ -213,22 +222,17 @@ def _apply_fixes(sc: Script, problems: list[dict]) -> bool:
 
 
 def _balance_animate(beats: list[Beat]) -> None:
-    """Films: keep the LLM's choices but bring the animated share into 20-36% (target 30%)."""
+    """Films: keep the LLM's safe-motion choices, at most 36% of beats; never force a beat to animate."""
     n = len(beats)
     for b in beats:
         if len(tokens(b.words)) > MAX_ANIMATED_WORDS:
             b.animate = False
     on = [b for b in beats if b.animate]
-    lo, hi = int(n * ANIMATE_FRAC[0]) + 1, int(n * ANIMATE_FRAC[1])
+    hi = int(n * ANIMATE_FRAC[1])
     if len(on) > hi:
         keep = {id(on[round(i * len(on) / hi)]) for i in range(hi)}
         for b in on:
             b.animate = id(b) in keep
-    elif len(on) < lo:
-        off = [b for b in beats if not b.animate and len(tokens(b.words)) <= MAX_ANIMATED_WORDS]
-        need = min(len(off), round(n * ANIMATE_TARGET) - len(on))
-        for i in range(need):
-            off[round(i * len(off) / need)].animate = True
 
 
 def from_segment(film: Script, i: int, j: int, teaser_of: str | None = None) -> Script:

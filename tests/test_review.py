@@ -39,7 +39,7 @@ def test_review_redo_once(rt, tmp_path, monkeypatch):
     v = film(store)
     seq = [{"scores": {**GOOD["scores"], "visuals": 6}, "problems": [{"start": "0:09", "severity": "high",
                                                                      "issue": "two dogs"}]}, GOOD]
-    monkeypatch.setattr(review, "watch", lambda path, text: seq.pop(0))
+    monkeypatch.setattr(review, "watch", lambda path, text, fps=None: seq.pop(0))
     monkeypatch.setattr(review, "auto_checks", lambda path, *a: {"black": [], "freeze": []})
     redone = []
     monkeypatch.setattr(producer, "_redo", lambda store, v, ids: redone.append(ids))
@@ -52,7 +52,7 @@ def test_review_redo_once(rt, tmp_path, monkeypatch):
 def test_review_rejects_low_scores(rt, tmp_path, monkeypatch):
     store = VideoStore(tmp_path / "v")
     v = film(store)
-    monkeypatch.setattr(review, "watch", lambda path, text: {"scores": {**GOOD["scores"], "story": 4}, "problems": []})
+    monkeypatch.setattr(review, "watch", lambda path, text, fps=None: {"scores": {**GOOD["scores"], "story": 4}, "problems": []})
     monkeypatch.setattr(review, "auto_checks", lambda path, *a: {"black": [], "freeze": []})
     monkeypatch.setattr(producer, "_beat_ids", lambda store, v: ["b1", "b2", "b3"])
     monkeypatch.setattr("sf.render_local.cleanup", lambda vid: None)
@@ -64,7 +64,7 @@ def test_review_unavailable_does_not_block(rt, tmp_path, monkeypatch):
     store = VideoStore(tmp_path / "v")
     v = film(store)
 
-    def down(path, text):
+    def down(path, text, fps=None):
         raise review.LLMError("gemini down")
     monkeypatch.setattr(review, "watch", down)
     monkeypatch.setattr(review, "auto_checks", lambda path, *a: {"black": [], "freeze": []})

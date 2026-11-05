@@ -20,9 +20,10 @@ START_RESERVE = {"long": 4.0, "short": 0.8}
 MAX_FAILS = 6        # with backoff this spans ~2 hours of retries before a video is dropped
 HALT_AFTER_DROPS = 2  # this many dropped videos within HALT_WINDOW stops new videos for HALT_FOR
 HALT_WINDOW_H, HALT_FOR_H = 48, 24
-CLIP_QA_KEEP = 5
+CLIP_OK = 7  # Gemini clip score (1-10) a clip needs to stay in the film
 REVIEW_MIN = 6                    # director scores for story and visuals below this are not published
 MAX_REDO = {"long": 8, "short": 3}  # beats re-rendered after the director's review, once
+REVIEW_FPS = {"long": 2, "short": 6}  # 1 fps (the default) misses a glitch that lasts half a second
 
 
 # ---------------------------------------------------------------- steps: each returns the dict recorded for the step
@@ -93,69 +94,36 @@ def _sample_frames(clip: Path, out_dir: Path, n=3) -> list[Path]:
     return out
 
 
-def clip_qa(sc: Script, clips: dict[str, Path], qa_dir: Path) -> dict[str, float]:
-    """Vision-LLM check of sampled frames: morphing, extra limbs, acting against the prompt, literal metaphors."""
-    qa_dir.mkdir(parents=True, exist_ok=True)
-    beats = {b.id: b for b in sc.beats}
-    scores = {}
-    ids = list(clips)
-    for g in range(0, len(ids), 3):
-        images, legend = [], []
-        for bid in ids[g:g + 3]:
-            frames = _sample_frames(clips[bid], qa_dir)
-            if not frames:
-                continue
-            first = len(images) + 1
-            images += frames
-            legend.append(f"Clip {bid} = images {first}-{len(images)} (start, middle, end). Intended motion: "
-                          f"{beats[bid].motion}")
-        if not images:
-            continue
-        try:
-            res = llm.complete(prompt("qa_clips", legend="\n".join(legend)), json_schema={"results": []},
-                               image_paths=images, temperature=0.1)
-            for r in llm.keyed(res, "results").get("results", []):
-                if r.get("clip") in clips:
-                    scores[r["clip"]] = float(r.get("score", 10))
-        except (llm.LLMError, ValueError, TypeError) as e:
-            print("clip QA unavailable:", e)
-    return scores
-
-
 def step_motion(store, v):
+    """Wan only for safe motion; Gemini watches every clip at 8 fps and a clip that melts, morphs or doubles a
+    character is thrown away: that beat becomes a parallax painting (re-rendering mostly fails the same way)."""
     sc, wd = _script(store, v), store.workdir(v)
     key_files = v.steps["keys"]["files"]
     windows = v.steps["voice"]["windows"]
     render_local.upload_files(v.id, {f"keys/{bid}.png": Path(p) for bid, p in key_files.items()})
-    animated = [(b, e - s) for b, (s, e) in zip(sc.beats, windows) if v.kind == "short" or b.animate]
+    animated = [(b, e - s) for b, (s, e) in zip(sc.beats, windows) if b.animate]
     tasks = render_local.motion_tasks([b.__dict__ for b, _ in animated], [w for _, w in animated], v.kind)
     res = render_local.motion(v.id, tasks, v.kind, stills=[f"{bid}.png" for bid in key_files])
     done = set(res["done"])
-    missing = [t for t in tasks if t["output_filename"] not in done]
-    if missing:  # one retry with another seed for clips that didn't come out
-        for t in missing:
-            t["seed"] += 100
-        done |= set(render_local.motion(v.id, missing, v.kind, stills=[])["done"])
-    # clip QA: re-render bad clips once with a calmer prompt, then fall back to a pan
+    by = {b.id: b for b in sc.beats}
     clip_dir = wd / "clips"
-    clips = {bid: render_local.download(v.id, f"clips/{bid}.mp4", clip_dir / f"{bid}.mp4") for bid in sorted(done)}
-    bad = [bid for bid, s in clip_qa(sc, clips, wd / "qa").items() if s < CLIP_QA_KEEP]
-    panned = []
-    if bad:
-        retry = [dict(t, seed=t["seed"] + 7, force=True, prompt="slow subtle motion, every person, animal and object keeps its "
-                      "shape, " + t["prompt"]) for t in tasks if t["output_filename"] in bad]
-        render_local.motion(v.id, retry, v.kind, stills=[])
-        again = {bid: render_local.download(v.id, f"clips/{bid}.mp4", clip_dir / f"{bid}.mp4") for bid in bad}
-        still_bad = [bid for bid, s in clip_qa(sc, again, wd / "qa2").items() if s < CLIP_QA_KEEP]
-        for bid in still_bad:
+    bad = []
+    for bid in sorted(done):
+        path = render_local.download(v.id, f"clips/{bid}.mp4", clip_dir / f"{bid}.mp4")
+        try:
+            verdict = review.clip_check(path, by[bid].motion)
+        except review.QuotaExhausted:
+            raise
+        except (review.LLMError, ValueError, OSError) as e:
+            print("clip check unavailable, dropping the clip to be safe:", bid, e)
+            verdict = {"score": 0}
+        if review.num(verdict.get("score"), 0) < CLIP_OK:
+            bad.append(bid)
             render_local.remove(v.id, f"clips/{bid}.mp4")
-            panned.append(bid)
-    depth = []
-    if v.kind == "long":  # still beats get a 2.5D parallax move from a depth map
-        stills = [b.id for b in sc.beats if b.id not in done - set(panned) and b.camera == "parallax"]
-        if stills:
-            depth = render_local.depth(v.id, [f"{bid}.png" for bid in stills])["done"]
-    return {"clips": sorted(done - set(panned)), "panned": panned, "rerendered": bad, "depth": depth}
+    clips = sorted(done - set(bad))
+    stills = [b.id for b in sc.beats if b.id not in clips and b.camera == "parallax"]
+    depth = render_local.depth(v.id, [f"{bid}.png" for bid in stills])["done"] if stills else []
+    return {"clips": clips, "stills": sorted(bad), "depth": depth, "checked": len(done)}
 
 
 def step_music(store, v):
@@ -258,7 +226,7 @@ def step_review(store, v):
                   format="films" if v.kind == "long" else "Shorts")
     checks = review.auto_checks(final, lead, lead + story_s)
     try:
-        first = review.watch(final, text)
+        first = review.watch(final, text, fps=REVIEW_FPS[v.kind])
     except review.QuotaExhausted:
         raise
     except (review.LLMError, ValueError, OSError) as e:
@@ -271,7 +239,7 @@ def step_review(store, v):
     if flagged:
         _redo(store, v, flagged)
         try:
-            last = review.watch(final, text)
+            last = review.watch(final, text, fps=REVIEW_FPS[v.kind])
         except (review.LLMError, ValueError, OSError):
             last = first
     render_local.cleanup(v.id)

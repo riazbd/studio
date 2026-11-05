@@ -66,7 +66,7 @@ def test_figurative_words_flagged(fake_llm):
 
 def test_long_animate_fraction(clean_lint):
     with pytest.raises(PlanError, match="animate"):
-        script.validate(make(kind="long", per_beat=15, n=100, animate=lambda i: i % 10 == 0))  # 10%
+        script.validate(make(kind="long", per_beat=15, n=100, animate=lambda i: i % 2 == 0))  # 50%: too much Wan
     script.validate(make(kind="long", per_beat=15, n=100, animate=lambda i: i % 3 == 0))  # 34%
 
 

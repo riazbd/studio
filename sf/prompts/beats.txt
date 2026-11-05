@@ -30,8 +30,17 @@ Rules for every beat:
 - No readable text, letters, signs with words or subtitles in any image.
 - "framing": "close", "medium" or "wide". Vary it like a film editor. Never three "close" beats of the same character
   in a row. Open with the most striking image of the story.
-- "animate": true when the shot has clear physical action worth animating (walking, running, falling snow, a train
-  arriving, water), false for calm shots that only need a slow camera move.
+- "motion_kind": what kind of movement the shot has:
+  "fx": only the world moves (falling snow or rain, water, waves, fire, candle or lantern flicker, wind in grass,
+  leaves or trees, clouds, drifting fog, a flag or cloth flapping, birds far away);
+  "subtle": a character holds still except a blink, slow breathing, hair or coat stirring in the wind, a small
+  head tilt or ear twitch;
+  "action": anything bigger (walking, running, jumping, turning, hands working, eating, fighting, a crowd moving,
+  steam or smoke from a mouth or nose).
+- "animate": true only for "fx" or "subtle" shots where the movement adds life (about one shot in three).
+  "action" shots are never animated: they are shown as a still painting with a camera move, so pick the single
+  most telling frozen moment of the action for "image" (mid-leap, the instant before) and describe the movement
+  in "motion" anyway. Never put breath vapour, steam or smoke next to a face.
 - "location": the key of the place this shot happens in, from the list above ("" if none fits).
 - "expression": for every visible character, the face and body language this moment needs, matching the
   narration ("hachi: ears down, sad eyes, lying still; professor: tired gentle smile"). "" when nobody is visible.
@@ -45,4 +54,5 @@ Rules for every beat:
 
 Return JSON:
 {"beats": [{"id": "b01", "words": "...", "cast": ["key"], "image": "...", "motion": "...", "framing": "wide",
-  "animate": true, "location": "key", "expression": "...", "camera": "parallax", "ambience": "...", "sfx": ""}]}
+  "motion_kind": "fx", "animate": true, "location": "key", "expression": "...", "camera": "parallax",
+  "ambience": "...", "sfx": ""}]}

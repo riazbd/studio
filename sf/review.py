@@ -79,12 +79,36 @@ def _upload(path: Path) -> dict:
     return f
 
 
-def watch(path: Path, text: str) -> dict:
+def num(x, default=10.0) -> float:
+    try:
+        return float(x)
+    except (TypeError, ValueError):
+        return default
+
+
+CLIP_PROMPT = """TASK: clip_check
+This is one shot of a hand-painted animated film, shown frame by frame. The intended motion: "{intent}".
+Look at every frame like a strict animation supervisor. Any of these is a failure (score 4 or less):
+a face, body, hand or animal that melts, smears, warps or changes shape; a character that splits, doubles or
+appears twice; limbs that appear, vanish or merge; a character turning into another (other breed, face, clothes);
+objects that morph; smoke or steam that blends into a face; a sudden flash, jump or glitch.
+Otherwise score 7-10 by how clean and natural the motion is.
+Return JSON {{"score": 1-10, "problems": ["..."]}}"""
+
+
+def clip_check(path: Path, intent: str) -> dict:
+    """Gemini watches one clip at 8 fps and scores morphing, melting and duplication."""
+    return watch(path, CLIP_PROMPT.format(intent=intent.replace('"', "'")), fps=8)
+
+
+def watch(path: Path, text: str, fps: float | None = None) -> dict:
     """Upload the video, ask every Gemini model in turn (overload rounds like llm.complete), delete the upload."""
     f = _upload(path)
     try:
-        body = {"contents": [{"parts": [{"file_data": {"mime_type": "video/mp4", "file_uri": f["uri"]}},
-                                        {"text": text}]}],
+        part = {"file_data": {"mime_type": "video/mp4", "file_uri": f["uri"]}}
+        if fps:
+            part["video_metadata"] = {"fps": fps}
+        body = {"contents": [{"parts": [part, {"text": text}]}],
                 "generationConfig": {"temperature": 0.2, "responseMimeType": "application/json"}}
         quota = False
         for rnd in range(llm.GEMINI_ROUNDS):
