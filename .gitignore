@@ -1,17 +1,26 @@
+# made by machines, or secret: nothing here is ever committed
 .env
+.env.*
+!.env.example
 data/
-__pycache__/
+secrets/
+client_secret*.json
+token*.json
+deploy/.known_hosts
+exports/
+
+# media belongs in data/, except what a channel's brand folder holds
 *.mp4
 *.wav
-*.png
-*.jpg
 *.flac
-token.json
-client_secret*.json
-.superpowers/
+*.tif
+*.npy
+*.npz
+
+# tools
+__pycache__/
 .pytest_cache/
-.env.server
+.superpowers/
+.venv/
 build/
 *.egg-info/
-deploy/.known_hosts
-upload_by_hand/

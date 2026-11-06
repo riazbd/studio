@@ -1,6 +1,0 @@
-TASK: pick_thumb
-These are candidate YouTube thumbnail paintings for "$title", shown at the small size viewers see them. Pick the one
-a stranger is most likely to click and that still reads at this size: clear subject, readable emotion, strong
-contrast, no defects (extra limbs, melted faces, text), true to a gentle hand-painted animated film.
-
-Return JSON {"best": index of the best image (0 = first), "scores": [score 1-10 per image]}

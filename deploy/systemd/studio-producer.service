@@ -1,0 +1,21 @@
+[Unit]
+Description=Studio producer (makes the videos; heavy work runs on Modal)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=story
+Group=story
+WorkingDirectory=/opt/studio
+EnvironmentFile=/opt/studio/.env
+Environment=PYTHONUNBUFFERED=1 STUDIO_ENV=/opt/studio/.env STUDIO_ROOT=/opt/studio
+ExecStart=/opt/studio/venv/bin/python -m studio produce
+Restart=always
+RestartSec=60
+Nice=19
+IOSchedulingClass=idle
+CPUQuota=100%
+MemoryMax=2G
+
+[Install]
+WantedBy=multi-user.target

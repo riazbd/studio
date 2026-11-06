@@ -1,0 +1,17 @@
+[Unit]
+Description=Studio tick (publish slots, daily summary, cleanup)
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=story
+Group=story
+WorkingDirectory=/opt/studio
+EnvironmentFile=/opt/studio/.env
+Environment=PYTHONUNBUFFERED=1 STUDIO_ENV=/opt/studio/.env STUDIO_ROOT=/opt/studio
+ExecStart=/opt/studio/venv/bin/python -m studio tick
+Nice=19
+IOSchedulingClass=idle
+CPUQuota=100%
+MemoryMax=2G
+TimeoutStartSec=3h

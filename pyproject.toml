@@ -1,6 +1,7 @@
 [project]
-name = "story-factory"
-version = "0.1.0"
+name = "studio"
+version = "1.0.0"
+description = "A production studio for several YouTube channels"
 requires-python = ">=3.11"
 dependencies = [
   "requests",
@@ -13,17 +14,20 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest"]
+# only the machines that build pictures need these; the VPS does not
+maps = ["opencv-python-headless", "imageio-ffmpeg", "shapely", "pyproj", "pyshp"]
+
+[project.scripts]
+studio = "studio.cli:main"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["src", "tests"]
 addopts = "-q"
 
 [build-system]
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
-[tool.setuptools]
-packages = ["sf"]
-
-[tool.setuptools.package-data]
-sf = ["prompts/*.txt"]
+[tool.setuptools.packages.find]
+where = ["src"]

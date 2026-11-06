@@ -1,0 +1,53 @@
+"""python -m studio status | channels | run | produce | tick | dash | auth <channel>"""
+import json
+import sys
+import time
+from datetime import datetime, timezone
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    from studio.core import channel as channels
+    from studio.core import runtime
+    from studio.core.production import ProductionStore
+
+    cmd = argv[0] if argv else "status"
+    if cmd == "status":
+        led = runtime.ledger()
+        print(f"Modal left this month: ${led.modal_left():.2f}   Cloudflare neurons left today: {led.cf_left()}")
+        for ch in channels.all_channels():
+            print(f"\n{ch.name} ({ch.slug}){'' if ch.active else '  paused'}  audited: {ch.audited}")
+            for p in ProductionStore(ch).all():
+                print(f"  {p.id:34} {p.status:10} steps {','.join(p.steps) or '-':42} {p.note[:70]}")
+        return 0
+    if cmd == "channels":
+        for ch in channels.all_channels():
+            print(ch.slug, "|", ch.name, "|", ch.format, "|", "active" if ch.active else "paused")
+        return 0
+    if cmd in ("run", "produce"):
+        from studio.pipeline import scheduler
+        while True:
+            out = scheduler.run_once()
+            print(datetime.now(timezone.utc).strftime("%H:%M:%S"), out, flush=True)
+            if cmd == "run":
+                return 0
+            if not out.startswith("did"):
+                time.sleep(900 if out.startswith(("waiting", "idle")) else 60)
+    if cmd == "tick":
+        from studio.pipeline import publisher
+        print(json.dumps(publisher.run()))
+        return 0
+    if cmd == "dash":
+        from studio.dashboard import app
+        app.serve()
+        return 0
+    if cmd == "auth":
+        from studio.providers import youtube
+        youtube.auth_cli(channels.get(argv[1]))
+        return 0
+    print(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

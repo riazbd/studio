@@ -1,0 +1,24 @@
+[channel]
+name = "Why Here"
+youtube_id = "UCV6vyhwchH-miOI5T5X3MJA"
+format = "map_film"
+language = "en"
+active = true
+google_client = "studio"
+
+[voice]
+name = "Puck"
+# The reading the owner approved in the map sample. Other models only if it is retired.
+models = ["gemini-3.1-flash-tts-preview"]
+direction = """
+A storyteller telling a true story to a friend across the table: a natural, clear speaking voice at its normal
+everyday pitch, light and easy, never deep, heavy or booming, never dramatic. A relaxed, unhurried pace, real breaths and
+small pauses where a person would pause, a little weight on the important words, softer on the sad lines. Never announcing,
+never like an advertisement or a movie trailer.
+"""
+
+[publish]
+audited = false
+mode = "approve"
+category = "27"  # Education
+synthetic_media = false  # real data and photographs; the narrator's voice is disclosed in the description
