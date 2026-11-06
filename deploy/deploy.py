@@ -3,7 +3,7 @@
     VPS_HOST=... VPS_PASS=... python deploy/deploy.py            # code + units + .env, restarts the services
     VPS_HOST=... VPS_PASS=... python deploy/deploy.py --no-start # install but leave the producer stopped
 
-Never touches anything outside /opt/story-factory and its own two units.
+Never touches anything outside /opt/story-factory and its own units.
 """
 import io
 import os
@@ -16,7 +16,7 @@ import paramiko
 
 ROOT = Path(__file__).resolve().parents[1]
 DEST = "/opt/story-factory"
-UNITS = ["story-producer.service", "story-tick.service", "story-tick.timer"]
+UNITS = ["story-producer.service", "story-tick.service", "story-tick.timer", "story-dash.service"]
 
 
 def sh(ssh, cmd: str, check=True) -> str:
@@ -91,10 +91,10 @@ def main():
                   f"&& chown story:story {DEST}/.env && chmod 600 {DEST}/.env"))
     for u in UNITS:
         sh(ssh, f"install -m 644 {DEST}/deploy/{u} /etc/systemd/system/{u}")
-    sh(ssh, "systemctl daemon-reload && systemctl enable story-tick.timer story-producer.service >/dev/null 2>&1")
+    sh(ssh, "systemctl daemon-reload && systemctl enable story-tick.timer story-producer.service story-dash.service >/dev/null 2>&1")
     if start:
-        sh(ssh, "systemctl restart story-producer.service && systemctl start story-tick.timer")
-    print(sh(ssh, "systemctl is-active story-producer.service story-tick.timer; "
+        sh(ssh, "systemctl restart story-producer.service story-dash.service && systemctl start story-tick.timer")
+    print(sh(ssh, "systemctl is-active story-producer.service story-tick.timer story-dash.service; "
                   f"cd {DEST} && sudo -u story SF_ENV={DEST}/.env SF_DATA_DIR={DEST}/data {DEST}/venv/bin/python -m sf status",
              check=False))
     ssh.close()

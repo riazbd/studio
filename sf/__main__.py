@@ -1,4 +1,4 @@
-"""python -m sf produce | tick | auth [client_secret.json] | status | smoke [short|long]"""
+"""python -m sf produce | tick | dash | auth [client_secret.json] | status | smoke [short|long]"""
 import json
 import sys
 import time
@@ -26,6 +26,10 @@ def main(argv: list[str]) -> int:
     if cmd == "tick":
         from sf import tick
         print(json.dumps(tick.run(store=store)))
+        return 0
+    if cmd == "dash":
+        from sf import dash
+        dash.serve()
         return 0
     if cmd == "auth":
         from sf import youtube

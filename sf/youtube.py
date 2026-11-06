@@ -1,4 +1,5 @@
 """YouTube Data API: one-time OAuth, resumable uploads, and publishing a ready video."""
+import os
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -7,6 +8,7 @@ from sf import runtime, telegram
 
 SCOPES = ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube"]
 CATEGORY_FILM = "1"
+LOCK_STALE_S = 600  # a running upload touches its lock with every chunk; silence this long means it died
 
 
 def _token_path() -> Path:
@@ -38,7 +40,7 @@ def _service():
     return build("youtube", "v3", credentials=creds, cache_discovery=False)
 
 
-def upload(path: Path, meta: dict, publish_at: datetime | None = None) -> str:
+def upload(path: Path, meta: dict, publish_at: datetime | None = None, on_chunk=None) -> str:
     from googleapiclient.errors import HttpError
     from googleapiclient.http import MediaFileUpload
 
@@ -57,7 +59,9 @@ def upload(path: Path, meta: dict, publish_at: datetime | None = None) -> str:
     resp, tries = None, 0
     while resp is None:
         try:
-            _, resp = req.next_chunk()
+            sent, resp = req.next_chunk()
+            if sent and on_chunk:
+                on_chunk(sent.progress())
         except HttpError as e:
             tries += 1
             if e.resp.status < 500 or tries > 4:
@@ -76,10 +80,38 @@ def set_thumbnail(video_id: str, thumbnail: Path) -> None:
         print("thumbnail not set:", e)
 
 
-def publish(store, v) -> bool:
+def _take_lock(lock: Path) -> bool:
+    if lock.exists() and time.time() - lock.stat().st_mtime > LOCK_STALE_S:
+        lock.unlink(missing_ok=True)
+    try:
+        os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+    except FileExistsError:
+        return False
+    return True
+
+
+def publish(store, v, progress=None) -> bool:
+    """One upload per video, whoever asks (the slot or the dashboard): False while another is running."""
+    lock = store.workdir(v) / "upload.lock"
+    if not _take_lock(lock):
+        return False
+    try:
+        fresh = store.get(v.id)  # the other one may have finished while this copy of v sat in memory
+        v.steps, v.status = fresh.steps, fresh.status
+        return _publish(store, v, lock, progress)
+    finally:
+        lock.unlink(missing_ok=True)
+
+
+def _publish(store, v, lock: Path, progress) -> bool:
     """Upload a ready video. On failure it stays 'ready' for the next slot, and the owner hears about it once."""
     from google.auth.exceptions import GoogleAuthError
     from googleapiclient.errors import HttpError
+
+    def on_chunk(done: float) -> None:
+        os.utime(lock)
+        if progress:
+            progress(done)
 
     m = v.steps["meta"]
     wd = store.workdir(v)
@@ -97,7 +129,7 @@ def publish(store, v) -> bool:
             m = {**m, "description": m["description"].replace("Full story on the channel.",
                                                               f"Full story: https://youtu.be/{fid}")}
     try:
-        yt_id = upload(wd / "final.mp4", m, None)
+        yt_id = upload(wd / "final.mp4", m, None, on_chunk=on_chunk)
     except (HttpError, GoogleAuthError, OSError, ValueError, KeyError) as e:
         v.fails += 1
         v.note = f"upload failed: {str(e)[:300]}"

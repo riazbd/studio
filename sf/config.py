@@ -18,6 +18,7 @@ class Config:
     modal_fixed_usd: float = 6.5  # ~70 GB of model weights at $0.09/GB-month, plus egress
     cf_daily_neurons: int = 9000
     audited: bool = False
+    dash_password: str = ""
     require_gemini: bool = False  # production: don't start videos on the small Cloudflare LLM quota alone
 
 
@@ -50,5 +51,6 @@ def load(path: str | Path = ".env") -> Config:
         modal_fixed_usd=float(g("SF_MODAL_FIXED_USD", "6.5")),
         cf_daily_neurons=int(g("SF_CF_DAILY_NEURONS", "9000")),
         audited=g("SF_AUDITED", "0").lower() in ("1", "true", "yes"),
+        dash_password=g("SF_DASH_PASSWORD", ""),
         require_gemini=g("SF_REQUIRE_GEMINI", "1").lower() in ("1", "true", "yes"),
     )
