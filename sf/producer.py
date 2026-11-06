@@ -73,23 +73,32 @@ def step_voice(store, v):
     files = [f"vo/{i:03d}-{hashlib.sha1((speech.VOICE + t).encode()).hexdigest()[:8]}.wav" for i, t in enumerate(texts)]
     wd = store.workdir(v)
     pin = wd / "vo" / "model.txt"  # the model that read the first chunk reads them all
+    owed = wd / "vo" / "redo.json"  # chunks found wrong but not yet read again (the quota ran out first)
+    pending = set(json.loads(owed.read_text())) if owed.exists() else set()
     redo = set(range(len(texts)))
     for attempt in range(3):
         fresh = {}
         for i in sorted(redo):
             path = wd / files[i]
-            if attempt or not path.exists():
+            if attempt or not path.exists() or i in pending:
                 path.parent.mkdir(parents=True, exist_ok=True)
                 wav, model = speech.synth(texts[i], (pin.read_text().strip(),) if pin.exists() else speech.MODELS)
                 path.write_bytes(wav)
                 pin.write_text(model)
+                pending.discard(i)
+                owed.write_text(json.dumps(sorted(pending)))
             fresh[files[i]] = path
         render_local.upload_files(v.id, fresh)
         res = render_local.narrate(v.id, files, [g for _, g in parts], sc.narration)
         cov, extra = speech.coverage(texts, res["words"]), speech.extras(texts, res["words"])
         redo = {i for i in range(len(texts)) if cov[i] < speech.MIN_COVERAGE or extra[i] > speech.MAX_EXTRA}
+        # whisper base.en misspells names and drops lines; Gemini listens again before a chunk is read again
+        redo = {i for i in redo if not speech.heard_right((wd / files[i]).read_bytes(), texts[i])}
         if not redo:
+            owed.unlink(missing_ok=True)
             break
+        pending = set(redo)
+        owed.write_text(json.dumps(sorted(pending)))
         print("narrator skipped or added words, reading again:", sorted(redo))
     else:
         raise llm.LLMError(f"narrator still skips or adds words in chunks {sorted(redo)}; trying again later")

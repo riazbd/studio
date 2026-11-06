@@ -282,6 +282,7 @@ def test_voice_rereads_a_chunk_the_narrator_skipped(store, monkeypatch, rt):
     reads, sent = [], []
     monkeypatch.setattr(speech, "synth", lambda t, models=speech.MODELS: reads.append((t, models)) or (b"RIFF", "m1"))
     monkeypatch.setattr(render_local, "upload_files", lambda vid, files: sent.append(sorted(files)))
+    monkeypatch.setattr(speech, "heard_right", lambda wav, text: False)
     heard = iter([["one", "dog", "ran"], ["one", "dog", "ran"] + "you are a veteran audiobook narrator by the fireside".split() + ["snow", "fell"],
                   ["one", "dog", "ran", "snow", "fell"]])
 
@@ -317,6 +318,56 @@ def test_a_new_narrator_voice_reads_every_chunk_again(store, monkeypatch, rt):
     assert len(reads) == 2
 
 
+def test_a_chunk_the_second_ear_clears_is_not_read_again(store, monkeypatch, rt):
+    from types import SimpleNamespace as NS
+
+    from sf import render_local, speech
+    beats = [NS(chapter=1, words="One dog ran.")]
+    monkeypatch.setattr(producer, "_script", lambda s, v: NS(narration="One dog ran.", beats=beats))
+    reads, ears = [], []
+    monkeypatch.setattr(speech, "synth", lambda t, models=speech.MODELS: reads.append(t) or (b"RIFF", "m1"))
+    monkeypatch.setattr(speech, "heard_right", lambda wav, text: ears.append(text) or True)
+    monkeypatch.setattr(render_local, "upload_files", lambda vid, files: None)
+    monkeypatch.setattr(render_local, "narrate", lambda *a: {"words": [{"word": "dog", "start": 0, "end": 1}],
+                                                            "seconds": 1.0})
+    out = producer.step_voice(store, store.new("long"))
+    assert reads == ["One dog ran."] and ears == ["One dog ran."] and out["seconds"] == 1.0
+
+
+def test_out_of_quota_mid_reread_resumes_with_the_reread(store, monkeypatch, rt):
+    from types import SimpleNamespace as NS
+
+    from sf import render_local, speech
+    beats = [NS(chapter=1, words="One dog ran.")]
+    monkeypatch.setattr(producer, "_script", lambda s, v: NS(narration="One dog ran.", beats=beats))
+    quota, events = [False], []
+
+    def synth(t, models=speech.MODELS):
+        if quota[0]:
+            raise speech.QuotaExhausted("out")
+        events.append("read")
+        return b"RIFF", "m1"
+    monkeypatch.setattr(speech, "synth", synth)
+    monkeypatch.setattr(speech, "heard_right", lambda wav, text: False)
+    monkeypatch.setattr(render_local, "upload_files", lambda vid, files: None)
+    narrations = []
+
+    def narrate(*a):
+        narrations.append(1)
+        events.append("check")
+        quota[0] = len(narrations) == 1  # the first check fails and the quota runs out before the re-read
+        words = ["dog"] if len(narrations) == 1 else ["one", "dog", "ran"]
+        return {"words": [{"word": w, "start": 0, "end": 1} for w in words], "seconds": 1.0}
+    monkeypatch.setattr(render_local, "narrate", narrate)
+    v = store.new("long")
+    with pytest.raises(speech.QuotaExhausted):
+        producer.step_voice(store, v)
+    quota[0] = False
+    del events[:]
+    producer.step_voice(store, v)
+    assert events == ["read", "check"]  # the next run reads the chunk again first, not a wasted check of the old one
+
+
 def test_voice_never_ships_a_reading_that_stays_wrong(store, monkeypatch, rt):
     from types import SimpleNamespace as NS
 
@@ -324,6 +375,7 @@ def test_voice_never_ships_a_reading_that_stays_wrong(store, monkeypatch, rt):
     beats = [NS(chapter=1, words="One dog ran.")]
     monkeypatch.setattr(producer, "_script", lambda s, v: NS(narration="One dog ran.", beats=beats))
     monkeypatch.setattr(speech, "synth", lambda t, models=speech.MODELS: (b"RIFF", "m1"))
+    monkeypatch.setattr(speech, "heard_right", lambda wav, text: False)
     monkeypatch.setattr(render_local, "upload_files", lambda vid, files: None)
     monkeypatch.setattr(render_local, "narrate", lambda *a: {"words": [{"word": "dog", "start": 0, "end": 1}],
                                                             "seconds": 1.0})

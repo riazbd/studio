@@ -10,7 +10,7 @@ from difflib import SequenceMatcher
 import requests
 
 from sf import runtime
-from sf.llm import LLMError, QuotaExhausted
+from sf.llm import GEMINI_MODELS, LLMError, QuotaExhausted
 
 # best first; a retired (404) or out-of-quota (429) model hands over to the next. One video keeps the model its
 # first chunk was read with, so the voice never changes mid-film (free tier: about 10 requests a day per model).
@@ -30,6 +30,7 @@ RATE = 24000
 TRIES = 3  # per model, with a minute's wait after a per-minute 429 (the free tier allows a few requests a minute)
 MIN_COVERAGE = 0.8  # share of a chunk's words whisper must hear back, or the chunk is read again
 MAX_EXTRA = 8  # words heard that were never in the chunk (whisper slips, years heard as words), or read again
+EAR_COVERAGE, EAR_EXTRA = 0.95, 3  # the second ear (Gemini) hears far better than whisper base.en
 
 
 def _wav(pcm: bytes) -> bytes:
@@ -85,35 +86,55 @@ def _norm(words) -> list[str]:
     return [t for t in (re.sub(r"[^a-z0-9]", "", w.lower()) for w in words) if t]
 
 
-def _align(chunks: list[str], heard: list[dict]):
+def _ops(chunks: list[str], heard):
     toks, owner = [], []
     for i, c in enumerate(chunks):
         t = _norm(c.split())
         toks += t
         owner += [i] * len(t)
-    blocks = SequenceMatcher(None, toks, _norm(w["word"] for w in heard), autojunk=False).get_matching_blocks()
-    return owner, blocks
+    h = _norm(w["word"] for w in heard)
+    ops = [o for o in SequenceMatcher(None, toks, h, autojunk=False).get_opcodes()
+           if o[0] != "equal" and "".join(toks[o[1]:o[2]]) != "".join(h[o[3]:o[4]])]  # "snow drifts" is "snowdrifts"
+    return owner, ops
 
 
 def coverage(chunks: list[str], heard: list[dict]) -> list[float]:
-    """Per chunk, the share of its words found in whisper's transcript of the joined reading (in order)."""
-    owner, blocks = _align(chunks, heard)
-    got = [0] * len(chunks)
-    for a, _, n in blocks:
-        for k in range(a, a + n):
-            got[owner[k]] += 1
+    """Per chunk, the share of its words heard in the transcript of the joined reading. A word heard as another word
+    ("Seppala" as "sepula") counts as read: whisper spells names; only words with nothing in their place are missing."""
+    owner, ops = _ops(chunks, heard)
+    lost = [0] * len(chunks)
+    for _, a1, a2, b1, b2 in ops:
+        for k in range(a1 + max(0, b2 - b1), a2):
+            lost[owner[k]] += 1
     sizes = [max(1, owner.count(i)) for i in range(len(chunks))]
-    return [round(g / s, 3) for g, s in zip(got, sizes)]
+    return [round(1 - n / s, 3) for n, s in zip(lost, sizes)]
 
 
 def extras(chunks: list[str], heard: list[dict]) -> list[int]:
-    """Per chunk, the words heard that are not in the script. Each counts against the chunk read next after it:
+    """Per chunk, the words heard beyond the script's. Each counts against the chunk read next after it:
     a model that reads its instructions aloud does so before the chunk's text."""
-    owner, blocks = _align(chunks, heard)
+    owner, ops = _ops(chunks, heard)
     out = [0] * len(chunks)
-    pos = 0
-    for a, b, n in blocks:
-        if b > pos and owner:
-            out[owner[min(a, len(owner) - 1)]] += b - pos
-        pos = b + n
+    for _, a1, a2, b1, b2 in ops:
+        if owner and (b2 - b1) > (a2 - a1):
+            out[owner[min(a1, len(owner) - 1)]] += (b2 - b1) - (a2 - a1)
     return out
+
+
+def heard_right(wav: bytes, text: str) -> bool:
+    """A second ear for a chunk whisper flagged: Gemini transcribes it alone. False when it can't listen."""
+    body = {"contents": [{"parts": [
+        {"inline_data": {"mime_type": "audio/wav", "data": base64.b64encode(wav).decode()}},
+        {"text": "Transcribe this narration word for word, exactly as spoken, including any repeated or extra "
+                 "words. Plain text only."}]}], "generationConfig": {"temperature": 0}}
+    for model in GEMINI_MODELS:
+        try:
+            r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                              headers={"x-goog-api-key": runtime.cfg().gemini_key}, json=body, timeout=300)
+            said = r.json()["candidates"][0]["content"]["parts"][0]["text"] if r.status_code == 200 else None
+        except (requests.RequestException, KeyError, IndexError, ValueError):
+            said = None
+        if said:
+            words = [{"word": w} for w in said.split()]
+            return coverage([text], words)[0] >= EAR_COVERAGE and extras([text], words)[0] <= EAR_EXTRA
+    return False
