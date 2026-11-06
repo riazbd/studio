@@ -38,4 +38,4 @@ A `held` production has the reason in its note. Fix the cause, then delete the f
 
 ## Money
 
-Modal is the only metered service. `data/ledger.json` tracks spend for all channels, and work stops at 80% of the month's credit. Weights on the `sf-models` volume cost about $6.50 a month, and include anime models this project no longer uses.
+Modal is the only metered service. `data/ledger.json` tracks spend for all channels, and work stops at 80% of the month's credit. Weights on the `sf-models` volume are billed monthly.

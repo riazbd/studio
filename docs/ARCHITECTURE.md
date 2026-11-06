@@ -34,7 +34,7 @@ data/                     made by machines, safe to delete (gitignored)
     shared/geo/           downloaded public map data
     ledger.json           spend across every channel
 deploy/                   VPS deployment: systemd units, nginx, the public site for the API audit
-docs/                     this file, decisions (adr/), how-to (runbooks/), the old anime project (archive/)
+docs/                     this file, how-to (runbooks/), research (research/)
 secrets/                  per-channel YouTube tokens, Google OAuth clients (gitignored)
 src/studio/
     core/                 settings, channels, production state, spend ledger; no outside services
@@ -82,12 +82,10 @@ can later opt in to scheduled publishing with `publish.mode = "slots"`.
 ## Adding things
 
 - A channel: [runbooks/new-channel.md](runbooks/new-channel.md)
-- A video: [runbooks/new-production.md](runbooks/new-production.md)
 - A format: create `src/studio/formats/<name>/`, declare `FORMAT` in its `__init__.py`, and add it to `formats.REGISTRY`
 
 ## Known limits
 
-- A `map_film` production still has a hand-written shot list. The engine runs the steps; writing the production is not automated
-  yet. See [adr/0002-productions-are-authored.md](adr/0002-productions-are-authored.md).
+- This layout predates the final plan and will be rebuilt to match it. Nothing writes productions by itself yet.
 - One-click publishing needs the Google project to pass the YouTube API audit. Until then the dashboard guides a hand upload.
 - The Modal volumes keep their old names (`sf-models`, `sf-work`), because renaming would mean downloading the weights again.
