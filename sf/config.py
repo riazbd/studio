@@ -9,6 +9,7 @@ class Config:
     cf_account: str = ""
     cf_token: str = ""
     gemini_key: str = ""
+    gemini_key2: str = ""  # the retired channel's project: read when the first key is out of quota
     youtube_key: str = ""
     telegram_token: str = ""
     telegram_chat: str = ""
@@ -43,6 +44,7 @@ def load(path: str | Path = ".env") -> Config:
         cf_account=g("CF_ACCOUNT_ID", ""),
         cf_token=g("CF_API_TOKEN", ""),
         gemini_key=g("GEMINI_API_KEY", ""),
+        gemini_key2=g("GEMINI_API_KEY_2", ""),
         youtube_key=g("YOUTUBE_API_KEY", ""),
         telegram_token=g("TELEGRAM_TOKEN", ""),
         telegram_chat=g("TELEGRAM_CHAT", ""),

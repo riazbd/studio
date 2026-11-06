@@ -51,32 +51,35 @@ def synth(text: str, models=MODELS, voice: str = VOICE) -> tuple[bytes, str]:
             "generationConfig": {"responseModalities": ["AUDIO"],
                                  "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}}}}
     quota, last = False, None
-    for model in models:
-        for attempt in range(TRIES):
-            try:
-                r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                                  headers={"x-goog-api-key": runtime.cfg().gemini_key}, json=body, timeout=300)
-            except requests.RequestException as e:
-                last = e
-                continue
-            if r.status_code == 200:
+    c = runtime.cfg()
+    keys = [k for k in (c.gemini_key, c.gemini_key2) if k] or [""]
+    for model in models:  # every key tries a model before the next model: the voice stays the same
+        for key in keys:
+            for attempt in range(TRIES):
                 try:
-                    data = r.json()["candidates"][0]["content"]["parts"][0]["inlineData"]["data"]
-                    return _wav(base64.b64decode(data)), model
-                except (KeyError, IndexError, ValueError) as e:
-                    last = e  # an empty or blocked answer; ask again
+                    r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                                      headers={"x-goog-api-key": key}, json=body, timeout=300)
+                except requests.RequestException as e:
+                    last = e
                     continue
-            last = f"{model} {r.status_code}: {r.text[:200]}"
-            if r.status_code == 429:
-                quota = True
-                if "per day" in r.text.lower() or "perday" in r.text.lower():
-                    break  # the daily limit: no use waiting a minute
-                if attempt < TRIES - 1:
-                    time.sleep(65)
-                continue
-            if r.status_code == 404 or r.status_code >= 500:
-                break
-            raise LLMError(f"gemini tts {last}")
+                if r.status_code == 200:
+                    try:
+                        data = r.json()["candidates"][0]["content"]["parts"][0]["inlineData"]["data"]
+                        return _wav(base64.b64decode(data)), model
+                    except (KeyError, IndexError, ValueError) as e:
+                        last = e  # an empty or blocked answer; ask again
+                        continue
+                last = f"{model} {r.status_code}: {r.text[:200]}"
+                if r.status_code == 429:
+                    quota = True
+                    if "per day" in r.text.lower() or "perday" in r.text.lower():
+                        break  # the daily limit: no use waiting a minute
+                    if attempt < TRIES - 1:
+                        time.sleep(65)
+                    continue
+                if r.status_code == 404 or r.status_code >= 500:
+                    break
+                raise LLMError(f"gemini tts {last}")
     if quota:
         raise QuotaExhausted(f"gemini tts out of free quota: {last}")
     raise LLMError(f"gemini tts failed: {last}")

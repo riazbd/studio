@@ -59,6 +59,22 @@ def test_synth_falls_back_to_the_next_model(monkeypatch, rt):
     assert wav[:4] == b"RIFF" and model == speech.MODELS[1]
 
 
+def test_a_second_key_reads_when_the_first_is_out_of_quota(monkeypatch, rt):
+    from dataclasses import replace
+
+    from sf import runtime
+    runtime.set(cfg=replace(runtime.cfg(), gemini_key="k1", gemini_key2="k2"))
+    seen = []
+
+    def post(url, headers, **kw):
+        seen.append((url, headers["x-goog-api-key"]))
+        return Resp(429) if headers["x-goog-api-key"] == "k1" else Resp(200, b"\0\0" * 10)
+    monkeypatch.setattr(speech.requests, "post", post)
+    wav, model = speech.synth("Hi.", models=("m-one",))
+    assert wav[:4] == b"RIFF" and model == "m-one"
+    assert [k for _, k in seen] == ["k1", "k2"]  # the same model: the voice stays the same
+
+
 def test_a_pinned_model_waits_for_its_own_quota(monkeypatch, rt):
     calls = []
     monkeypatch.setattr(speech.requests, "post", lambda url, **kw: calls.append(url) or Resp(429))
