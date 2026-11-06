@@ -44,7 +44,7 @@ Rules for every beat:
 - "location": the key of the place this shot happens in, from the list above ("" if none fits).
 - "expression": for every visible character, the face and body language this moment needs, matching the
   narration ("hachi: ears down, sad eyes, lying still; professor: tired gentle smile"). "" when nobody is visible.
-- "camera": how the still shot moves: "parallax" (gentle depth move, the default), "push_in" (slowly closer, for
+- "camera": how the still shot moves: "parallax" (a gentle slow drift, the default), "push_in" (slowly closer, for
   tension or a realisation), "pull_out" (slowly away, for endings and loneliness), "pan_left" / "pan_right"
   (following travel or revealing a place), "static" (a held, quiet moment).
 - "ambience": the background sound of the place in a few words ("busy 1930s train station", "night forest with

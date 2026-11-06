@@ -1,36 +1,24 @@
+import cv2
 import numpy as np
 
 from sf import cutter
 from sf import timeline as tl
 
 
-def split_depth(h=40, w=80):
-    d = np.zeros((h, w), np.float32)
-    d[:, w // 2:] = 1.0  # right half near, left half far
-    return d
-
-
-def test_parallax_zero_at_t0_except_zoom():
-    d = split_depth()
-    mx, my = cutter.parallax_maps(d, 0.0, amp=0.03, direction=1)
-    zx, zy = cutter.parallax_maps(np.zeros_like(d), 0.0, amp=0.03, direction=1)
-    assert np.allclose(mx, zx) and np.allclose(my, zy)
-
-
-def test_parallax_far_pixels_move_less():
-    d = split_depth()
-    base_x, _ = cutter.parallax_maps(np.zeros_like(d), 1.0, amp=0.03, direction=1)
-    mx, _ = cutter.parallax_maps(d, 1.0, amp=0.03, direction=1)
-    shift = np.abs(mx - base_x)
-    assert shift[:, :30].max() < 1e-4 and shift[:, 50:].min() > 1.5   # 3% of 80 px = 2.4 px for near pixels
-
-
-def test_parallax_direction_flips_shift():
-    d = split_depth()
-    a, _ = cutter.parallax_maps(d, 1.0, amp=0.03, direction=1)
-    b, _ = cutter.parallax_maps(d, 1.0, amp=0.03, direction=-1)
-    base, _ = cutter.parallax_maps(np.zeros_like(d), 1.0, amp=0.03, direction=1)
-    assert np.sign((a - base)[:, 60]).mean() == -np.sign((b - base)[:, 60]).mean() != 0
+def test_a_painting_with_a_depth_map_moves_whole(tmp_path):
+    # the depth warp folded pixels at every sharp edge: strips beside people, broken rails (film 1, 2026-11-07)
+    w, h = 320, 180
+    ramp = np.tile(np.linspace(0, 255, w, dtype=np.uint8)[None, :, None], (h, 1, 3))
+    (tmp_path / "stills").mkdir()
+    (tmp_path / "depth").mkdir()
+    cv2.imwrite(str(tmp_path / "stills" / "b1.png"), ramp)
+    edge = np.zeros((h, w), np.uint16)
+    edge[:, w // 2:] = 65535
+    cv2.imwrite(str(tmp_path / "depth" / "b1.png"), edge)
+    for seed in (1, 2):
+        src = cutter.BeatSource(tmp_path, {"id": "b1", "camera": "parallax", "animate": False}, (0.0, 4.0), (w, h), seed)
+        row = src.frame(3.9).astype(float)[h // 2, :, 0]
+        assert (np.diff(row) >= -2).all() and np.diff(row).max() < 6  # no fold back, no jump across the edge
 
 
 def test_camera_pan_left_moves_left():

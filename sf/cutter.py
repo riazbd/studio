@@ -163,22 +163,6 @@ def _cover(img: np.ndarray, w: int, h: int, zoom: float = 1.0, cx: float = 0.5, 
     return cv2.resize(crop, (w, h), interpolation=interp)
 
 
-PARALLAX_AMP = 0.025   # near pixels travel up to 2.5% of the width over a beat
-PARALLAX_ZOOM = (1.06, 1.09)
-
-
-def parallax_maps(depth: np.ndarray, p: float, amp: float = PARALLAX_AMP, direction: int = 1):
-    """cv2.remap maps for a 2.5D camera move at progress p (0..1): a slow zoom plus a sideways slide in which
-    near pixels (depth 1) move amp * width and far pixels (depth 0) stay."""
-    h, w = depth.shape[:2]
-    z = PARALLAX_ZOOM[0] + (PARALLAX_ZOOM[1] - PARALLAX_ZOOM[0]) * p
-    xs = (np.arange(w, dtype=np.float32) - w / 2) / z + w / 2
-    ys = (np.arange(h, dtype=np.float32) - h / 2) / z + h / 2
-    map_x = np.broadcast_to(xs[None, :], (h, w)) - direction * amp * w * p * depth.astype(np.float32)
-    map_y = np.broadcast_to(ys[:, None], (h, w)).copy()
-    return map_x.astype(np.float32), map_y.astype(np.float32)
-
-
 class BeatSource:
     def __init__(self, d: Path, beat: dict, window: tuple[float, float], size, seed: int):
         self.w, self.h = size
@@ -204,14 +188,6 @@ class BeatSource:
             if self.still is None:
                 self.still = np.zeros((self.h, self.w, 3), np.uint8)
             camera = beat.get("camera", "")
-            self.depth = None
-            dp = d / "depth" / f"{beat['id']}.png"
-            if camera == "parallax" and dp.exists():
-                dm = cv2.imread(str(dp), cv2.IMREAD_UNCHANGED)
-                if dm is not None:
-                    dm = cv2.resize(dm.astype(np.float32), (self.still.shape[1], self.still.shape[0]))
-                    self.depth = (dm - dm.min()) / max(1e-6, float(dm.max() - dm.min()))
-                    self.direction = 1 if seed % 2 else -1
             self.pan = tl.camera_path(self.len + 0.5, camera, fps=FPS) or tl.pan_path(
                 self.len + 0.5, beat.get("framing", "medium"), seed=seed, fps=FPS)
 
@@ -223,10 +199,6 @@ class BeatSource:
             # past the clip's covered time: keep moving with a slow push on the last frame, never a long freeze
             covered = self.clip_len * tl.stretch(self.clip_len, self.len) + tl.MAX_HOLD
             return _cover(self.frames[-1], self.w, self.h, 1.0 + 0.025 * (local - covered))
-        if self.depth is not None:
-            mx, my = parallax_maps(self.depth, min(1.0, local / max(0.1, self.len)), direction=self.direction)
-            warped = cv2.remap(self.still, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
-            return _cover(warped, self.w, self.h)
         z, cx, cy = self.pan[min(len(self.pan) - 1, int(local * FPS))]
         return _cover(self.still, self.w, self.h, z, cx, cy)
 

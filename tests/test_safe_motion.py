@@ -40,13 +40,12 @@ def test_bad_clips_become_stills_without_a_rerender(rt, tmp_path, monkeypatch):
     monkeypatch.setattr("sf.render_local.download", lambda vid, rel, dest: Path(dest))
     removed = []
     monkeypatch.setattr("sf.render_local.remove", lambda vid, rel: removed.append(rel))
-    monkeypatch.setattr("sf.render_local.depth", lambda vid, keys: {"done": [k[:-4] for k in keys]})
     monkeypatch.setattr(review, "clip_check", lambda path, intent: {"score": 3 if "b1" in str(path) else 9,
                                                                     "problems": ["face melts"]})
     res = producer.step_motion(store, v)
     assert calls == [["b0", "b1"]]  # one render, no second pass for the bad clip
     assert res["clips"] == ["b0"] and res["stills"] == ["b1"] and "clips/b1.mp4" in removed
-    assert set(res["depth"]) == {"b1", "b2"}
+    assert "depth" not in res
 
 
 def test_redo_checks_rerendered_clips(rt, tmp_path, monkeypatch):
@@ -62,11 +61,10 @@ def test_redo_checks_rerendered_clips(rt, tmp_path, monkeypatch):
     monkeypatch.setattr("sf.keys.make", lambda *a, **k: {"b0": tmp_path / "b0_new.png"})
     for name in ("upload_files", "cut"):
         monkeypatch.setattr(f"sf.render_local.{name}", lambda *a, **k: {})
-    removed, depth = [], []
+    removed = []
     monkeypatch.setattr("sf.render_local.remove", lambda vid, rel: removed.append(rel))
     monkeypatch.setattr("sf.render_local.motion", lambda vid, tasks, kind, stills: {"done": ["b0"]})
     monkeypatch.setattr("sf.render_local.download", lambda vid, rel, dest: Path(dest))
-    monkeypatch.setattr("sf.render_local.depth", lambda vid, keys: depth.extend(keys) or {"done": keys})
     monkeypatch.setattr(review, "clip_check", lambda path, intent: {"score": 2})
     producer._redo(store, v, ["b0"])
-    assert removed.count("clips/b0.mp4") == 2 and depth == ["b0.png"]  # dropped, then shown as a parallax still
+    assert removed.count("clips/b0.mp4") == 2  # dropped, then shown as a moving painting

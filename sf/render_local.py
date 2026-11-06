@@ -65,10 +65,6 @@ def est_keyframes(n: int) -> float:
     return (90 + 3 * n) * L40S_PER_S
 
 
-def est_depth(n: int) -> float:
-    return (60 + 0.5 * n) * GPU_PER_S
-
-
 def est_cut(seconds: float, kind: str) -> float:
     return (60 + seconds * (1.5 if kind == "short" else 1.0)) * CPU_PER_S
 
@@ -131,10 +127,6 @@ def motion_tasks(beats: list[dict], windows: list[float], kind: str) -> list[dic
 def motion(vid: str, tasks: list[dict], kind: str, stills: list[str], upscaler: str = "general") -> dict:
     return call("motion", est_motion(tasks, len(stills)), L40S_PER_S, vid, tasks, upscaler=upscaler,
                 size=OUT_SIZE[kind], stills=stills)
-
-
-def depth(vid: str, keys: list[str]) -> dict:
-    return call("depth", est_depth(len(keys)), GPU_PER_S, vid, keys)
 
 
 def narrate(vid: str, files: list[str], gaps: list[float], text: str) -> dict:

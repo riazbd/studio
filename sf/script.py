@@ -14,7 +14,7 @@ from sf.timeline import tokens  # noqa: F401 - re-exported for callers
 PROMPTS = Path(__file__).parent / "prompts"
 WORDS = {"short": (90, 130), "long": (1400, 1900)}
 BEAT_WORDS = {"short": (2, 12), "long": (4, 28)}
-ANIMATE_FRAC = (0.0, 0.36)  # at most this share of a film is Wan video; the rest is parallax on paintings
+ANIMATE_FRAC = (0.0, 0.36)  # at most this share of a film is Wan video; the rest is slow camera moves on paintings
 ANIMATE_TARGET = 0.3
 # Wan melts and duplicates bodies in motion (owner, 2026-11-05: "faces melting, characters double and triple").
 # Only motion that can't break a character is animated: effects in the world, or a blink / breath / sway.

@@ -152,7 +152,7 @@ CAMERA_MOVES = {  # (zoom start, zoom end, centre x start, centre x end)
 
 
 def camera_path(seconds: float, camera: str, fps: int = 30) -> list[tuple[float, float, float]] | None:
-    """The storyboard's camera move as (zoom, centre x, centre y) per frame; None for parallax (depth warp)."""
+    """The storyboard's camera move as (zoom, centre x, centre y) per frame; None for a slow pan chosen by the framing."""
     if camera not in CAMERA_MOVES:
         return None
     z0, z1, x0, x1 = CAMERA_MOVES[camera]

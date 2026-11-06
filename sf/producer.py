@@ -150,7 +150,7 @@ def _check_clips(store, v, sc: Script, ids) -> list[str]:
 
 def step_motion(store, v):
     """Wan only for safe motion; Gemini watches every clip at 8 fps and a clip that melts, morphs or doubles a
-    character is thrown away: that beat becomes a parallax painting (re-rendering mostly fails the same way)."""
+    character is thrown away: that beat becomes a moving painting (re-rendering mostly fails the same way)."""
     sc, wd = _script(store, v), store.workdir(v)
     key_files = v.steps["keys"]["files"]
     windows = v.steps["voice"]["windows"]
@@ -161,9 +161,7 @@ def step_motion(store, v):
     done = set(res["done"])
     bad = _check_clips(store, v, sc, done)
     clips = sorted(done - set(bad))
-    stills = [b.id for b in sc.beats if b.id not in clips and b.camera == "parallax"]
-    depth = render_local.depth(v.id, [f"{bid}.png" for bid in stills])["done"] if stills else []
-    return {"clips": clips, "stills": sorted(bad), "depth": depth, "checked": len(done)}
+    return {"clips": clips, "stills": sorted(bad), "checked": len(done)}
 
 
 def step_music(store, v):
@@ -219,7 +217,7 @@ def _beat_ids(store, v) -> list[str]:
 
 
 def _redo(store, v, ids: list[str]) -> None:
-    """Re-render the flagged beats with new seeds (keyframe, clip or still, depth) and recut."""
+    """Re-render the flagged beats with new seeds (keyframe, clip or still) and recut."""
     from dataclasses import replace
     sc, wd = _script(store, v), store.workdir(v)
     refs = {k: Path(p) for k, p in v.steps["cast"]["refs"].items()}
@@ -230,7 +228,7 @@ def _redo(store, v, ids: list[str]) -> None:
     store.save(v)
     render_local.upload_files(v.id, {f"keys/{bid}.png": Path(p) for bid, p in files.items()})
     for bid in ids:
-        for rel in (f"clips/{bid}.mp4", f"stills/{bid}.png", f"depth/{bid}.png"):
+        for rel in (f"clips/{bid}.mp4", f"stills/{bid}.png"):
             render_local.remove(v.id, rel)
     by = {b.id: (b, e - s) for b, (s, e) in zip(sc.beats, v.steps["voice"]["windows"])}
     animated = [by[bid] for bid in ids if bid in by and (v.kind == "short" or by[bid][0].animate)]
@@ -238,10 +236,7 @@ def _redo(store, v, ids: list[str]) -> None:
     for t in tasks:
         t["seed"] += 50
     done = set(render_local.motion(v.id, tasks, v.kind, stills=[f"{bid}.png" for bid in ids])["done"])
-    moving = done - set(_check_clips(store, v, sc, done))  # a re-rendered clip is checked like any other
-    still = [bid for bid in ids if bid in by and bid not in moving and by[bid][0].camera == "parallax"]
-    if still:
-        render_local.depth(v.id, [f"{bid}.png" for bid in still])
+    _check_clips(store, v, sc, done)  # a re-rendered clip is checked like any other
     render_local.cut(v.id, sc.to_dict(), v.kind, v.steps["voice"]["seconds"], _cut_opts(v))
     render_local.download(v.id, "final.mp4", wd / "final.mp4")
 
