@@ -129,7 +129,8 @@ def heard_right(wav: bytes, text: str) -> bool:
     body = {"contents": [{"parts": [
         {"inline_data": {"mime_type": "audio/wav", "data": base64.b64encode(wav).decode()}},
         {"text": "Transcribe this narration word for word, exactly as spoken, including any repeated or extra "
-                 "words. Plain text only."}]}], "generationConfig": {"temperature": 0}}
+                 "words. Write every number in words, as spoken, never in digits. Plain text only."}]}],
+                         "generationConfig": {"temperature": 0}}
     for model in GEMINI_MODELS:
         try:
             r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
