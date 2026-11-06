@@ -206,7 +206,7 @@ vectors["aq_states"] = [r for k in ("SD", "WY", "NE", "CO", "KS", "OK", "NM", "T
 vectors["aq_hills"] = rings(aproj(hills))
 amark = lambda lo, la: (float(afwd.transform(lo, la)[0] / A_MPP + A_W / 2), float(-afwd.transform(lo, la)[1] / A_MPP + A_H / 2))  # noqa: E731
 vectors["aq_labels"] = dict(SD=amark(-100.3, 44.4), WY=amark(-107.5, 43), NE=amark(-99.6, 41.05), CO=amark(-105.5, 39), KS=amark(-98.5, 38.5),
-                            OK=amark(-97.5, 35.5), NM=amark(-106, 34.5), TX=amark(-100, 31.8))
+                            OK=amark(-97.5, 35.5), NM=amark(-106, 34.5), TX=amark(-101.5, 33.2))
 
 # ---------------------------------------------------------------- satellite crops (10 m a pixel, UTM 14N)
 hal = cv2.imread(str(MEDIA / "halsey.tif"))

@@ -3,6 +3,7 @@ import json
 import os
 import re
 import sys
+import time
 from pathlib import Path
 
 os.environ["SF_DATA_DIR"] = "data/maps/state"
@@ -49,7 +50,15 @@ for f, c in zip(files, chunks):
     if (OUT / f).exists() and tag.exists() and tag.read_text(encoding="utf-8") == c:
         continue
     for attempt in range(3):
-        wav, m = speech.synth(c, MODEL)
+        for wait in range(40):  # 503s pass within minutes; the daily quota comes back too
+            try:
+                wav, m = speech.synth(c, MODEL)
+                break
+            except speech.LLMError as e:
+                print(f, "waiting:", str(e)[:120].replace("\n", " "), flush=True)
+                time.sleep(300)
+        else:
+            raise SystemExit(f"{f}: no voice available")
         if speech.heard_right(wav, c):
             break
         print(f, "read wrong, again", attempt, flush=True)

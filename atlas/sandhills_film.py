@@ -58,21 +58,23 @@ PHRASES = [
     ("saved", "that turned out"), ("half", "across the great plains"), ("never", "here most of"), ("intact", "the university of nebraska calls"),
     ("everyone", "everyone who tried"), ("not_hole", "so that empty spot"), ("let_go", "a thousand years ago"), ("quote", "if these conditions"), ("for_now", "for now it rains"),
 ]
+# Cues are phrases of the script. The script is aligned to what whisper heard, so a year it wrote in digits
+# or a word it misheard only blurs the timing locally.
+SCRIPT = [re.sub(r"[^a-z0-9]", "", w.lower()) for w in (A / "script.txt").read_text(encoding="utf-8").replace("-", " ").split()]
+SCRIPT = [w for w in SCRIPT if w]
+HEARD = [re.sub(r"[^a-z0-9]", "", w["word"].replace("-", " ").lower()) for w in _w["words"]]
+_a = np.array([(m.a + k, START[m.b + k]) for m in SequenceMatcher(None, SCRIPT, HEARD, autojunk=False).get_matching_blocks() for k in range(m.size)], np.float64)
 T = {}
 _i = 0
 for name, phrase in PHRASES:
-    want = phrase.split()
-    best, best_i = 0.0, None
-    for i in range(_i, min(len(TOK) - len(want) + 1, _i + 700)):
-        r = SequenceMatcher(None, " ".join(want), " ".join(TOK[i:i + len(want)])).ratio()
-        if r > best + 0.001:
-            best, best_i = r, i
-        if r > 0.97:
+    want = re.sub(r"[^a-z0-9 ]", "", phrase).split()
+    for i in range(_i, len(SCRIPT) - len(want) + 1):
+        if SCRIPT[i:i + len(want)] == want:
+            T[name] = float(np.interp(i, _a[:, 0], _a[:, 1])) + LEAD
+            _i = i + 1
             break
-    if best < 0.72:
-        raise SystemExit(f"cue not found: {name} '{phrase}' best {best:.2f} near {TOK[_i:_i + 12]}")
-    T[name] = START[best_i] + LEAD
-    _i = best_i + 1
+    else:
+        raise SystemExit(f"cue not in script: {name} '{phrase}' after {SCRIPT[_i:_i + 12]}")
 T["end_voice"] = _w["seconds"] + LEAD
 
 
@@ -127,7 +129,14 @@ def text(fr, s, x, y, a=1.0, size=64, font=BOLD, color=SNOW, anchor="center"):
 
 
 def source(fr, s, a=1.0):
-    return put(fr, sprite(s, 25, MED, (214, 220, 232), 2), 44, H - 38, a, "left")
+    if a <= 0.004:
+        return fr
+    spr = sprite(s, 25, MED, (226, 230, 240), 0)
+    w = spr[1].shape[1]
+    ov = fr.copy()
+    cv2.rectangle(ov, (32, H - 58), (56 + w, H - 18), INK, -1, cv2.LINE_AA)
+    fr = cv2.addWeighted(ov, 0.72 * a, fr, 1 - 0.72 * a, 0)
+    return put(fr, spr, 44, H - 38, a, "left")
 
 
 GRAD_B = (np.clip((np.linspace(0, 1, H, dtype=np.float32) - 0.52) / 0.48, 0, 1) ** 1.3)[:, None, None]
@@ -312,12 +321,13 @@ def s_people(t):
 
     va = between(t, T["vermont"], T["alaska"], 0.5)
     if va > 0:
-        c0 = (HOLE_CX, 870)
-        rings = [r + np.array(c0, np.float32) for r in v["vt_nh"]]
+        c0 = (HOLE_CX, 1010)
+        # the pair is taller than Nebraska, so it lies on its side, at the same scale
+        rings = [np.column_stack([r[:, 1], -r[:, 0]]) + np.array(c0, np.float32) for r in v["vt_nh"]]
         fr = poly(fr, m, rings, (235, 215, 120), 0.42 * va)
         fr = lines(fr, m, rings, (250, 240, 190), 2, va)
         fr = text(fr, "Vermont + New Hampshire, to scale", W / 2, 118, between(t, T["vermont"], T["two_million"], 0.3), 76)
-        fr = source(fr, "State shapes: U.S. Census", va)
+        fr = source(fr, "Same scale, turned on its side. State shapes: U.S. Census", between(t, T["vermont"], T["two_million"], 0.3))
     fr = text(fr, "2 million people", W / 2, 118, between(t, T["two_million"], T["twenty_six"], 0.25), 92)
     fr = source(fr, "2020 Census: Vermont 643,077, New Hampshire 1,377,529", between(t, T["two_million"], T["twenty_six"], 0.25))
     fr = text(fr, "About 26,000 people", W / 2, 118, between(t, T["twenty_six"], T["alaska"], 0.25), 92, color=AMBER)
@@ -425,32 +435,27 @@ def section_bg():
     if "section" in _img:
         return _img["section"]
     xs = np.arange(W, dtype=np.float32)
-    top = 470 + 52 * np.sin(xs / 150) + 62 * np.sin(xs / 317 + 1.2) + 18 * np.sin(xs / 61 + 0.4)
-    wt = 560.0  # the water table
-    fr = np.zeros((H, W, 3), np.float32)
+    top = 470 + 88 * np.sin(xs / 190 + 0.4) + 44 * np.sin(xs / 83 + 1.1) + 16 * np.sin(xs / 37)
+    wt = 548.0  # the water table
     yy = np.arange(H, dtype=np.float32)[:, None]
-    sky0, sky1 = np.array([178, 138, 96], np.float32), np.array([232, 214, 190], np.float32)
-    k = np.clip(yy / 500, 0, 1)
-    fr[:] = sky0 * (1 - k[..., None]) + sky1 * k[..., None]
+    k = np.clip(yy / 520, 0, 1)[..., None]
+    fr = np.array([186, 142, 96], np.float32) * (1 - k) + np.array([236, 218, 196], np.float32) * k
+    fr = np.tile(fr, (1, W, 1))
     r = np.random.default_rng(3)
-    grain = r.normal(0, 7, (H, W, 1)).astype(np.float32)
-    sand = np.array([118, 178, 214], np.float32) + grain
-    sat = np.array([146, 128, 96], np.float32) + grain * 0.6
-    rock = np.array([70, 76, 86], np.float32) + grain * 0.6
+    grain = cv2.GaussianBlur(r.normal(0, 16, (H, W)).astype(np.float32), (0, 0), 0.7)[..., None]
+    sand = np.array([120, 182, 220], np.float32) + grain
+    wet = np.array([134, 132, 112], np.float32) + grain  # the same sand, its pores full of water
+    rock = np.array([72, 78, 88], np.float32) + grain * 0.5
     Y = np.tile(yy, (1, W))
-    mask_sand = Y >= top
-    fr = np.where(mask_sand[..., None], sand, fr)
-    fr = np.where((Y >= wt)[..., None] & mask_sand[..., None], sat, fr)
-    # lakes where the ground dips below the water table
-    lake = (Y >= wt) & (Y < top)
-    fr = np.where(lake[..., None], np.array([190, 130, 62], np.float32), fr)
+    ground = Y >= top
+    fr = np.where(ground[..., None], sand, fr)
+    fr = np.where(((Y >= wt) & ground)[..., None], wet, fr)
+    fr = np.where(((Y >= wt) & ~ground)[..., None], np.array([196, 130, 58], np.float32), fr)  # lakes in the low spots
     fr = np.where((Y >= 930)[..., None], rock, fr)
-    # the grass skin
     for x in range(W):
         y = int(top[x])
-        if y > wt:
-            continue
-        fr[max(0, y - 5):y + 7, x] = np.array([70, 138, 92], np.float32)
+        if y < wt:
+            fr[max(0, y - 6):y + 6, x] = np.array([66, 132, 86], np.float32)
     _img["section"] = np.clip(fr, 0, 255).astype(np.uint8)
     _img["section_top"] = top
     return _img["section"]
@@ -462,35 +467,38 @@ def s_section(t):
     rain = rise(t, T["soaks"] - 0.2, 0.6) * (1 - rise(t, T["southern"], 0.6))
     if rain > 0:
         r = np.random.default_rng(12)
-        xs, phase, speed = r.integers(0, W, 170), r.random(170), r.uniform(150, 240, 170)
+        xs, phase, speed = r.integers(0, W, 190), r.random(190), r.uniform(150, 240, 190)
         ov = fr.copy()
-        for x, p, s in zip(xs, phase, speed):
-            y = (t * s + p * 980) % 980 - 40
-            surface = top[x]
-            if y < surface:
-                cv2.line(ov, (int(x), int(y)), (int(x) + 1, int(y) + 16), (240, 225, 200), 2, cv2.LINE_AA)
-            elif y < 560:
-                cv2.circle(ov, (int(x), int(y)), 4, (230, 165, 70), -1, cv2.LINE_AA)
+        for x, p, s_ in zip(xs, phase, speed):
+            y = (t * s_ + p * 980) % 980 - 40
+            if y < top[x]:
+                cv2.line(ov, (int(x), int(y)), (int(x) + 1, int(y) + 16), (245, 232, 210), 2, cv2.LINE_AA)
+            elif y < 548:
+                cv2.circle(ov, (int(x), int(y)), 4, (215, 145, 50), -1, cv2.LINE_AA)
         fr = cv2.addWeighted(ov, rain, fr, 1 - rain, 0)
-    fr = text(fr, "Sand", 280, 600, rise(t, T["strange"] + 0.2, 0.4) * (1 - rise(t, T["southern"], 0.3)), 56, color=(50, 60, 80))
-    fr = text(fr, "Water-filled sand", W / 2, 760, rise(t, T["soaks"] + 3, 0.4), 62)
-    fr = text(fr, "Grass", 1660, 330, rise(t, T["strange"] + 0.2, 0.4), 48, color=(40, 90, 40))
+    a = rise(t, T["strange"] + 0.3, 0.4)
+    fr = text(fr, "Dry sand", 830, 500, a, 50)
+    fr = text(fr, "Grass", 830, 300, a, 50)
+    fr = text(fr, "Water table", 1730, 520, rise(t, T["soaks"] + 3, 0.4), 44)
+    fr = text(fr, "Sand full of water", 700, 760, rise(t, T["soaks"] + 3, 0.4), 62)
+    fr = text(fr, "Rock", 200, 1000, rise(t, T["soaks"] + 3, 0.4) * (1 - rise(t, T["orbit"], 0.3)), 44)
     a = between(t, T["southern"], T["orbit"], 0.3)
     if a > 0:
         ov = fr.copy()
-        cv2.arrowedLine(ov, (1720, 600), (1720, 910), (245, 248, 250), 5, cv2.LINE_AA, tipLength=0.04)
-        cv2.arrowedLine(ov, (1720, 910), (1720, 600), (245, 248, 250), 5, cv2.LINE_AA, tipLength=0.04)
+        cv2.arrowedLine(ov, (1640, 575), (1640, 910), (245, 248, 250), 5, cv2.LINE_AA, tipLength=0.04)
+        cv2.arrowedLine(ov, (1640, 910), (1640, 575), (245, 248, 250), 5, cv2.LINE_AA, tipLength=0.04)
         fr = cv2.addWeighted(ov, a, fr, 1 - a, 0)
-        fr = text(fr, "300 to 500 feet", 1680, 760, a, 62, anchor="right")
-    fr = text(fr, "Lakes where the water table meets the surface", W / 2, 110, between(t, T["low_spots"], T["orbit"], 0.3), 62, color=(30, 40, 60), font=BOLD)
-    fr = source(fr, "Illustration, not to scale. Cherry County Comprehensive Plan; USGS.", 0.95)
+        fr = text(fr, "300 to 500 feet", 1600, 745, a, 62, anchor="right")
+    fr = shade(fr, GRAD_T, 0.6 * between(t, T["low_spots"], T["orbit"], 0.3))
+    fr = text(fr, "Lakes, where the water table meets the surface", W / 2, 96, between(t, T["low_spots"], T["orbit"], 0.3), 62)
+    fr = source(fr, "Illustration, not to scale. Thickness: Cherry County Comprehensive Plan.", 0.95)
     return fr
 
 
 def s_aquifer(t):
     v = vec()
     base = img("aq_base.jpg")
-    z, cx, cy = path(t, [(T["high_plains"], 0.8, 1280, 720), (T["southern"], 0.86, 1280, 690)])
+    z, cx, cy = path(t, [(T["high_plains"], 0.76, 1010, 720), (T["southern"], 0.8, 1010, 720)])
     fr, m = view(base, z, cx, cy)
     k = (cv2.warpAffine(img("aq_fill.png", cv2.IMREAD_GRAYSCALE), m, (W, H)).astype(np.float32) / 255 * 0.8 * rise(t, T["high_plains"] + 0.6, 1.3))[..., None]
     fr = (fr * (1 - k) + np.array(WATER, np.float32) * k).astype(np.uint8)
@@ -499,9 +507,12 @@ def s_aquifer(t):
     for s, (x, y) in v["aq_labels"].items():
         X, Y = x * m[0, 0] + m[0, 2], y * m[1, 1] + m[1, 2]
         fr = text(fr, s, X, Y, rise(t, T["high_plains"] + 1.2, 0.4), 40)
-    fr = shade(fr, GRAD_T, 0.65)
-    fr = text(fr, "The High Plains Aquifer", W / 2, 90, between(t, T["high_plains"], T["average"], 0.3), 84)
-    fr = text(fr, "About 200 feet thick, on average", W / 2, 90, rise(t, T["average"] + 0.1, 0.3), 76)
+    a = between(t, T["high_plains"], T["average"], 0.3)
+    fr = text(fr, "The High Plains", 70, 90, a, 84, anchor="left")
+    fr = text(fr, "Aquifer", 70, 176, a, 84, anchor="left")
+    a = rise(t, T["average"] + 0.1, 0.3)
+    fr = text(fr, "About 200 feet", 70, 90, a, 84, anchor="left", color=AMBER)
+    fr = text(fr, "thick, on average", 70, 176, a, 72, anchor="left")
     fr = source(fr, "Aquifer boundary and thickness: USGS", 0.95)
     return fr
 
@@ -569,7 +580,7 @@ def s_cards(t):
     a = between(t, T["died"], T["won"], 0.25)
     fr = text(fr, "Bartlett Richards", W / 2, 420, a, 96)
     fr = text(fr, "Died in custody, Hastings, Nebraska, September 1911", W / 2, 560, a, 60)
-    fr = source(fr, "Spade Ranch history: U.S. District Court records as told by History Nebraska and Wikipedia", 0.9)
+    fr = source(fr, "Nebraska Studies; Wikipedia: Spade Ranch, Bartlett Richards", 0.9)
     return fr
 
 
@@ -605,7 +616,7 @@ def s_square(t):
 
 def s_kinkaid_intro(t):
     v = vec()
-    fr, m = view(img("terrain.jpg"), 1.0, NEB_CX, 1080)
+    fr, m = view(img("terrain.jpg"), 0.84, NEB_CX, 1130)
     fr = dim(fr, 0.25)
     fr = lines(fr, m, v["nebraska"], (240, 243, 247), 2, 0.9)
     fr = shade(fr, GRAD_T, 0.7)
@@ -671,8 +682,6 @@ def s_sod(t):
 
 def s_crops(t):
     fr = burns("Alkaline Lakes Area, Nebraska Sandhills 01.jpg", t, T["not_farm"], T["cattle"] + 1, 1.05, 1.2, 0.5, 0.65, 0.5, 0.58)
-    fr = shade(fr, GRAD_T, 0.65 * between(t, T["crops"], T["cattle"] + 0.2, 0.3))
-    fr = text(fr, "Sand, just under the grass", W / 2, 96, between(t, T["crops"], T["cattle"], 0.3), 76)
     return source(fr, "Photo: CC0, Wikimedia Commons", 0.9)
 
 
@@ -707,7 +716,7 @@ def s_chart(t):
         if a <= 0:
             continue
         data = POP[name]
-        w, h, y0 = 480, 480, 800
+        w, h, y0 = 480, 440, 900
         top = max(v for _, v in data)
         pts = [(x0 + (yr - 1890) / 130 * w, y0 - v / top * h) for yr, v in data]
         k = rise(t, at + 0.15, 1.5)
@@ -745,11 +754,11 @@ def s_forest_sat(t):
     k = [(T["see_it"], 2.2, *FOREST), (T["small"] - 0.2, 2.2, *FOREST), (T["small"] + 2.5, 0.21, 2745.0, 2745.0)]
     z, cx, cy = path(t, k)
     fr, m = view(src, z, cx, cy)
-    a = between(t, T["see_it"] + 1.2, T["small"] + 3.0, 0.5)
+    a = between(t, T["see_it"] + 1.2, T["ranger"] + 0.5, 0.5)
     X, Y = to_screen(m, np.array([FOREST], np.float32))[0]
     if a > 0:
         ov = fr.copy()
-        r = max(int(16 * z * 25), 34)
+        r = max(int(300 * z), 38)
         cv2.circle(ov, (int(X), int(Y)), r, AMBER, 4, cv2.LINE_AA)
         fr = cv2.addWeighted(ov, a, fr, 1 - a, 0)
     fr = shade(fr, GRAD_T, 0.65 * between(t, T["twenty_k"], T["small"] + 1, 0.3))
@@ -854,7 +863,9 @@ def s_ending(t):
 
 
 def s_end(t):
-    fr, _ = view(img("dark.jpg"), 1.0, NEB_CX, 1130)
+    fr, m = view(img("dark.jpg"), 0.9, NEB_CX, 1130)
+    k = (warp1("dots.png", m) * 0.6)[..., None]
+    fr = (fr * (1 - k) + np.array((120, 205, 250), np.float32) * k).astype(np.uint8)
     a = rise(t, T["end_voice"] + 3.6, 0.6)
     fr = text(fr, "Sources are in the description", W / 2, H - 120, a, 44, MED)
     return fr
