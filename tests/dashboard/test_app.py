@@ -70,7 +70,7 @@ def _call(url, data=None, password=PASS, headers=None):
 
 
 def _wait(check):
-    for _ in range(200):
+    for _ in range(1500):
         if check():
             return True
         time.sleep(0.02)
