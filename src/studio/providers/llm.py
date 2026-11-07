@@ -111,15 +111,16 @@ class _Retryable(LLMError):
     pass
 
 
-def complete(prompt: str, *, json_schema: dict | None = None, image_paths=(), temperature: float = 0.8):
-    """Returns text, or parsed JSON when json_schema is given (the schema is descriptive; prompts carry the shape)."""
+def complete(prompt: str, *, json_schema: dict | None = None, image_paths=(), temperature: float = 0.8, models=None):
+    """Returns text, or parsed JSON when json_schema is given (the schema is descriptive; prompts carry the shape).
+    models picks which Gemini models to spend: each has its own small daily limit, so routine work asks for the plentiful one."""
     want_json = json_schema is not None
     images = list(image_paths)
     last = None
     if runtime.cfg().gemini_key:
         for rnd in range(GEMINI_ROUNDS):  # Gemini overload (503) is usually over in a minute or two
             busy = False
-            for model in GEMINI_MODELS:  # one try per model, then the next
+            for model in models or GEMINI_MODELS:  # one try per model, then the next
                 try:
                     text = _gemini(prompt, want_json, images, temperature, model)
                     return parse_json(text) if want_json else text.strip()
