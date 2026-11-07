@@ -72,4 +72,10 @@ The scheduler takes active channels in turn and asks the engine to run one step 
 
 ## Known limits
 
-- Discovery, writing, rendering and packaging are not built yet, so nothing makes videos by itself yet. A format without its render step fails closed at `check`.
+- The planner starts films by itself from `pipeline/planner.py`; the line is `evidence, script, voice, shots, assets, render, thumb, package, check, upload` in `pipeline/steps.py`.
+- No music or sound effects yet: the film carries voice only until the owner's Audio Library tracks arrive.
+- Rendering runs on the VPS through the capped producer service: about 5 hours for a 12-minute film, measured on a test mix.
+
+## Delivery
+
+Every push to `main` on `riazbd/studio` runs the tests on GitHub Actions and, if they pass, deploys code to the VPS. The server keeps its own `.env`, sign-in tokens and data; change those with `VPS_HOST=194.163.191.50 python deploy/deploy.py` from a machine that has them.
