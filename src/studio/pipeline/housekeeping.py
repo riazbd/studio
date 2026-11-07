@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from studio.core import channel as channels
 from studio.core import jsonio, runtime
 from studio.core.state import ProductionStore
-from studio.discovery import clone_test
+from studio.discovery import clone_test, topics
 from studio.providers import notify
 
 SUMMARY_HOUR = 16
@@ -56,4 +56,5 @@ def run(now: datetime | None = None) -> dict:
     for ch in chans:
         cleanup(ch, now)
     clone_test.purge(now)
+    topics.purge(now)
     return {"summary": summary(chans, now)}

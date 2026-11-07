@@ -48,11 +48,11 @@ def _seconds(iso: str) -> int:
     return int(m.group(1) or 0) * 3600 + int(m.group(2) or 0) * 60 + int(m.group(3) or 0) if m else 0
 
 
-def search_channels(query: str, after: datetime) -> set[str]:
+def search_channels(query: str, after: datetime, order: str = "date") -> set[str]:
     """Channels with a recent medium-length video on this subject. Sorted by date, not relevance: the ones nobody watches count too."""
     found, token = set(), None
     for _ in range(SEARCH_PAGES):
-        params = dict(part="snippet", q=query, type="video", order="date", videoDuration="medium", relevanceLanguage="en", maxResults=BATCH,
+        params = dict(part="snippet", q=query, type="video", order=order, videoDuration="medium", relevanceLanguage="en", maxResults=BATCH,
                       publishedAfter=after.strftime("%Y-%m-%dT%H:%M:%SZ"))
         if token:
             params["pageToken"] = token

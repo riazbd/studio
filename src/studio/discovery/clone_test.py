@@ -102,6 +102,14 @@ def run(candidates, now: datetime | None = None) -> dict:
     return out
 
 
+def current(candidates):
+    """The niche to work in: the latest test's choice, or the research's first until a test has chosen."""
+    rows = sorted(_folder().glob("clone_test-*.json"), key=lambda f: f.stat().st_mtime)
+    chosen = jsonio.read(rows[-1], {}).get("chosen") if rows else None
+    usable = [n for n in candidates if not n.control]
+    return next((n for n in usable if n.name == chosen), usable[0])
+
+
 def purge(now: datetime | None = None) -> None:
     now = now or datetime.now(timezone.utc)
     for f in _folder().glob("*.json"):
