@@ -8,6 +8,7 @@ from studio.core import channel as channels
 from studio.core import jsonio, runtime
 from studio.core.state import ProductionStore
 from studio.discovery import clone_test, topics
+from studio.pipeline import planner
 from studio.providers import notify
 
 SUMMARY_HOUR = 16
@@ -50,6 +51,19 @@ def summary(chans, now: datetime) -> bool:
     return True
 
 
+def _tell(ch, plan: str, now: datetime) -> None:
+    """The owner hears when a film starts, and once a month if no niche passed."""
+    if plan.startswith("started"):
+        notify.send(f"{ch.name}: {plan}")
+    elif plan.startswith("no niche"):
+        path = runtime.cfg().data_dir / "summary.json"
+        st = jsonio.read(path, {})
+        if st.get("no_niche") != f"{now:%Y-%m}":
+            notify.send(f"{ch.name}: no candidate niche beat the control niches this month, so no new films are starting. See data/discovery.")
+            st["no_niche"] = f"{now:%Y-%m}"
+            jsonio.write(path, st)
+
+
 def run(now: datetime | None = None) -> dict:
     now = now or datetime.now(timezone.utc)
     chans = [c for c in channels.all_channels() if c.active]
@@ -57,4 +71,8 @@ def run(now: datetime | None = None) -> dict:
         cleanup(ch, now)
     clone_test.purge(now)
     topics.purge(now)
-    return {"summary": summary(chans, now)}
+    plans = {}
+    for ch in chans:
+        plans[ch.slug] = planner.plan(ch, now)
+        _tell(ch, plans[ch.slug], now)
+    return {"summary": summary(chans, now), "plans": plans}
