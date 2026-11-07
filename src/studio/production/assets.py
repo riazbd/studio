@@ -85,13 +85,6 @@ def _grade(im: Image.Image, z: int) -> Image.Image:
     return Image.fromarray((a.clip(0, 1) * 255).astype(np.uint8))
 
 
-def _card(shot: dict, text: str) -> None:
-    """A shot that lost its picture says its point in words instead."""
-    keep = {k: shot[k] for k in ("start", "end", "words") if k in shot}
-    shot.clear()
-    shot.update({"kind": "question", "text": text, **keep})
-
-
 def _map(shot: dict, i: int, folder) -> bool:
     found = {n: geo.locate(n) for n in shot["places"]}
     places = [{"name": n, **f} for n, f in found.items() if f]
@@ -173,11 +166,28 @@ def _footage(shot: dict, i: int, folder, used: set) -> bool:
         except (requests.RequestException, subprocess.CalledProcessError, OSError):
             continue
         used.add(clip["id"])
-        shot.update({"clip": f"assets/clip_{i:03d}", "clip_frames": count, "clip_id": clip["id"], "credit": f'Footage: {clip["author"]} / Pixabay'})
+        shot.update({"clip": f"assets/clip_{i:03d}", "clip_frames": count, "clip_id": clip["id"], "clip_author": clip["author"]})
         look.unlink(missing_ok=True)
         return True
     look.unlink(missing_ok=True)
     return False
+
+
+def close_gaps(shots: list[dict]) -> list[dict]:
+    """A shot that found no picture gives its time to the shot before it, or to the next when it was first. Search words never reach the screen."""
+    kept = []
+    pending = None
+    for s in shots:
+        if s.get("gone"):
+            if kept:
+                kept[-1]["end"] = s["end"]
+            elif pending is None:
+                pending = s["start"]
+            continue
+        if pending is not None:
+            s["start"], pending = pending, None
+        kept.append(s)
+    return kept
 
 
 def run(store, p) -> dict:
@@ -190,24 +200,26 @@ def run(store, p) -> dict:
     done = {"maps": 0, "photos": 0, "footage": 0, "replaced": 0}
     used = {s["clip_id"] for s in plan["shots"] if s.get("clip_id")}
     for i, shot in enumerate(plan["shots"]):
+        if shot.get("gone"):
+            continue
         kind = shot["kind"]
         if kind == "map":
-            if shot.get("plate") or _map(shot, i, folder):
-                done["maps"] += 1
-            else:
-                _card(shot, shot.get("chip") or shot["places"][0])
-                done["replaced"] += 1
+            ok = bool(shot.get("plate")) or _map(shot, i, folder)
+            done["maps"] += ok
         elif kind == "photo":
-            if shot.get("image") or _photo(shot, i, folder):
-                done["photos"] += 1
-            else:
-                _card(shot, shot.get("caption") or shot["search"])
-                done["replaced"] += 1
+            ok = bool(shot.get("image")) or _photo(shot, i, folder)
+            done["photos"] += ok
         elif kind == "footage":
-            if shot.get("clip") or _footage(shot, i, folder, used):
-                done["footage"] += 1
-            else:
-                _card(shot, shot.get("caption") or shot["search"])
-                done["replaced"] += 1
+            ok = bool(shot.get("clip")) or _footage(shot, i, folder, used)
+            done["footage"] += ok
+        else:
+            ok = True
+        if not ok:
+            shot["gone"] = True
+            done["replaced"] += 1
         jsonio.write(wd / "shots.json", plan)  # a crash resumes here, downloading nothing twice
+    plan["shots"] = close_gaps(plan["shots"])
+    if not plan["shots"]:
+        raise CheckFailed("no shot found a picture")
+    jsonio.write(wd / "shots.json", plan)
     return done

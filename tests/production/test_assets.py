@@ -1,7 +1,9 @@
+import pytest
 from conftest import TOPIC
 from PIL import Image
 
 from studio.core import jsonio
+from studio.core.errors import CheckFailed
 from studio.production import assets
 from studio.providers import commons, geo, imagery, llm, pixabay
 
@@ -65,12 +67,28 @@ def test_a_place_the_map_cannot_find_loses_its_label_not_the_film(store, monkeyp
     assert [x["name"] for x in jsonio.read(store.workdir(p) / "shots.json", {})["shots"][0]["labels"]] == ["Suez"]
 
 
-def test_a_map_with_no_place_found_becomes_a_card_with_the_film_going_on(store, monkeypatch):
-    p = film(store, [{"kind": "map", "places": ["Nowhere"], "chip": "Far away", "start": 0, "end": 5, "words": []}], monkeypatch)
+def test_a_shot_that_lost_its_picture_gives_its_time_to_its_neighbour_and_never_shows_search_words(store, monkeypatch):
+    shots = [{"kind": "stat", "number": "6", "fact": "E1", "start": 0, "end": 5, "words": []}, {"kind": "map", "places": ["Nowhere"], "start": 5, "end": 9, "words": []}]
+    p = film(store, shots, monkeypatch)
     monkeypatch.setattr(geo, "locate", lambda n: None)
     assert assets.run(store, p)["replaced"] == 1
-    s = jsonio.read(store.workdir(p) / "shots.json", {})["shots"][0]
-    assert s["kind"] == "question" and s["text"] == "Far away"
+    got = jsonio.read(store.workdir(p) / "shots.json", {})["shots"]
+    assert [(s["kind"], s["start"], s["end"]) for s in got] == [("stat", 0, 9)]
+
+
+def test_when_the_first_shot_fails_the_next_one_opens_the_film(store, monkeypatch):
+    shots = [{"kind": "map", "places": ["Nowhere"], "start": 0, "end": 5, "words": []}, {"kind": "stat", "number": "6", "fact": "E1", "start": 5, "end": 9, "words": []}]
+    p = film(store, shots, monkeypatch)
+    monkeypatch.setattr(geo, "locate", lambda n: None)
+    assets.run(store, p)
+    assert [(s["kind"], s["start"], s["end"]) for s in jsonio.read(store.workdir(p) / "shots.json", {})["shots"]] == [("stat", 0, 9)]
+
+
+def test_a_film_with_no_shots_left_holds(store, monkeypatch):
+    p = film(store, [{"kind": "map", "places": ["Nowhere"], "start": 0, "end": 5, "words": []}], monkeypatch)
+    monkeypatch.setattr(geo, "locate", lambda n: None)
+    with pytest.raises(CheckFailed):
+        assets.run(store, p)
 
 
 def _fake_download(title, path):
@@ -88,8 +106,8 @@ def test_a_photo_that_does_not_show_what_the_shot_needs_is_refused(store, monkey
     assert jsonio.read(store.workdir(p) / "shots.json", {})["shots"][0]["credit"] == "ok"
 
 
-def test_with_no_fitting_photo_the_shot_becomes_a_card(store, monkeypatch):
-    p = film(store, [{"kind": "photo", "search": "x", "caption": "Trapped ships", "start": 0, "end": 5, "words": []}], monkeypatch)
+def test_with_no_fitting_photo_the_shot_gives_way(store, monkeypatch):
+    p = film(store, [{"kind": "stat", "number": "6", "fact": "E1", "start": 0, "end": 3, "words": []}, {"kind": "photo", "search": "x", "caption": "Trapped ships", "start": 3, "end": 5, "words": []}], monkeypatch)
     monkeypatch.setattr(commons, "find_all", lambda q: [{"title": "File:Tram.jpg", "credit": "c"}])
     monkeypatch.setattr(commons, "download", _fake_download)
     monkeypatch.setattr(llm, "complete", lambda *a, **k: {"shows": False})
@@ -111,7 +129,7 @@ def test_a_footage_shot_gets_a_fitting_clip_and_its_credit(store, monkeypatch):
     _clip_world(monkeypatch, [CLIP])
     assert assets.run(store, p)["footage"] == 1
     s = jsonio.read(store.workdir(p) / "shots.json", {})["shots"][0]
-    assert s["clip"] == "assets/clip_000" and s["clip_frames"] == 360 and s["credit"] == "Footage: Ann / Pixabay"
+    assert s["clip"] == "assets/clip_000" and s["clip_frames"] == 360 and s["clip_author"] == "Ann"
 
 
 def test_portrait_clips_and_clips_used_before_are_not_taken(store, monkeypatch):
@@ -131,8 +149,8 @@ def test_a_photo_is_downloaded_with_its_credit(store, monkeypatch):
     assert (store.workdir(p) / s["image"]).exists() and s["credit"] == "Someone / CC BY"
 
 
-def test_a_photo_nobody_has_becomes_a_card(store, monkeypatch):
-    p = film(store, [{"kind": "photo", "search": "x", "caption": "Opening", "start": 0, "end": 5, "words": []}], monkeypatch)
+def test_a_photo_nobody_has_gives_way(store, monkeypatch):
+    p = film(store, [{"kind": "stat", "number": "6", "fact": "E1", "start": 0, "end": 3, "words": []}, {"kind": "photo", "search": "x", "caption": "Opening", "start": 3, "end": 5, "words": []}], monkeypatch)
     monkeypatch.setattr(commons, "find_all", lambda q: [])
     assert assets.run(store, p)["replaced"] == 1
 

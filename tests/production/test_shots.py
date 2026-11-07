@@ -47,6 +47,19 @@ def test_a_document_marks_only_words_really_in_the_source():
     assert shots.problem({"kind": "document", "fact": "E3", "mark": "transits collapsed"}, PACK)
 
 
+def test_a_fact_quoted_instead_of_named_is_still_recognised():
+    s = {"kind": "stat", "number": "67%", "label": "x", "fact": "Weekly container ship transits have fallen by 67%, and costs rose."}
+    assert shots.tidy(s, PACK)["fact"] == "E3"
+    assert shots.problem(shots.tidy(s, PACK), PACK) is None
+    bar = {"kind": "chart", "bars": [{"label": "2024", "value": 3.99, "fact": "In 2024 revenue was US$3.99 billion."}]}
+    assert shots.tidy(bar, PACK)["bars"][0]["fact"] == "E2"
+
+
+def test_marked_words_that_miss_the_source_mark_the_whole_quote_rather_than_lose_the_shot():
+    s = shots.tidy({"kind": "document", "fact": "E3", "mark": "transits collapsed"}, PACK)
+    assert s["mark"] == PACK[2]["quote"] and shots.problem(s, PACK) is None
+
+
 def test_an_unknown_kind_is_refused():
     assert shots.problem({"kind": "hologram"}, PACK)
 
@@ -112,6 +125,30 @@ def test_a_shot_too_long_for_the_eye_is_split_on_a_sentence_boundary():
     got = shots.build(reply(long), SCRIPT, PACK, [(0, 15), (15, 30), (30, 45), (45, 60)])
     assert all(s["end"] - s["start"] <= shots.MAX_SHOT for s in got) and got[0]["start"] == 0 and got[-1]["end"] == 60
     assert all(a["end"] == b["start"] for a, b in zip(got, got[1:]))
+
+
+def test_a_card_held_too_long_gives_way_to_footage_of_what_is_being_said():
+    long = [{"kind": "stat", "number": "6", "label": "days", "fact": "E1", "broll": ["ship at sea", "port cranes"], "start": 0, "end": 18, "words": []}]
+    got = shots.pace(long)
+    assert got[0]["kind"] == "stat" and got[0]["end"] == shots.LIMIT["stat"]
+    assert all(s["kind"] == "footage" and s["end"] - s["start"] <= shots.CLIP_SECONDS + 1 for s in got[1:])
+    assert [s["search"] for s in got[1:3]] == ["ship at sea", "port cranes"]
+    assert got[-1]["end"] == 18 and all(a["end"] == b["start"] for a, b in zip(got, got[1:]))
+
+
+def test_a_long_footage_shot_becomes_several_clips():
+    got = shots.pace([{"kind": "footage", "search": "desert", "start": 0, "end": 17, "words": []}])
+    assert len(got) == 3 and all(s["kind"] == "footage" and s["search"] == "desert" for s in got)
+
+
+def test_a_map_may_stay_longer_because_its_labels_keep_arriving():
+    m = [{"kind": "map", "places": ["Suez"], "start": 0, "end": 15, "words": []}]
+    assert shots.pace(m) == m
+
+
+def test_with_nothing_to_cut_to_a_long_shot_stays_whole_rather_than_going_blank():
+    s = [{"kind": "stat", "number": "6", "start": 0, "end": 18, "words": []}]
+    assert shots.pace(s) == s
 
 
 def test_the_step_saves_a_plan_the_renderer_can_use(store, monkeypatch):

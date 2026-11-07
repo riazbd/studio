@@ -100,7 +100,7 @@ question(s,e){
 title(s,e){return KINDS.question(s,e)},
 
 footage(s,e){
-  const img=new Image();img.className='pic';e.appendChild(img);credit(e,s.credit||'');
+  const img=new Image();img.className='pic';e.appendChild(img);
   return{imgs:[],async frame(t){const n=s.clip_frames,f=Math.floor((t-s.start)*30),per=2*(n-1)||1,m=f%per,i=(m<n?m:per-m)+1,src=`${s.clip}/${String(i).padStart(5,'0')}.jpg`;if(img.getAttribute('src')!==src){img.src=src;await img.decode()}},update(){}}},
 
 photo(s,e){

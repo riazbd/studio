@@ -8,13 +8,15 @@ from studio.core.errors import CheckFailed
 from studio.core.numbers import backed, numbers, value
 from studio.providers import llm
 
-MODELS = ("gemini-3.6-flash", "gemini-3.8-flash", "gemini-3.5-flash")
+MODELS = ("gemini-3.5-flash-lite", "gemini-3.6-flash")  # on a real script Lite covered all 98 sentences in 7 seconds; 3.6 Flash covered 21 in 120
 MAX_SHOT = 25.0  # the long data-map shots of the best channels stay interesting because labels keep arriving; past this the eye leaves
+LIMIT = {"footage": 6.0, "stat": 5.0, "question": 4.5, "title": 4.5, "document": 10.0, "chart": 13.0, "map": 18.0, "photo": 8.0}  # seconds before the eye wants something new
+CLIP_SECONDS = 5.5
 KINDS = ("map", "chart", "document", "stat", "question", "photo", "footage", "title")
 ROUND = re.compile(r"[^a-z0-9]")
 
 PROMPT = """You are the editor of a documentary YouTube channel. The rule: the picture proves what the voice is saying, and something new arrives often.
-Plan what is on screen for this narration. Number the sentences as given. Use these kinds, changing kind often and never the same kind more than twice in a row:
+Plan what is on screen for this narration. The sentences are numbered, and each lists its fact ids in brackets. Wherever a shot asks for "fact", give the id, like E12. Use these kinds, changing kind often and never the same kind more than twice in a row:
 
 - map: {{"kind":"map","places":["the main place","other named places"],"route":["from place","to place"],"chip":"a few words"}}. For anything about where. route and chip are optional. Use real place names a map search can find.
 - chart: {{"kind":"chart","title":"...","unit":"$B","bars":[{{"label":"2023","value":10.25,"fact":"E1"}}]}}. For comparing numbers. Every value must be in the cited fact.
@@ -24,6 +26,8 @@ Plan what is on screen for this narration. Number the sentences as given. Use th
 - footage: {{"kind":"footage","search":"2 to 4 plain words"}}. Real stock video for general things: container ship at sea, factory assembly line, desert, port cranes. Never for a specific named event or person. Use this for sentences that explain.
 - question: {{"kind":"question","text":"..."}}. Only for a question the narrator asks.
 
+Every shot also has "broll": 2 or 3 searches of 2 to 4 plain words for stock video of what is being said, for when the shot runs long.
+The first shot must be a map or a photo: never open on a card.
 Each shot also has "from" and "to", the first and last sentence it covers. Most shots cover 2 to 4 sentences, because a picture stays while the narrator explains it. Cover every sentence once, in order, with no gaps. Aim for about a third maps, a quarter footage, and the rest split between charts, stats, documents and photos.
 Return JSON: {{"shots":[...]}}
 
@@ -81,6 +85,27 @@ def _backed(shown, fact: dict | None) -> bool:
     return all(backed(n, "", [value(x) for x in numbers(fact["quote"])]) for n in numbers(str(shown)))
 
 
+def _fact_id(ref, pack: list[dict]):
+    """Models sometimes quote the fact instead of naming it."""
+    if any(e["id"] == ref for e in pack):
+        return ref
+    return next((e["id"] for e in pack if isinstance(ref, str) and ref and (ref == e["quote"] or ref in e["quote"])), ref)
+
+
+def tidy(shot: dict, pack: list[dict]) -> dict:
+    """Small slips are repaired before the check, so a good shot isn't lost to one."""
+    s = dict(shot)
+    if "fact" in s:
+        s["fact"] = _fact_id(s["fact"], pack)
+    if s.get("bars"):
+        s["bars"] = [{**b, "fact": _fact_id(b.get("fact"), pack)} for b in s["bars"]]
+    if s.get("kind") == "document":
+        fact = next((e for e in pack if e["id"] == s.get("fact")), None)
+        if fact and s.get("mark") not in fact["quote"]:
+            s["mark"] = fact["quote"]
+    return s
+
+
 def problem(shot: dict, pack: list[dict]) -> str | None:
     """Why this shot may not be shown, or None if it may."""
     facts = {e["id"]: e for e in pack}
@@ -125,7 +150,8 @@ def _fallback(sentence: dict, pack: list[dict], title: str) -> dict | None:
 def build(reply: dict, script: dict, pack: list[dict], times: list[tuple[float, float]]) -> list[dict]:
     sentences = _flat(script)
     planned = {}
-    for s in reply.get("shots", []):
+    for raw in reply.get("shots", []):
+        s = tidy(raw, pack)
         a, b = s.get("from"), s.get("to")
         if isinstance(a, int) and isinstance(b, int) and 0 <= a <= b < len(sentences) and not problem(s, pack):
             if not any(i in planned for i in range(a, b + 1)):
@@ -157,6 +183,28 @@ def build(reply: dict, script: dict, pack: list[dict], times: list[tuple[float, 
     return out
 
 
+def pace(planned: list[dict]) -> list[dict]:
+    """The measured top channels cut every 3 to 5 seconds. A shot past its limit gives the rest of its time to stock clips of what is being said; with nothing to cut to, it stays whole."""
+    out = []
+    for s in planned:
+        limit = LIMIT[s["kind"]]
+        terms = [s["search"]] if s["kind"] == "footage" else s.get("broll") or []
+        if s["end"] - s["start"] <= limit + 1 or not terms:
+            out.append(s)
+            continue
+        head = dict(s)
+        t = s["start"]
+        if s["kind"] != "footage":
+            head["end"] = t = s["start"] + limit
+            out.append(head)
+        rest = s["end"] - t
+        pieces = max(1, round(rest / CLIP_SECONDS))
+        for n in range(pieces):
+            a, b = t + rest * n / pieces, t + rest * (n + 1) / pieces
+            out.append({"kind": "footage", "search": terms[n % len(terms)], "start": round(a, 2), "end": round(b, 2) if n < pieces - 1 else s["end"], "words": []})
+    return out
+
+
 def run(store, p) -> dict:
     wd = store.workdir(p)
     script = jsonio.read(wd / "script.json", None)
@@ -168,7 +216,7 @@ def run(store, p) -> dict:
     lines = "\n".join(f'{i}: {s["text"]} [{",".join(s.get("sources", []))}]' for i, s in enumerate(_flat(script)))
     facts = "\n".join(f'{e["id"]}: {e["quote"]}' for e in pack)
     reply = llm.keyed(llm.complete(PROMPT.format(facts=facts, lines=lines), json_schema={}, temperature=0.4, models=MODELS), "shots")
-    planned = build(reply, script, pack, times)
+    planned = pace(build(reply, script, pack, times))
     jsonio.write(wd / "shots.json", {"seconds": voice["seconds"], "chapters": chapter_starts(script, times), "shots": planned})
     kinds = {}
     for s in planned:

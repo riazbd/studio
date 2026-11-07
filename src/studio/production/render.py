@@ -2,6 +2,7 @@
 A chunk that exists is never drawn again, so a restart loses a minute of film at most. No GPU: everything drawn is 2D."""
 import json
 import math
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -128,4 +129,6 @@ def run(store, p) -> dict:
             _draw(page, first, last, part)
         parts.append(part)
     assemble(wd, parts, voice, wd / "final.mp4")
+    for clip in (wd / "assets").glob("clip*"):  # still frames of footage run to gigabytes; the film has them now
+        shutil.rmtree(clip, ignore_errors=True)
     return {"frames": frames(plan["seconds"]), "chunks": len(parts)}

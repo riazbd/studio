@@ -68,7 +68,7 @@ def test_every_kind_of_shot_draws_without_a_page_error(store, tmp_path):
         {"kind": "question", "text": "So what happened?", "start": 1.6, "end": 2.0},
         {"kind": "photo", "image": "assets/photo.jpg", "caption": "1869", "credit": "Someone / CC BY", "start": 2.0, "end": 2.2},
         {"kind": "title", "text": "A title", "start": 2.2, "end": 2.3},
-        {"kind": "footage", "clip": "assets/clip", "clip_frames": 2, "credit": "Footage: Ann / Pixabay", "start": 2.3, "end": 2.4}]
+        {"kind": "footage", "clip": "assets/clip", "clip_frames": 2, "start": 2.3, "end": 2.4}]
     jsonio.write(wd / "shots.json", {"seconds": 2.4, "shots": shots})
     jsonio.write(wd / "evidence.json", PACK)
     (wd / "audio").mkdir()
@@ -79,3 +79,4 @@ def test_every_kind_of_shot_draws_without_a_page_error(store, tmp_path):
         w.writeframes(b"\x00\x10" * 24000 * 3)
     assert render.run(store, p)["frames"] == 96
     assert (wd / "final.mp4").stat().st_size > 1000
+    assert not (wd / "assets" / "clip").exists()  # clip frames are gigabytes; the film has them now
