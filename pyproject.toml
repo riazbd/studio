@@ -5,6 +5,7 @@ description = "An automated YouTube business: topics from data, videos from code
 requires-python = ">=3.11"
 dependencies = [
   "requests",
+  "ddgs",
   "pillow",
   "modal",
   "google-api-python-client",

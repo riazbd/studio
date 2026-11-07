@@ -3,6 +3,7 @@ import pytest
 from studio.core import runtime
 from studio.core.ledger import Ledger
 from studio.core.settings import Settings
+from studio.providers import sources
 
 CHANNEL = """
 [channel]
@@ -38,6 +39,7 @@ def rt(tmp_path):
     (tmp_path / "channels").mkdir()
     led = Ledger(tmp_path / "data" / "ledger.json")
     runtime.set(cfg=cfg, ledger=led)
+    sources._web = lambda q: []  # no test ever searches the web
     yield runtime
     runtime.set(cfg=None, ledger=None)
 
