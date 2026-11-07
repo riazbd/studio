@@ -19,6 +19,8 @@ MIN_BOX = 0.5  # degrees: even a single town is shown with its surroundings
 SCALE_LOW = .55  # below this a plate looks fine; above SCALE_HIGH it starts to look soft
 PUSH = 1.07  # the slow move inside each map shot
 MAX_LOOKS = 5
+MAX_BORROW = 3
+CLIPS_PER_SEARCH = 30
 JUDGE_MODELS = ("gemini-3.5-flash-lite",)
 JUDGE = """A documentary needs a picture of: {wanted}
 Does this image really show that? Answer false for anything merely related by name, for protests, fighting, injured people or identifiable people in distress, and for images with big text or logos on them.
@@ -85,6 +87,11 @@ def _grade(im: Image.Image, z: int) -> Image.Image:
     return Image.fromarray((a.clip(0, 1) * 255).astype(np.uint8))
 
 
+FOOTAGE_JUDGE = """A documentary needs stock video to illustrate narration about: {wanted}
+Would this frame fit as general illustration? It does not have to match every word: a container ship fits "cargo ships waiting", a port fits "global trade". Answer false only if it is plainly about something else, shows protests, fighting, injured people or identifiable people in distress, or has big text or logos on it.
+Return JSON: {{"shows": true}} or {{"shows": false}}"""
+
+
 def _map(shot: dict, i: int, folder) -> bool:
     found = {n: geo.locate(n) for n in shot["places"]}
     places = [{"name": n, **f} for n, f in found.items() if f]
@@ -106,9 +113,9 @@ def _map(shot: dict, i: int, folder) -> bool:
     return True
 
 
-def _shows(path, wanted: str) -> bool:
+def _shows(path, wanted: str, prompt: str = None) -> bool:
     """A name match brought back a tram for "Yellow Fleet", so a model looks at every picture before the film uses it."""
-    res = llm.complete(JUDGE.format(wanted=wanted), json_schema={}, image_paths=[path], temperature=0.0, models=JUDGE_MODELS)
+    res = llm.complete((prompt or JUDGE).format(wanted=wanted), json_schema={}, image_paths=[path], temperature=0.0, models=JUDGE_MODELS)
     return isinstance(res, dict) and res.get("shows") is True
 
 
@@ -151,14 +158,26 @@ def _fetch_clip(clip: dict, folder, seconds: float) -> int:
     return len(list(folder.glob("*.jpg")))
 
 
-def _footage(shot: dict, i: int, folder, used: set) -> bool:
+def _clips(search: str) -> list[dict]:
     try:
-        clips = pixabay.search(shot["search"])
+        return pixabay.search(search, per_page=CLIPS_PER_SEARCH)
     except pixabay.PixabayError:
-        return False
+        return []
+
+
+def _footage(shot: dict, i: int, folder, used: set, others: list[str] = ()) -> bool:
+    """This shot's search first; if nothing fits, the film's other searches, so the screen keeps moving rather than holding one picture for a minute."""
     look = folder / f"look_{i:03d}.jpg"
-    for clip in [c for c in clips if c["width"] > c.get("height", 0) and c["id"] not in used][:MAX_LOOKS]:
-        if not _fetch_image(clip["thumb"], look) or not _shows(look, shot["search"]):
+    for search in [shot["search"], *[o for o in others if o != shot["search"]][:MAX_BORROW]]:
+        if _try_clips(shot, i, folder, used, look, search):
+            return True
+    look.unlink(missing_ok=True)
+    return False
+
+
+def _try_clips(shot: dict, i: int, folder, used: set, look, search: str) -> bool:
+    for clip in [c for c in _clips(search) if c["width"] > c.get("height", 0) and c["id"] not in used][:MAX_LOOKS]:
+        if not _fetch_image(clip["thumb"], look) or not _shows(look, search, FOOTAGE_JUDGE):
             continue
         where = folder / f"clip_{i:03d}"
         try:
@@ -169,7 +188,6 @@ def _footage(shot: dict, i: int, folder, used: set) -> bool:
         shot.update({"clip": f"assets/clip_{i:03d}", "clip_frames": count, "clip_id": clip["id"], "clip_author": clip["author"]})
         look.unlink(missing_ok=True)
         return True
-    look.unlink(missing_ok=True)
     return False
 
 
@@ -199,6 +217,7 @@ def run(store, p) -> dict:
     folder.mkdir(exist_ok=True)
     done = {"maps": 0, "photos": 0, "footage": 0, "replaced": 0}
     used = {s["clip_id"] for s in plan["shots"] if s.get("clip_id")}
+    others = list(dict.fromkeys(s["search"] for s in plan["shots"] if s["kind"] == "footage"))
     for i, shot in enumerate(plan["shots"]):
         if shot.get("gone"):
             continue
@@ -210,7 +229,7 @@ def run(store, p) -> dict:
             ok = bool(shot.get("image")) or _photo(shot, i, folder)
             done["photos"] += ok
         elif kind == "footage":
-            ok = bool(shot.get("clip")) or _footage(shot, i, folder, used)
+            ok = bool(shot.get("clip")) or _footage(shot, i, folder, used, others)
             done["footage"] += ok
         else:
             ok = True

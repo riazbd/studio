@@ -118,7 +118,7 @@ CLIP = {"id": 7, "page": "https://pixabay.com/v/7", "tags": "ship, sea", "second
 
 
 def _clip_world(monkeypatch, clips):
-    monkeypatch.setattr(pixabay, "search", lambda q: clips)
+    monkeypatch.setattr(pixabay, "search", lambda q, per_page=10: clips)
     monkeypatch.setattr(assets, "_fetch_image", lambda url, path: Image.new("RGB", (64, 36)).save(path) or True)
     monkeypatch.setattr(assets, "_fetch_clip", lambda clip, folder, seconds: 360)
     monkeypatch.setattr(llm, "complete", lambda *a, **k: {"shows": True})
@@ -137,6 +137,25 @@ def test_portrait_clips_and_clips_used_before_are_not_taken(store, monkeypatch):
     _clip_world(monkeypatch, [{**CLIP, "id": 1, "width": 1080, "height": 1920}, {**CLIP, "id": 2}])
     got = assets.run(store, p)
     assert got["footage"] == 1 and got["replaced"] == 1
+
+
+def test_stock_footage_is_judged_as_illustration_and_a_named_photo_as_evidence(store, monkeypatch):
+    p = film(store, [{"kind": "footage", "search": "cargo ships waiting", "start": 0, "end": 5, "words": []}], monkeypatch)
+    _clip_world(monkeypatch, [CLIP])
+    asked = []
+    monkeypatch.setattr(llm, "complete", lambda prompt, **k: asked.append(prompt) or {"shows": True})
+    assets.run(store, p)
+    assert "illustrate" in asked[0] and "really show" not in asked[0]
+
+
+def test_a_search_with_nothing_fitting_borrows_from_the_films_other_searches(store, monkeypatch):
+    shots = [{"kind": "footage", "search": "ship", "start": 0, "end": 5, "words": []}, {"kind": "footage", "search": "unicorn factory", "start": 5, "end": 9, "words": []}]
+    p = film(store, shots, monkeypatch)
+    by_search = {"ship": [{**CLIP, "id": 1}, {**CLIP, "id": 2}], "unicorn factory": []}
+    _clip_world(monkeypatch, [])
+    monkeypatch.setattr(pixabay, "search", lambda q, per_page=10: by_search[q])
+    got = assets.run(store, p)
+    assert got["footage"] == 2 and got["replaced"] == 0
 
 
 def test_a_photo_is_downloaded_with_its_credit(store, monkeypatch):
