@@ -25,15 +25,20 @@ Length: about 1,700 words in 5 to 7 chapters.
 
 Rules that a program will check:
 - Every sentence stating a fact lists the ids of the facts behind it in "sources". Use only the facts below; add nothing from memory.
-- Every number and date must appear in a cited fact. Write every quantity in digits (6 days, not six days). Add "about" only when rounding a big amount.
+- Every number and date must appear in a cited fact. Write quantities in digits (6 days, not six days); words like "first" and names like "Six-Day War" stay as they are in the fact. Add "about" only when rounding a big amount.
+- Tell it in your own spoken words: never paste a fact's sentence as it stands.
 - Every name of a person, place or organisation must appear in a cited fact.
-- A sentence with no source may only tell the story or ask a question, with no facts, numbers or names in it.
+- A sentence with no source may only tell the story or ask a question, with no facts or numbers in it.
+
+Return JSON: {{"title": "...", "chapters": [{{"title": "...", "sentences": [{{"text": "...", "sources": ["E1"]}}]}}]}}
 
 Facts:
 {facts}
 {fixes}"""
 
-SECOND = """Each sentence below cites facts. List the sentences the cited facts do not actually support, or that claim a cause the facts do not state. Leave out sentences with no sources.
+SECOND = """Each sentence below cites facts. List the sentences the cited facts do not actually support, or that claim a cause the facts do not state.
+A sentence with no sources may only tell the story or ask a question; list it if it states a fact.
+Return JSON: {{"unsupported": [{{"sentence": "...", "why": "..."}}]}}, with an empty list if all are supported.
 
 Facts:
 {facts}
@@ -44,7 +49,7 @@ Sentences:
 
 def _second_opinion(draft: dict, pack: list[dict]) -> list[dict]:
     """A different family of model catches what the writer's own family believes. No second model available is not a pass."""
-    lines = [{"sentence": s["text"], "sources": s["sources"]} for c in draft["chapters"] for s in c["sentences"] if s.get("sources")]
+    lines = [{"sentence": s["text"], "sources": s.get("sources", [])} for c in draft["chapters"] for s in c["sentences"]]
     prompt = SECOND.format(facts=json.dumps(pack), lines=json.dumps(lines))
     return llm.complete(prompt, json_schema=DOUBT, temperature=0.0, other_family=True)["unsupported"]
 
@@ -54,12 +59,13 @@ def write(topic: dict, pack: list[dict]) -> tuple[dict, int]:
     fixes = ""
     for attempt in range(1, TRIES + 1):
         draft = llm.complete(PROMPT.format(name=topic["name"], why=topic["why"], facts=facts, fixes=fixes), json_schema=SCHEMA, temperature=0.8, models=MODELS)
-        problems = verify.check(draft, pack)
+        problems = verify.check(draft, pack, subject=topic["name"])
         if not problems:
             problems = [f'"{d["sentence"]}": {d["why"]}' for d in _second_opinion(draft, pack)]
         if not problems:
             return draft, attempt
-        fixes = "\nYour last draft was rejected. Fix these and keep the rest:\n" + "\n".join(f"- {x}" for x in problems)
+        fixes = ("\nYour last draft is below. Keep every sentence that is not listed as wrong, word for word, and change only these:\n"
+                 + "\n".join(f"- {x}" for x in problems) + "\n\nLast draft:\n" + json.dumps(draft, ensure_ascii=False))
     raise CheckFailed(f"the script still fails after {TRIES} tries: {problems[0]}")
 
 

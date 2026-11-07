@@ -50,6 +50,39 @@ def test_a_source_that_does_not_exist_is_caught():
     assert verify.check(doc(line("It was a long wait.", "E99")), EV)
 
 
+def test_the_films_own_subject_may_always_be_named():
+    sentence = doc(line("In 2021 the Suez Canal carried 20,600 ships.", "E9"))
+    ev = [{"id": "E9", "quote": "In 2021, 20,600 vessels traversed the canal.", "url": "u", "source": "s"}]
+    assert verify.check(sentence, ev) != []
+    assert verify.check(sentence, ev, subject="Suez Canal") == []
+    assert verify.check(doc(line("So why is the Suez so narrow?")), [], subject="Suez Canal") == []
+
+
+def test_the_capital_at_the_start_of_a_sentence_is_not_a_name():
+    assert verify.check(doc(line("Dredgers worked around the clock.")), EV) == []
+    assert verify.check(doc(line("Centuries slipped by, and the sand moved.")), EV) == []
+
+
+def test_a_real_name_in_mid_sentence_still_needs_backing():
+    assert verify.check(doc(line("So the money went to Panama.")), EV)
+
+
+def test_a_storytelling_line_may_use_a_name_that_is_in_the_proof_pack():
+    assert verify.check(doc(line("So the merchants of the Mediterranean waited.")), EV) == []
+
+
+def test_a_number_the_source_spells_out_can_be_written_in_digits():
+    ev = [{"id": "E1", "quote": "The canal remained closed for eight years.", "url": "u", "source": "s"}]
+    assert verify.check(doc(line("The canal stayed shut for 8 years.", "E1")), ev) == []
+    assert verify.check(doc(line("The canal stayed shut for 9 years.", "E1")), ev)
+
+
+def test_a_spelled_number_the_source_also_spells_is_fine():
+    ev = [{"id": "E1", "quote": "It closed at the start of the Six-Day War, for eight years.", "url": "u", "source": "s"}]
+    assert verify.check(doc(line("It closed at the start of the Six-Day War, for eight years.", "E1")), ev) == []
+    assert verify.check(doc(line("It closed for nine years.", "E1")), ev)
+
+
 def test_plain_storytelling_needs_no_source():
     assert verify.check(doc(line("So why does nobody talk about this?")), EV) == []
 
@@ -124,3 +157,16 @@ def test_the_other_models_doubt_sends_it_back_too(store, monkeypatch):
     p, seen = written(store, monkeypatch, [GOOD, doubted, GOOD, SOUND])
     assert script.run(store, p)["attempts"] == 2
     assert "says otherwise" in seen[2]
+
+
+def test_the_writer_sees_its_own_last_draft_so_it_only_fixes_what_failed(store, monkeypatch):
+    p, seen = written(store, monkeypatch, [BAD, GOOD, SOUND])
+    script.run(store, p)
+    assert "$99 billion" in seen[1]  # the sentence that failed is in front of it
+
+
+def test_the_other_model_is_asked_about_sentences_with_no_source_too(store, monkeypatch):
+    story = {"title": "T", "chapters": [{"title": "One", "sentences": [line("So nobody saw it coming.")]}]}
+    p, seen = written(store, monkeypatch, [story, SOUND])
+    script.run(store, p)
+    assert "So nobody saw it coming." in seen[1]

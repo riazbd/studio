@@ -46,6 +46,8 @@ For each subject give:
 - living_person: is it mainly about a living person?
 - crime: does it mainly make claims about a crime?
 
+Return JSON: {{"subjects": [{{"name": "...", "wikipedia": "...", "titles": ["..."], "fit": 0.8, "war": false, "casualties": false, "partisan": false, "living_person": false, "crime": false}}]}}
+
 Titles:
 {titles}"""
 

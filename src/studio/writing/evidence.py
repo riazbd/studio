@@ -11,6 +11,7 @@ MIN_FACTS = 1
 SCHEMA = {"type": "object", "properties": {"facts": {"type": "array", "items": {"type": "string"}}}, "required": ["facts"]}
 PROMPT = """From the article below, copy out the 60 facts most useful for a surprising documentary about {name}: numbers, dates, causes, consequences, and comparisons.
 Copy each one as a whole sentence, word for word, exactly as it appears. Do not rephrase, join or summarise.
+Return JSON: {{"facts": ["a sentence", "another sentence"]}}
 
 Article:
 {text}"""
