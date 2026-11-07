@@ -1,12 +1,15 @@
 """Everything a shot shows, fetched before any frame is drawn. A missing picture changes a shot; it never stops a film."""
+import io
 import math
+import subprocess
 
 import numpy as np
+import requests
 from PIL import Image
 
 from studio.core import jsonio
 from studio.core.errors import CheckFailed
-from studio.providers import commons, geo, imagery
+from studio.providers import commons, geo, imagery, llm, pixabay
 
 MAX_ZOOM = 10
 MIN_ZOOM = 2
@@ -15,6 +18,11 @@ FIT_W, FIT_H = 1500, 800  # room on screen for places, leaving space for their l
 MIN_BOX = 0.5  # degrees: even a single town is shown with its surroundings
 SCALE_LOW = .55  # below this a plate looks fine; above SCALE_HIGH it starts to look soft
 PUSH = 1.07  # the slow move inside each map shot
+MAX_LOOKS = 5
+JUDGE_MODELS = ("gemini-3.5-flash-lite",)
+JUDGE = """A documentary needs a picture of: {wanted}
+Does this image really show that? Answer false for anything merely related by name, for protests, fighting, injured people or identifiable people in distress, and for images with big text or logos on them.
+Return JSON: {{"shows": true}} or {{"shows": false}}"""
 
 
 def _box(places: list[dict]) -> list[float]:
@@ -105,15 +113,71 @@ def _map(shot: dict, i: int, folder) -> bool:
     return True
 
 
+def _shows(path, wanted: str) -> bool:
+    """A name match brought back a tram for "Yellow Fleet", so a model looks at every picture before the film uses it."""
+    res = llm.complete(JUDGE.format(wanted=wanted), json_schema={}, image_paths=[path], temperature=0.0, models=JUDGE_MODELS)
+    return isinstance(res, dict) and res.get("shows") is True
+
+
 def _photo(shot: dict, i: int, folder) -> bool:
-    hit = commons.find(shot["search"])
-    if not hit:
-        return False
     name = f"photo_{i:03d}.jpg"
-    if not commons.download(hit["title"], folder / name):
+    for hit in commons.find_all(shot["search"])[:MAX_LOOKS]:
+        if commons.download(hit["title"], folder / name) and _shows(folder / name, f'{shot["search"]}. {shot.get("caption", "")}'):
+            shot.update({"image": f"assets/{name}", "credit": hit["credit"]})
+            return True
+    (folder / name).unlink(missing_ok=True)
+    return False
+
+
+def _fetch_image(url: str, path) -> bool:
+    try:
+        r = requests.get(url, headers=pixabay.HEADERS, timeout=45)
+        if r.status_code != 200:
+            return False
+        Image.open(io.BytesIO(r.content)).convert("RGB").save(path, quality=85)
+        return True
+    except (requests.RequestException, OSError):
         return False
-    shot.update({"image": f"assets/{name}", "credit": hit["credit"]})
-    return True
+
+
+def _fetch_clip(clip: dict, folder, seconds: float) -> int:
+    """The clip as still frames, because a browser can't be trusted to land on an exact video frame. Returns how many."""
+    import imageio_ffmpeg  # only the machines that render have it
+
+    source = folder.parent / "clip.mp4"
+    with requests.get(clip["url"], headers=pixabay.HEADERS, timeout=180, stream=True) as r:
+        r.raise_for_status()
+        with open(source, "wb") as f:
+            for chunk in r.iter_content(1 << 16):
+                f.write(chunk)
+    folder.mkdir(exist_ok=True)
+    limit = min(clip["seconds"], seconds + 1)
+    subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-loglevel", "error", "-t", str(limit), "-i", str(source), "-an",
+                    "-vf", "scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,fps=30", "-q:v", "4", str(folder / "%05d.jpg")], check=True)
+    source.unlink()
+    return len(list(folder.glob("*.jpg")))
+
+
+def _footage(shot: dict, i: int, folder, used: set) -> bool:
+    try:
+        clips = pixabay.search(shot["search"])
+    except pixabay.PixabayError:
+        return False
+    look = folder / f"look_{i:03d}.jpg"
+    for clip in [c for c in clips if c["width"] > c.get("height", 0) and c["id"] not in used][:MAX_LOOKS]:
+        if not _fetch_image(clip["thumb"], look) or not _shows(look, shot["search"]):
+            continue
+        where = folder / f"clip_{i:03d}"
+        try:
+            count = _fetch_clip(clip, where, shot["end"] - shot["start"])
+        except (requests.RequestException, subprocess.CalledProcessError, OSError):
+            continue
+        used.add(clip["id"])
+        shot.update({"clip": f"assets/clip_{i:03d}", "clip_frames": count, "clip_id": clip["id"], "credit": f'Footage: {clip["author"]} / Pixabay'})
+        look.unlink(missing_ok=True)
+        return True
+    look.unlink(missing_ok=True)
+    return False
 
 
 def run(store, p) -> dict:
@@ -123,7 +187,8 @@ def run(store, p) -> dict:
         raise CheckFailed("the shot plan is missing")
     folder = wd / "assets"
     folder.mkdir(exist_ok=True)
-    done = {"maps": 0, "photos": 0, "replaced": 0}
+    done = {"maps": 0, "photos": 0, "footage": 0, "replaced": 0}
+    used = {s["clip_id"] for s in plan["shots"] if s.get("clip_id")}
     for i, shot in enumerate(plan["shots"]):
         kind = shot["kind"]
         if kind == "map":
@@ -135,6 +200,12 @@ def run(store, p) -> dict:
         elif kind == "photo":
             if shot.get("image") or _photo(shot, i, folder):
                 done["photos"] += 1
+            else:
+                _card(shot, shot.get("caption") or shot["search"])
+                done["replaced"] += 1
+        elif kind == "footage":
+            if shot.get("clip") or _footage(shot, i, folder, used):
+                done["footage"] += 1
             else:
                 _card(shot, shot.get("caption") or shot["search"])
                 done["replaced"] += 1

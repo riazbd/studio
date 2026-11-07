@@ -13,6 +13,9 @@ class PixabayError(RuntimeError):
     pass
 
 
+HEADERS = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"}  # the CDN refuses plain clients
+
+
 def _get(**params) -> dict:
     """Pixabay wants the key in the URL, and a request error prints its URL, so the exception itself never travels on."""
     why = ""
@@ -33,5 +36,5 @@ def search(query: str, per_page: int = 10) -> list[dict]:
         v = h["videos"]
         best = v.get("large") if v.get("large", {}).get("url") else v["medium"]
         out.append({"id": h["id"], "page": h["pageURL"], "tags": h.get("tags", ""), "seconds": h.get("duration", 0), "author": h.get("user", ""),
-                    "url": best["url"], "width": best.get("width", 0), "thumb": v["medium"].get("thumbnail", "")})
+                    "url": best["url"], "width": best.get("width", 0), "height": best.get("height", 0), "thumb": v["medium"].get("thumbnail", "")})
     return out

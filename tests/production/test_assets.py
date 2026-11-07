@@ -3,7 +3,7 @@ from PIL import Image
 
 from studio.core import jsonio
 from studio.production import assets
-from studio.providers import commons, geo, imagery
+from studio.providers import commons, geo, imagery, llm, pixabay
 
 SUEZ = {"lon": 32.55, "lat": 29.97, "box": [32.4, 29.8, 32.7, 30.1]}
 PORT = {"lon": 32.30, "lat": 31.26, "box": [32.2, 31.1, 32.4, 31.4]}
@@ -53,7 +53,7 @@ def test_a_map_shot_gets_its_plate_labels_and_route(store, monkeypatch):
     monkeypatch.setattr(geo, "sea_route", lambda a, b: [[103.8, 1.3], [4.47, 51.92]])
     got = assets.run(store, p)
     saved = jsonio.read(store.workdir(p) / "shots.json", {})["shots"][0]
-    assert got == {"maps": 1, "photos": 0, "replaced": 0}
+    assert got == {"maps": 1, "photos": 0, "footage": 0, "replaced": 0}
     assert (store.workdir(p) / saved["plate"]).exists() and [x["name"] for x in saved["labels"]] == ["Singapore", "Rotterdam"]
     assert saved["route_line"] == [[103.8, 1.3], [4.47, 51.92]] and saved["credit"] == "NASA Blue Marble"
 
@@ -73,14 +73,59 @@ def test_a_map_with_no_place_found_becomes_a_card_with_the_film_going_on(store, 
     assert s["kind"] == "question" and s["text"] == "Far away"
 
 
+def _fake_download(title, path):
+    Image.new("RGB", (1600, 900)).save(path)
+    return True
+
+
+def test_a_photo_that_does_not_show_what_the_shot_needs_is_refused(store, monkeypatch):
+    p = film(store, [{"kind": "photo", "search": "Yellow Fleet", "caption": "Trapped ships", "start": 0, "end": 5, "words": []}], monkeypatch)
+    monkeypatch.setattr(commons, "find_all", lambda q: [{"title": "File:Tram.jpg", "credit": "c"}, {"title": "File:Ships.jpg", "credit": "ok"}])
+    monkeypatch.setattr(commons, "download", _fake_download)
+    answers = [{"shows": False}, {"shows": True}]
+    monkeypatch.setattr(llm, "complete", lambda *a, **k: answers.pop(0))
+    assert assets.run(store, p)["photos"] == 1
+    assert jsonio.read(store.workdir(p) / "shots.json", {})["shots"][0]["credit"] == "ok"
+
+
+def test_with_no_fitting_photo_the_shot_becomes_a_card(store, monkeypatch):
+    p = film(store, [{"kind": "photo", "search": "x", "caption": "Trapped ships", "start": 0, "end": 5, "words": []}], monkeypatch)
+    monkeypatch.setattr(commons, "find_all", lambda q: [{"title": "File:Tram.jpg", "credit": "c"}])
+    monkeypatch.setattr(commons, "download", _fake_download)
+    monkeypatch.setattr(llm, "complete", lambda *a, **k: {"shows": False})
+    assert assets.run(store, p)["replaced"] == 1
+
+
+CLIP = {"id": 7, "page": "https://pixabay.com/v/7", "tags": "ship, sea", "seconds": 12, "author": "Ann", "url": "https://cdn/7.mp4", "width": 1920, "height": 1080, "thumb": "https://cdn/7.jpg"}
+
+
+def _clip_world(monkeypatch, clips):
+    monkeypatch.setattr(pixabay, "search", lambda q: clips)
+    monkeypatch.setattr(assets, "_fetch_image", lambda url, path: Image.new("RGB", (64, 36)).save(path) or True)
+    monkeypatch.setattr(assets, "_fetch_clip", lambda clip, folder, seconds: 360)
+    monkeypatch.setattr(llm, "complete", lambda *a, **k: {"shows": True})
+
+
+def test_a_footage_shot_gets_a_fitting_clip_and_its_credit(store, monkeypatch):
+    p = film(store, [{"kind": "footage", "search": "container ship", "start": 0, "end": 5, "words": []}], monkeypatch)
+    _clip_world(monkeypatch, [CLIP])
+    assert assets.run(store, p)["footage"] == 1
+    s = jsonio.read(store.workdir(p) / "shots.json", {})["shots"][0]
+    assert s["clip"] == "assets/clip_000" and s["clip_frames"] == 360 and s["credit"] == "Footage: Ann / Pixabay"
+
+
+def test_portrait_clips_and_clips_used_before_are_not_taken(store, monkeypatch):
+    p = film(store, [{"kind": "footage", "search": "ship", "start": 0, "end": 5, "words": []}, {"kind": "footage", "search": "ship", "start": 5, "end": 9, "words": []}], monkeypatch)
+    _clip_world(monkeypatch, [{**CLIP, "id": 1, "width": 1080, "height": 1920}, {**CLIP, "id": 2}])
+    got = assets.run(store, p)
+    assert got["footage"] == 1 and got["replaced"] == 1
+
+
 def test_a_photo_is_downloaded_with_its_credit(store, monkeypatch):
     p = film(store, [{"kind": "photo", "search": "Suez 1869", "caption": "Opening", "start": 0, "end": 5, "words": []}], monkeypatch)
-    monkeypatch.setattr(commons, "find", lambda q: {"title": "File:A.jpg", "credit": "Someone / CC BY"})
-
-    def fake(title, path):
-        Image.new("RGB", (1600, 900)).save(path)
-        return True
-    monkeypatch.setattr(commons, "download", fake)
+    monkeypatch.setattr(commons, "find_all", lambda q: [{"title": "File:A.jpg", "credit": "Someone / CC BY"}])
+    monkeypatch.setattr(commons, "download", _fake_download)
+    monkeypatch.setattr(llm, "complete", lambda *a, **k: {"shows": True})
     assert assets.run(store, p)["photos"] == 1
     s = jsonio.read(store.workdir(p) / "shots.json", {})["shots"][0]
     assert (store.workdir(p) / s["image"]).exists() and s["credit"] == "Someone / CC BY"
@@ -88,7 +133,7 @@ def test_a_photo_is_downloaded_with_its_credit(store, monkeypatch):
 
 def test_a_photo_nobody_has_becomes_a_card(store, monkeypatch):
     p = film(store, [{"kind": "photo", "search": "x", "caption": "Opening", "start": 0, "end": 5, "words": []}], monkeypatch)
-    monkeypatch.setattr(commons, "find", lambda q: None)
+    monkeypatch.setattr(commons, "find_all", lambda q: [])
     assert assets.run(store, p)["replaced"] == 1
 
 
@@ -105,7 +150,7 @@ def info(licence, width=2000, height=1200, title="File:A.jpg", artist="<b>Someon
     return {"title": title, "imageinfo": [{"width": width, "height": height, "extmetadata": {"LicenseShortName": {"value": licence}, "Artist": {"value": artist}}}]}
 
 
-def test_commons_takes_only_free_wide_pictures():
-    assert commons.choose([info("CC BY-NC 4.0"), info("Fair use"), info("CC BY 4.0", 2000, 3000), info("CC BY 4.0", 800, 500), info("Public domain", title="File:B.jpg")])["title"] == "File:B.jpg"
-    assert commons.choose([info("CC BY-ND 4.0")]) is None
-    assert commons.choose([info("CC BY 4.0")])["credit"] == "Someone / CC BY 4.0"
+def test_commons_offers_only_free_wide_pictures():
+    assert [x["title"] for x in commons.choose([info("CC BY-NC 4.0"), info("Fair use"), info("CC BY 4.0", 2000, 3000), info("CC BY 4.0", 800, 500), info("Public domain", title="File:B.jpg")])] == ["File:B.jpg"]
+    assert commons.choose([info("CC BY-ND 4.0")]) == []
+    assert commons.choose([info("CC BY 4.0")])[0]["credit"] == "Someone / CC BY 4.0"

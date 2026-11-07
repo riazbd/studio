@@ -19,8 +19,9 @@ def _plain(text: str) -> str:
     return html.unescape(re.sub(r"<[^>]+>", "", text or "")).strip()
 
 
-def choose(pages: list[dict]) -> dict | None:
-    """The first wide enough, landscape, freely licensed picture in the search's own order."""
+def choose(pages: list[dict]) -> list[dict]:
+    """The wide enough, landscape, freely licensed pictures, in the search's own order."""
+    out = []
     for p in pages:
         info = (p.get("imageinfo") or [{}])[0]
         meta = info.get("extmetadata") or {}
@@ -32,21 +33,20 @@ def choose(pages: list[dict]) -> dict | None:
         if w < MIN_WIDTH or w <= h:
             continue
         artist = _plain((meta.get("Artist") or {}).get("value", ""))[:80]
-        return {"title": p["title"], "credit": f"{artist or 'Wikimedia Commons'} / {licence}"}
-    return None
+        out.append({"title": p["title"], "credit": f"{artist or 'Wikimedia Commons'} / {licence}"})
+    return out
 
 
-def find(search: str) -> dict | None:
-    """{"title", "credit"}, or None. A failed search means a different shot, never a stopped film."""
+def find_all(search: str) -> list[dict]:
+    """Candidates for a shot. A failed search means a different shot, never a stopped film."""
     try:
         r = requests.get(API, params={"action": "query", "format": "json", "generator": "search", "gsrsearch": f"filetype:bitmap {search}", "gsrnamespace": 6, "gsrlimit": 12,
                                       "prop": "imageinfo", "iiprop": "size|extmetadata"}, headers=HEADERS, timeout=45)
     except requests.RequestException:
-        return None
+        return []
     if r.status_code != 200:
-        return None
-    pages = sorted((r.json().get("query") or {}).get("pages", {}).values(), key=lambda p: p.get("index", 0))
-    return choose(pages)
+        return []
+    return choose(sorted((r.json().get("query") or {}).get("pages", {}).values(), key=lambda p: p.get("index", 0)))
 
 
 def download(title: str, path) -> bool:

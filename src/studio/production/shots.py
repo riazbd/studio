@@ -10,7 +10,7 @@ from studio.providers import llm
 
 MODELS = ("gemini-3.6-flash", "gemini-3.8-flash", "gemini-3.5-flash")
 MAX_SHOT = 25.0  # the long data-map shots of the best channels stay interesting because labels keep arriving; past this the eye leaves
-KINDS = ("map", "chart", "document", "stat", "question", "photo")
+KINDS = ("map", "chart", "document", "stat", "question", "photo", "footage", "title")
 ROUND = re.compile(r"[^a-z0-9]")
 
 PROMPT = """You are the editor of a documentary YouTube channel. The rule: the picture proves what the voice is saying, and something new arrives often.
@@ -20,10 +20,11 @@ Plan what is on screen for this narration. Number the sentences as given. Use th
 - chart: {{"kind":"chart","title":"...","unit":"$B","bars":[{{"label":"2023","value":10.25,"fact":"E1"}}]}}. For comparing numbers. Every value must be in the cited fact.
 - document: {{"kind":"document","fact":"E3","mark":"exact words copied from that fact"}}. Shows the source itself with those words highlighted. For a surprising claim.
 - stat: {{"kind":"stat","number":"67%","label":"a few words","fact":"E3"}}. One number, big.
-- photo: {{"kind":"photo","search":"words to find a real archive photograph or engraving","caption":"a few words"}}. For a real thing or moment in history.
+- photo: {{"kind":"photo","search":"words to find a real archive photograph or engraving","caption":"a few words"}}. For a real thing or moment in history, named plainly: what is in the picture, not an event's nickname.
+- footage: {{"kind":"footage","search":"2 to 4 plain words"}}. Real stock video for general things: container ship at sea, factory assembly line, desert, port cranes. Never for a specific named event or person. Use this for sentences that explain.
 - question: {{"kind":"question","text":"..."}}. Only for a question the narrator asks.
 
-Each shot also has "from" and "to", the first and last sentence it covers. Most shots cover 1 to 3 sentences. Cover every sentence once, in order.
+Each shot also has "from" and "to", the first and last sentence it covers. Most shots cover 2 to 4 sentences, because a picture stays while the narrator explains it. Cover every sentence once, in order, with no gaps. Aim for about a third maps, a quarter footage, and the rest split between charts, stats, documents and photos.
 Return JSON: {{"shots":[...]}}
 
 Facts:
@@ -103,18 +104,22 @@ def problem(shot: dict, pack: list[dict]) -> str | None:
             return f"marked words are not in {shot.get('fact')}"
     if kind == "photo" and not shot.get("search"):
         return "a photo with nothing to search for"
-    if kind == "question" and not shot.get("text"):
-        return "a question with no words"
+    if kind == "footage" and not shot.get("search"):
+        return "footage with nothing to search for"
+    if kind in ("question", "title") and not shot.get("text"):
+        return "a card with no words"
     return None
 
 
-def _fallback(sentence: dict, pack: list[dict]) -> dict:
-    """A sentence with evidence shows that evidence; a sentence without shows its own words."""
+def _fallback(sentence: dict, pack: list[dict], title: str) -> dict | None:
+    """A sentence with evidence shows that evidence, and a real question is asked on screen. Anything else returns None: it keeps the picture already showing."""
     facts = {e["id"]: e for e in pack}
     fact = next((facts[s] for s in sentence.get("sources", []) if s in facts), None)
     if fact:
         return {"kind": "document", "fact": fact["id"], "mark": fact["quote"]}
-    return {"kind": "question", "text": sentence["text"]}
+    if sentence["text"].rstrip().endswith("?"):
+        return {"kind": "question", "text": sentence["text"]}
+    return None
 
 
 def build(reply: dict, script: dict, pack: list[dict], times: list[tuple[float, float]]) -> list[dict]:
@@ -132,7 +137,14 @@ def build(reply: dict, script: dict, pack: list[dict], times: list[tuple[float, 
             a, b, s = planned[i]
             data = {k: v for k, v in s.items() if k not in ("from", "to")}
         else:
-            a, b, data = i, i, _fallback(sentences[i], pack)
+            data = _fallback(sentences[i], pack, script.get("title", ""))
+            if data is None:
+                if out and times[i][1] - out[-1]["start"] <= MAX_SHOT:
+                    out[-1]["end"] = times[i][1]  # the narrator is explaining what is on screen
+                    i += 1
+                    continue
+                data = {k: v for k, v in out[-1].items() if k not in ("start", "end", "words")} if out else {"kind": "title", "text": script.get("title", "")}
+            a, b = i, i
         # a shot longer than the eye holds is split on a sentence boundary
         start = a
         while start <= b:

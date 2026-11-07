@@ -70,6 +70,25 @@ def test_the_plan_covers_every_sentence_in_order_with_times():
     assert [(s["kind"], s["start"], s["end"]) for s in got] == [("chart", 0, 6), ("document", 6, 9), ("question", 9, 10)]
 
 
+def test_an_explaining_sentence_nobody_planned_keeps_the_picture_already_on_screen():
+    s = {"title": "T", "chapters": [{"title": "One", "sentences": [
+        {"text": "In 2023 the canal earned $10.25 billion.", "sources": ["E1"]}, {"text": "Think what that means for a country.", "sources": []}, {"text": "So what happened?", "sources": []}]}]}
+    first = {"from": 0, "to": 0, "kind": "stat", "number": "$10.25", "label": "earned", "fact": "E1"}
+    got = shots.build(reply(first), s, PACK, [(0, 3), (3, 6), (6, 8)])
+    assert [(x["kind"], x["start"], x["end"]) for x in got] == [("stat", 0, 6), ("question", 6, 8)]
+
+
+def test_a_statement_is_never_put_on_screen_as_a_wall_of_words():
+    s = {"title": "T", "chapters": [{"title": "One", "sentences": [{"text": "Think what that means for a country.", "sources": []}, {"text": "It changed everything.", "sources": []}]}]}
+    got = shots.build(reply(), s, PACK, [(0, 3), (3, 6)])
+    assert len(got) == 1 and got[0]["end"] == 6 and got[0]["kind"] == "title"
+
+
+def test_a_footage_shot_needs_something_to_search_for():
+    assert shots.problem({"kind": "footage", "search": "container ship at sea"}, PACK) is None
+    assert shots.problem({"kind": "footage"}, PACK)
+
+
 def test_a_gap_in_the_plan_is_filled_by_the_sentences_own_evidence_not_left_blank():
     got = shots.build(reply(CHART, ASK), SCRIPT, PACK, [(0, 3), (3, 6), (6, 9), (9, 10)])
     assert [s["kind"] for s in got] == ["chart", "document", "question"]

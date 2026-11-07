@@ -97,13 +97,19 @@ question(s,e){
   const a=el('div','ask',e,s.text);if(s.text.length>90)a.style.fontSize='58px';
   return{imgs:[],update(t){const o=ease(ramp(t,s.start+.05,.35)),z=ease(clamp((t-s.start)/(s.end-s.start+FADE)));a.style.opacity=o;a.style.transform=`scale(${lerp(.99,1.03,z)})`}}},
 
+title(s,e){return KINDS.question(s,e)},
+
+footage(s,e){
+  const img=new Image();img.className='pic';e.appendChild(img);credit(e,s.credit||'');
+  return{imgs:[],async frame(t){const n=s.clip_frames,f=Math.floor((t-s.start)*30),per=2*(n-1)||1,m=f%per,i=(m<n?m:per-m)+1,src=`${s.clip}/${String(i).padStart(5,'0')}.jpg`;if(img.getAttribute('src')!==src){img.src=src;await img.decode()}},update(){}}},
+
 photo(s,e){
   const img=new Image();img.className='pic';e.appendChild(img);
   const chip=s.caption?el('div','chip dark',e,s.caption):null;credit(e,s.credit||'');
   return{imgs:[[img,s.image]],update(t){const nw=img.naturalWidth||1920,nh=img.naturalHeight||1080,cover=Math.max(1920/nw,1080/nh),z=ease(clamp((t-s.start)/(s.end-s.start+FADE))),k=cover*lerp(1.02,1.1,z);
     img.style.transform=`translate3d(${960-nw*k/2}px,${540-nh*k/2}px,0) scale(${k})`;if(chip)show(chip,t,s.start+.3,12,96,84)}}}
 };
-const PAPER_KINDS=new Set(['chart','document','stat','question']);
+const PAPER_KINDS=new Set(['chart','document','stat','question','title']);
 FILM.shots.forEach((s,i)=>{const e=el('div','scene'+(PAPER_KINDS.has(s.kind)?' paper':''),stage);e.style.zIndex=i;scenes.push({s,e,...KINDS[s.kind](s,e)})});
 const DUR=FILM.seconds;
 window.ready=(async()=>{await Promise.all(['500 40px "Barlow Condensed"','600 40px "Barlow Condensed"','700 40px "Barlow Condensed"','400 40px "Source Serif 4"','700 40px "Source Serif 4"'].map(f=>document.fonts.load(f)));await document.fonts.ready;return true})();
@@ -112,7 +118,7 @@ window.seek=async t=>{
     if(!on){if(c.e.style.display!=='none'){c.e.style.display='none';if(t>=s.end+FADE)c.imgs.forEach(([im])=>im.removeAttribute('src'))}continue}
     c.e.style.display='block';
     for(const[im,src]of c.imgs)if(!im.getAttribute('src')){im.src=src;await im.decode()}
-    c.e.style.opacity=i?ease(ramp(t,s.start,FADE)):1;c.update(t)}
+    if(c.frame)await c.frame(t);c.e.style.opacity=i?ease(ramp(t,s.start,FADE)):1;c.update(t)}
   document.getElementById('black').style.opacity=ease(ramp(t,DUR+.1,.6));
 };
 </script></body></html>
