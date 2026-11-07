@@ -1,0 +1,131 @@
+"""Shots to film: a page draws each frame on demand, chunks of frames become video files, and voice goes on last.
+A chunk that exists is never drawn again, so a restart loses a minute of film at most. No GPU: everything drawn is 2D."""
+import json
+import math
+import subprocess
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageFilter
+
+from studio.core import jsonio, runtime
+from studio.core.errors import CheckFailed
+
+FPS = 30
+TAIL = .8  # the fade after the last word
+CHUNK = 1800  # frames: a minute of film, and a fresh browser each time so memory can't creep
+PAGE = Path(__file__).parent / "page"
+LOUDNESS = "loudnorm=I=-15:TP=-1.5:LRA=7"
+
+
+def _ff() -> str:
+    import imageio_ffmpeg  # only the machines that render have it
+    return imageio_ffmpeg.get_ffmpeg_exe()
+
+
+def frames(seconds: float) -> int:
+    return math.ceil((seconds + TAIL) * FPS)
+
+
+def chunks(total: int, size: int = CHUNK) -> list[tuple[int, int]]:
+    return [(i, min(i + size, total)) for i in range(0, total, size)]
+
+
+def _paper() -> Path:
+    """Quiet, warm paper: made once. An earlier, stronger version looked like clouds."""
+    path = runtime.cfg().data_dir / "cache" / "paper.jpg"
+    if path.exists():
+        return path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    rng = np.random.default_rng(7)
+    h, w = 1200, 2134
+
+    def blur(size, sigma):
+        noise = Image.fromarray((rng.random(size) * 255).astype(np.uint8)).resize((w, h), Image.BICUBIC).filter(ImageFilter.GaussianBlur(sigma))
+        return np.asarray(noise, dtype=np.float32) / 255 - .5
+    base = np.full((h, w), 226.0) + blur((h // 90, w // 90), 30) * 7 + blur((h // 12, w // 12), 5) * 5 + blur((h // 3, w // 3), 1.2) * 7 + (rng.random((h, w)) - .5) * 6
+    y, x = np.mgrid[0:h, 0:w]
+    base -= (((x - w / 2) / (w / 2)) ** 2 + ((y - h / 2) / (h / 2)) ** 2) * 10
+    Image.fromarray(np.stack([base, base * .975, base * .93], axis=2).clip(0, 255).astype(np.uint8)).save(path, quality=92)
+    return path
+
+
+def film_data(plan: dict, pack: list[dict]) -> dict:
+    """What the page needs: the plan, with each cited fact's own words and source written in."""
+    facts = {e["id"]: e for e in pack}
+    out = []
+    for s in plan["shots"]:
+        s = dict(s)
+        if s["kind"] == "document":
+            f = facts[s["fact"]]
+            s.update({"quote": f["quote"], "source": f["source"], "url": f["url"]})
+        elif s["kind"] == "stat":
+            s["source"] = facts[s["fact"]]["source"]
+        elif s["kind"] == "chart":
+            names = dict.fromkeys(facts[b["fact"]]["source"] for b in s["bars"] if b.get("fact") in facts)
+            s["source"] = "; ".join(names)
+        out.append(s)
+    return {"seconds": plan["seconds"], "shots": out}
+
+
+def build_page(wd: Path, plan: dict, pack: list[dict]) -> Path:
+    html = (PAGE / "reel.html").read_text(encoding="utf-8")
+    html = html.replace("__FILM__", json.dumps(film_data(plan, pack))).replace("FONTS/", (PAGE / "fonts").as_uri() + "/").replace("url(PAPER)", f"url({_paper().as_uri()})")
+    page = wd / "reel.html"
+    page.write_text(html, encoding="utf-8")
+    return page
+
+
+def _draw(page_file: Path, first: int, last: int, out: Path) -> None:
+    from playwright.sync_api import sync_playwright  # only the machines that render have it
+
+    temp = out.with_suffix(".part.mp4")
+    enc = subprocess.Popen([_ff(), "-y", "-loglevel", "error", "-f", "image2pipe", "-framerate", str(FPS), "-c:v", "mjpeg", "-i", "-",
+                            "-vf", "noise=alls=2:allf=t,format=yuv420p", "-c:v", "libx264", "-crf", "18", "-preset", "medium", "-threads", "2", str(temp)], stdin=subprocess.PIPE)
+    errors = []
+    try:
+        with sync_playwright() as pw:
+            b = pw.chromium.launch(headless=True, args=["--disable-gpu", "--allow-file-access-from-files"])
+            page = b.new_page(viewport={"width": 1920, "height": 1080})
+            page.on("pageerror", lambda e: errors.append(str(e)[:300]))
+            page.goto(page_file.as_uri(), timeout=120000)
+            page.evaluate("window.ready")
+            for i in range(first, last):
+                page.evaluate(f"window.seek({i / FPS})")
+                enc.stdin.write(page.screenshot(type="jpeg", quality=95))
+                if errors:
+                    raise CheckFailed(f"the film page failed at frame {i}: {errors[0]}")
+            b.close()
+    finally:
+        enc.stdin.close()
+        enc.wait()
+    if enc.returncode:
+        raise CheckFailed(f"the encoder stopped on chunk {first}")
+    temp.replace(out)
+
+
+def assemble(wd: Path, parts: list[Path], voice: Path, out: Path) -> None:
+    listing = wd / "render" / "parts.txt"
+    listing.write_text("".join(f"file '{p.resolve().as_posix()}'\n" for p in parts), encoding="utf-8")
+    subprocess.run([_ff(), "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(listing), "-i", str(voice), "-af", f"{LOUDNESS},apad",
+                    "-c:v", "copy", "-c:a", "aac", "-b:a", "256k", "-ar", "48000", "-shortest", str(out)], check=True)
+
+
+def run(store, p) -> dict:
+    wd = store.workdir(p)
+    plan = jsonio.read(wd / "shots.json", None)
+    pack = jsonio.read(wd / "evidence.json", None)
+    voice = wd / "audio" / "voice.wav"
+    if not plan or pack is None or not voice.exists():
+        raise CheckFailed("the shot plan, evidence or voice is missing")
+    folder = wd / "render"
+    folder.mkdir(exist_ok=True)
+    page = build_page(wd, plan, pack)
+    parts = []
+    for first, last in chunks(frames(plan["seconds"])):
+        part = folder / f"{first:07d}.mp4"
+        if not part.exists():
+            _draw(page, first, last, part)
+        parts.append(part)
+    assemble(wd, parts, voice, wd / "final.mp4")
+    return {"frames": frames(plan["seconds"]), "chunks": len(parts)}

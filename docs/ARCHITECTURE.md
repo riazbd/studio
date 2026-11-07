@@ -19,7 +19,6 @@ The repo holds code and channel config. Everything a machine makes is in `data/`
 ## The tree
 
 ```
-assets/fonts/        fonts for thumbnails
 channels/<slug>/     channel.toml
 deploy/              VPS: systemd units, nginx, the public pages the API audit reads
 docs/                PLAN, this file, runbooks/, research/

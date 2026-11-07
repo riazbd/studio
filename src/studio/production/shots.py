@@ -66,6 +66,14 @@ def sentence_times(script: dict, words: list[dict], seconds: float) -> list[tupl
     return list(zip(starts, starts[1:] + [seconds]))
 
 
+def chapter_starts(script: dict, times: list[tuple[float, float]]) -> list[dict]:
+    out, i = [], 0
+    for c in script["chapters"]:
+        out.append({"title": c["title"], "start": round(times[i][0]) if i < len(times) else 0})
+        i += len(c["sentences"])
+    return out
+
+
 def _backed(shown, fact: dict | None) -> bool:
     if not fact:
         return False
@@ -149,7 +157,7 @@ def run(store, p) -> dict:
     facts = "\n".join(f'{e["id"]}: {e["quote"]}' for e in pack)
     reply = llm.keyed(llm.complete(PROMPT.format(facts=facts, lines=lines), json_schema={}, temperature=0.4, models=MODELS), "shots")
     planned = build(reply, script, pack, times)
-    jsonio.write(wd / "shots.json", {"seconds": voice["seconds"], "shots": planned})
+    jsonio.write(wd / "shots.json", {"seconds": voice["seconds"], "chapters": chapter_starts(script, times), "shots": planned})
     kinds = {}
     for s in planned:
         kinds[s["kind"]] = kinds.get(s["kind"], 0) + 1

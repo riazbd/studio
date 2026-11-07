@@ -100,7 +100,8 @@ def main():
                   "dpkg -s python3-venv >/dev/null 2>&1 || DEBIAN_FRONTEND=noninteractive apt-get install -y -q python3-venv; "
                   f"test -x {DEST}/venv/bin/python || python3 -m venv {DEST}/venv; "
                   f"nice -n 19 {DEST}/venv/bin/pip install -q --upgrade pip; "
-                  f"cd {DEST} && nice -n 19 {DEST}/venv/bin/pip install -q . && echo pip-ok; "
+                  f"cd {DEST} && nice -n 19 {DEST}/venv/bin/pip install -q '.[render]' && echo pip-ok; "
+                  f"test -d {DEST}/browsers || PLAYWRIGHT_BROWSERS_PATH={DEST}/browsers nice -n 19 {DEST}/venv/bin/python -m playwright install --with-deps chromium 2>&1 | tail -1; "
                   # code belongs to root (the services can't rewrite it); only data/, secrets/ and .env belong to the service user
                   f"chown -R root:root {DEST} && chmod -R go-w {DEST} && chown -R {USER}:{USER} {DEST}/data {DEST}/secrets "
                   f"&& chown {USER}:{USER} {DEST}/.env && chmod 600 {DEST}/.env"))

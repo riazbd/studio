@@ -26,7 +26,7 @@ class Settings:
     monthly_modal_usd: float = 30.0
     modal_stop_frac: float = 0.8
     cf_daily_neurons: int = 9000
-    heavy: bool = False  # this machine may render; the VPS never does
+    heavy: bool = False  # this machine may render; on the VPS only the capped producer service does
 
 
 def _parse_env(path: Path) -> dict[str, str]:

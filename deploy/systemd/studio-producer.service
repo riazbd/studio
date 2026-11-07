@@ -1,5 +1,5 @@
 [Unit]
-Description=Studio producer (orchestrates the videos; heavy work runs elsewhere)
+Description=Studio producer (makes the videos, at the lowest priority so the websites on this server never notice)
 After=network-online.target
 Wants=network-online.target
 
@@ -8,14 +8,14 @@ User=story
 Group=story
 WorkingDirectory=/opt/studio
 EnvironmentFile=/opt/studio/.env
-Environment=PYTHONUNBUFFERED=1 STUDIO_ENV=/opt/studio/.env STUDIO_ROOT=/opt/studio
+Environment=PYTHONUNBUFFERED=1 STUDIO_ENV=/opt/studio/.env STUDIO_ROOT=/opt/studio STUDIO_HEAVY=1 PLAYWRIGHT_BROWSERS_PATH=/opt/studio/browsers
 ExecStart=/opt/studio/venv/bin/python -m studio produce
 Restart=always
 RestartSec=60
 Nice=19
 IOSchedulingClass=idle
 CPUQuota=100%
-MemoryMax=2G
+MemoryMax=3G
 
 [Install]
 WantedBy=multi-user.target

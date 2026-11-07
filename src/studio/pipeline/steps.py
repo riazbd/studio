@@ -5,7 +5,8 @@ format fails closed: nothing reaches the upload."""
 from dataclasses import dataclass
 from typing import Callable
 
-from studio.production import check, voice
+from studio.packaging import package
+from studio.production import assets, check, render, shots, thumb, voice
 from studio.publishing import approval
 from studio.writing import evidence, script
 
@@ -35,6 +36,11 @@ REGISTRY: dict[str, Format] = {
         Step("evidence", evidence.run),
         Step("script", script.run),
         Step("voice", voice.run),
+        Step("shots", shots.run),
+        Step("assets", assets.run),
+        Step("render", render.run, heavy=True),
+        Step("thumb", thumb.run),
+        Step("package", package.run),
         Step("check", check.run, heavy=True),
         Step("upload", approval.upload_private),
     )),
