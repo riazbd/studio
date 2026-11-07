@@ -1,7 +1,9 @@
 """Deploy to the VPS over SSH: /opt/studio, a venv, the systemd units, .env and the channels' YouTube tokens.
 
-    VPS_HOST=... VPS_PASS=... python deploy/deploy.py            # code + units + .env, restarts the services
-    VPS_HOST=... VPS_PASS=... python deploy/deploy.py --no-start # install but leave the services stopped
+    VPS_HOST=... python deploy/deploy.py            # code + units + .env if there is one here, restarts the services
+    VPS_HOST=... python deploy/deploy.py --no-start # install but leave the services stopped
+
+Signs in with VPS_KEY if set, then VPS_PASS, then this machine's own SSH key. CI has no .env, so the server keeps its own.
 
 Never touches anything outside /opt/studio, its public pages, its own units and its own nginx file. The VPS only orchestrates: it never renders.
 """
@@ -56,6 +58,16 @@ def bundle() -> bytes:
     return buf.getvalue()
 
 
+def _env_file():
+    return next((p for p in (ROOT / ".env.server", ROOT / ".env") if p.exists()), None)
+
+
+def _auth() -> dict:
+    if os.environ.get("VPS_KEY"):
+        return {"key_filename": os.environ["VPS_KEY"], "look_for_keys": False, "allow_agent": False}
+    return {"password": os.environ["VPS_PASS"]} if os.environ.get("VPS_PASS") else {}
+
+
 def _connect() -> paramiko.SSHClient:
     """Pin the VPS host key on first use (deploy/.known_hosts, gitignored) and refuse a changed key after that."""
     ssh = paramiko.SSHClient()
@@ -65,7 +77,7 @@ def _connect() -> paramiko.SSHClient:
         ssh.set_missing_host_key_policy(paramiko.RejectPolicy())
     else:
         ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-    ssh.connect(os.environ["VPS_HOST"], username=os.environ.get("VPS_USER", "root"), password=os.environ["VPS_PASS"], timeout=30)
+    ssh.connect(os.environ["VPS_HOST"], username=os.environ.get("VPS_USER", "root"), timeout=30, **_auth())
     if not known.exists():
         ssh.save_host_keys(str(known))
     return ssh
@@ -77,13 +89,14 @@ def main():
     sftp = ssh.open_sftp()
     with sftp.open("/tmp/studio.tar.gz", "wb") as f:
         f.write(bundle())
-    env = (ROOT / ".env.server") if (ROOT / ".env.server").exists() else (ROOT / ".env")
-    with sftp.open("/tmp/studio.env", "wb") as f:
-        sftp.chmod("/tmp/studio.env", 0o600)  # before any secret is written
-        f.write(env.read_bytes())
+    env = _env_file()
+    if env:
+        with sftp.open("/tmp/studio.env", "wb") as f:
+            sftp.chmod("/tmp/studio.env", 0o600)  # before any secret is written
+            f.write(env.read_bytes())
     print(sh(ssh, f"id {USER} >/dev/null 2>&1 || useradd --system --home-dir {DEST} --shell /usr/sbin/nologin {USER}; "
                   f"mkdir -p {DEST}/data {DEST}/secrets/youtube && rm -rf {DEST}/src {DEST}/build {DEST}/deploy {DEST}/docs {DEST}/tests {DEST}/channels && tar -xzf /tmp/studio.tar.gz -C {DEST} && rm /tmp/studio.tar.gz; "
-                  f"install -m 600 -o {USER} -g {USER} /tmp/studio.env {DEST}/.env; rm -f /tmp/studio.env; "
+                  f"if [ -f /tmp/studio.env ]; then install -m 600 -o {USER} -g {USER} /tmp/studio.env {DEST}/.env; rm -f /tmp/studio.env; fi; "
                   "dpkg -s python3-venv >/dev/null 2>&1 || DEBIAN_FRONTEND=noninteractive apt-get install -y -q python3-venv; "
                   f"test -x {DEST}/venv/bin/python || python3 -m venv {DEST}/venv; "
                   f"nice -n 19 {DEST}/venv/bin/pip install -q --upgrade pip; "
