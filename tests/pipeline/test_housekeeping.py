@@ -59,3 +59,21 @@ def test_the_summary_goes_once_a_day_and_names_every_channel(store, monkeypatch)
     assert housekeeping.summary([store.channel], SATURDAY) is True
     assert housekeeping.summary([store.channel], SATURDAY) is False
     assert store.channel.name in sent[0] and "1 waiting for approval" in sent[0]
+
+
+def test_channel_numbers_are_fetched_at_most_every_six_hours_and_a_failure_changes_nothing(store, monkeypatch):
+    from studio.core import jsonio
+    from studio.providers import youtube
+    calls = []
+    monkeypatch.setattr(youtube, "channel_stats", lambda ch: calls.append(ch.slug) or {"subscribers": 120, "views": 4500, "videos": 3})
+    housekeeping.stats(store.channel, SATURDAY)
+    housekeeping.stats(store.channel, SATURDAY + timedelta(hours=5))
+    assert calls == [store.channel.slug]
+    saved = jsonio.read(store.channel.data / "stats.json", {})
+    assert saved["subscribers"] == 120 and saved["at"] == SATURDAY.isoformat(timespec="seconds")
+
+    def boom(ch):
+        raise RuntimeError("quota")
+    monkeypatch.setattr(youtube, "channel_stats", boom)
+    housekeeping.stats(store.channel, SATURDAY + timedelta(hours=7))
+    assert jsonio.read(store.channel.data / "stats.json", {})["subscribers"] == 120

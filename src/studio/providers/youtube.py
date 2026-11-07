@@ -81,6 +81,14 @@ def make_public(channel: Channel, video_id: str) -> None:
         raise RuntimeError(f"{video_id} is still {got} after asking for public")
 
 
+def channel_stats(channel: Channel) -> dict:
+    """The channel's own public numbers: one unit of quota."""
+    it = _service(channel).channels().list(part="snippet,statistics", mine=True).execute()["items"][0]
+    st = it["statistics"]
+    return {"title": it["snippet"]["title"], "subscribers": int(st.get("subscriberCount", 0)), "views": int(st.get("viewCount", 0)),
+            "videos": int(st.get("videoCount", 0)), "thumb": it["snippet"].get("thumbnails", {}).get("default", {}).get("url", "")}
+
+
 def delete(channel: Channel, video_id: str) -> None:
     _service(channel).videos().delete(id=video_id).execute()
 

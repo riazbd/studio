@@ -1,8 +1,12 @@
-"""What the owner sees: what the machine is doing now and why, each film on its way through the line, what waits
-for approval, which subjects come next, and how much free credit is left. Everything shown is read from files the
-line already writes; the page never changes anything by itself."""
+"""The owner's studio: a menu of five pages over the files the line already writes. Nothing here calls an API or
+changes anything; the buttons post to the app, which does.
+
+  dashboard   the channel's numbers, the film being made, what waits for approval, the next subjects
+  content     every film with its status
+  production  each film in the making, step by step
+  topics      the subjects the data picked, with their measurements
+  system      free credit, quotas, and what the machine last decided"""
 import html
-import math
 from datetime import datetime, timedelta, timezone
 
 from studio.core import channel as channels
@@ -13,14 +17,18 @@ from studio.production import render
 
 BD = timezone(timedelta(hours=6), "BST")
 _DIGITS = str.maketrans("0123456789", "০১২৩৪৫৬৭৮৯")
-_MONTHS = ("জানুয়ারি", "ফেব্রুয়ারি", "মার্চ", "এপ্রিল", "মে", "জুন", "জুলাই", "আগস্ট", "সেপ্টেম্বর", "অক্টোবর", "নভেম্বর", "ডিসেম্বর")
+_MONTHS = ("জানু", "ফেব্রু", "মার্চ", "এপ্রি", "মে", "জুন", "জুলাই", "আগ", "সেপ্টে", "অক্টো", "নভে", "ডিসে")
 TICK_MINUTES = 10
 MAKING = ("draft", "working")
-NEXT_SHOWN = 8
+PAGES = ("dashboard", "content", "production", "topics", "system")
 
-STEP_NAMES = {"evidence": "তথ্য সংগ্রহ", "script": "স্ক্রিপ্ট", "voice": "ভয়েস", "shots": "দৃশ্যের পরিকল্পনা",
+STEP_NAMES = {"evidence": "তথ্য সংগ্রহ", "script": "স্ক্রিপ্ট", "voice": "ভয়েস", "shots": "দৃশ্য পরিকল্পনা",
               "assets": "ম্যাপ, ছবি, ফুটেজ", "render": "রেন্ডার", "thumb": "থাম্বনেইল", "package": "টাইটেল ও বর্ণনা",
               "check": "শেষ পরীক্ষা", "upload": "প্রাইভেট আপলোড"}
+STATUS = {"draft": ("তৈরি হচ্ছে", "blue"), "working": ("তৈরি হচ্ছে", "blue"), "ready": ("অনুমোদন বাকি", "amber"),
+          "published": ("প্রকাশিত", "green"), "held": ("আটকে আছে", "red"), "dropped": ("বাদ", "grey")}
+
+# ---- small helpers ------------------------------------------------------------------------------------------------
 
 
 def esc(s) -> str:
@@ -31,89 +39,106 @@ def bn(n) -> str:
     return str(n).translate(_DIGITS)
 
 
+def num(n) -> str:
+    """Grouped the way Bangladesh writes numbers: 9,87,654."""
+    s = str(int(n))
+    if len(s) > 3:
+        head, tail = s[:-3], s[-3:]
+        groups = []
+        while len(head) > 2:
+            groups.insert(0, head[-2:])
+            head = head[:-2]
+        s = ",".join(([head] if head else []) + groups + [tail])
+    return bn(s)
+
+
 def when(iso: str, now: datetime) -> str:
-    """Bangladesh time, with the date only when it is not today."""
     t = datetime.fromisoformat(iso).astimezone(BD)
     clock = bn(t.strftime("%H:%M"))
-    if t.date() == now.astimezone(BD).date():
-        return clock
-    return f"{bn(t.day)} {_MONTHS[t.month - 1]} {clock}"
+    return clock if t.date() == now.astimezone(BD).date() else f"{bn(t.day)} {_MONTHS[t.month - 1]}, {clock}"
 
-
-# ---- the state sentence -------------------------------------------------------------------------------------------
-
-def state(plan: str | None, making: list) -> tuple[str, str, str]:
-    """(tone, headline, explanation) for what the planner last decided."""
-    if making:
-        p = making[0]
-        if p.note.startswith("waiting"):
-            return "wait", "ভিডিও তৈরি থেমে আছে, অপেক্ষা করছে", "ফ্রি সীমা ফিরলে নিজে থেকে আবার চলবে। কারণ নিচে ভিডিওর ঘরে লেখা আছে।"
-        if p.note:
-            return "bad", "একটা ধাপ ঠিকমতো হয়নি, আবার চেষ্টা করছে", "কী হয়েছে আর কখন আবার চেষ্টা হবে, নিচে ভিডিওর ঘরে লেখা আছে।"
-        return "live", "একটা ভিডিও তৈরি হচ্ছে", "কোন ধাপে আছে নিচে দেখুন। প্রতিটা ধাপ শেষ হলে এই পাতা নিজে থেকে বদলায়।"
-    if plan is None:
-        return "wait", "এখনো একবারও চেক হয়নি", "সার্ভার প্রতি ১০ মিনিটে দেখে নতুন ভিডিও শুরু করা যায় কিনা।"
-    if plan.startswith("waiting"):
-        if "quota" in plan.lower():
-            return "wait", "অপেক্ষা: আজকের ফ্রি কোটা শেষ", "কোটা বাংলাদেশ সময় দুপুর ২টার দিকে ফেরে। তখন নিজে থেকে নতুন ভিডিও শুরু হবে, আপনার কিছু করতে হবে না।"
-        return "wait", "অপেক্ষা করছে", "যা দরকার তা পাওয়া গেলেই নিজে থেকে শুরু হবে।"
-    if plan == "enough waiting":
-        return "wait", "আপনার অনুমোদনের জন্য ৪টা ভিডিও জমে আছে", "এগুলো দেখে প্রকাশ বা বাদ না দেওয়া পর্যন্ত নতুন ভিডিও শুরু হবে না।"
-    if plan.startswith("no niche"):
-        return "bad", "এই মাসে কোনো নিশ পরীক্ষায় পাস করেনি", "যে নিশ ডেটায় প্রমাণ দেয় না, তাতে ভিডিও বানানো হয় না। পরের মাসে আবার পরীক্ষা হবে।"
-    if plan == "nothing to make":
-        return "wait", "এখন বানানোর মতো নতুন বিষয় নেই", "বিষয়ের তালিকা সপ্তাহে একবার নতুন করে খোঁজা হয়।"
-    if plan.startswith("started") or plan == "busy":
-        return "live", "নতুন ভিডিও শুরু হয়েছে", "কোন ধাপে আছে নিচে দেখুন।"
-    return "wait", plan, ""
-
-
-def _now_panel(ch, last: dict, making: list, now: datetime) -> str:
-    plan = (last.get("plans") or {}).get(ch.slug) if last else None
-    tone, head, why = state(plan, making)
-    if last.get("at"):
-        nxt = (datetime.fromisoformat(last["at"]) + timedelta(minutes=TICK_MINUTES)).isoformat()
-        seen = f'শেষবার দেখা হয়েছে {when(last["at"], now)}-এ, পরের বার {when(nxt, now)}-এ।'
-    else:
-        seen = "এখনো একবারও চেক হয়নি।"
-    raw = f'<p class="raw">{esc(plan)}</p>' if plan and tone != "live" else ""
-    return f"""<div class="now {tone}"><span class="lamp" aria-hidden="true"></span>
-<div><h2>{esc(head)}</h2><p>{esc(why)}</p><p class="seen">{seen}</p>{raw}</div></div>"""
-
-
-# ---- one film on its way through the line -------------------------------------------------------------------------
 
 def _clock(seconds) -> str:
     m, s = divmod(int(round(seconds or 0)), 60)
-    return f"{bn(m)} মিনিট {bn(s)} সেকেন্ড"
+    return f"{bn(m)}:{bn(f'{s:02d}')}"
+
+
+def chip(text: str, tone: str) -> str:
+    return f'<span class="chip {tone}">{esc(text)}</span>'
+
+
+def _title(p) -> str:
+    return p.steps.get("package", {}).get("title") or p.steps.get("script", {}).get("title") or p.title or p.id
+
+
+def _order(p) -> list[str]:
+    return (formats.REGISTRY.get(p.format) or formats.REGISTRY["explainer"]).order
+
+
+# ---- what the machine is doing --------------------------------------------------------------------------------------
+
+
+def state(plan: str | None, making: list) -> tuple[str, str]:
+    """(tone, a few words) for the top bar."""
+    if making:
+        p = making[0]
+        if p.note.startswith("waiting"):
+            return "amber", "থেমে আছে: ফ্রি সীমা"
+        if p.note:
+            return "red", "একটা ধাপে সমস্যা"
+        step = next((s for s in _order(p) if s not in p.steps), None)
+        return "green", f"চলছে: {STEP_NAMES.get(step, step)}" if step else "চলছে"
+    if plan is None:
+        return "grey", "এখনো চেক হয়নি"
+    if plan.startswith("waiting"):
+        return "amber", "অপেক্ষা: আজকের কোটা শেষ" if "quota" in plan.lower() else "অপেক্ষা"
+    if plan == "enough waiting":
+        return "amber", "অনুমোদনের অপেক্ষায় ৪টা"
+    if plan.startswith("no niche"):
+        return "red", "কোনো নিশ পাস করেনি"
+    if plan == "nothing to make":
+        return "grey", "নতুন বিষয় নেই"
+    if plan.startswith("started") or plan == "busy":
+        return "green", "নতুন ভিডিও শুরু"
+    return "grey", plan[:40]
+
+
+def _resume(plan: str | None, now: datetime) -> str:
+    """When a quota wait ends: Google's day turns at midnight Pacific, 14:00 in Bangladesh."""
+    if not plan or not plan.startswith("waiting") or "quota" not in plan.lower():
+        return ""
+    t = now.astimezone(BD).replace(hour=14, minute=0, second=0, microsecond=0)
+    if t <= now:
+        t += timedelta(days=1)
+    return f"আবার শুরু {when(t.isoformat(), now)}"
+
+
+# ---- one film ------------------------------------------------------------------------------------------------------
 
 
 def detail(name: str, r: dict) -> str:
-    """What a finished step found, in a few words."""
     g = r.get
     if name == "evidence" and "facts" in r:
         return f"{bn(g('facts'))}টা তথ্য, {bn(g('sources', 0))}টা উৎস"
     if name == "script" and "attempts" in r:
-        cut = f", {bn(g('cut'))}টা বাক্য বাদ" if g("cut") else ""
-        return f"{bn(g('attempts'))} বারের চেষ্টায় পাস{cut}"
+        return f"{bn(g('attempts'))} বারে পাস" + (f", {bn(g('cut'))} বাক্য বাদ" if g("cut") else "")
     if name == "voice" and "seconds" in r:
-        return f"{_clock(g('seconds'))}, {bn(g('words', 0))} শব্দ"
+        return f"{_clock(g('seconds'))} মিনিট, {num(g('words', 0))} শব্দ"
     if name == "shots" and "shots" in r:
         return f"{bn(g('shots'))}টা দৃশ্য"
     if name == "assets" and "maps" in r:
-        gone = f", {bn(g('replaced'))}টা বাদ" if g("replaced") else ""
-        return f"ম্যাপ {bn(g('maps'))}, ছবি {bn(g('photos', 0))}, ফুটেজ {bn(g('footage', 0))}{gone}"
+        return f"ম্যাপ {bn(g('maps'))}, ছবি {bn(g('photos', 0))}, ফুটেজ {bn(g('footage', 0))}" + (f", {bn(g('replaced'))} বাদ" if g("replaced") else "")
     if name == "render" and "chunks" in r:
-        return f"{bn(g('chunks'))} অংশ, সব জোড়া হয়েছে"
+        return f"{bn(g('chunks'))} অংশ"
     if name == "check" and "lufs" in r:
-        return f"শব্দ {bn(g('lufs'))} LUFS, দৈর্ঘ্য {_clock(g('seconds'))}"
+        return f"{bn(g('lufs'))} LUFS, {_clock(g('seconds'))}"
     if name == "upload" and g("video_id"):
-        return "YouTube-এ প্রাইভেট আছে"
+        return "YouTube-এ প্রাইভেট"
     return ""
 
 
 def progress(name: str, wd) -> tuple[int, int] | None:
-    """(done, total) inside the running step, for the two steps that take hours."""
+    """(done, total) inside the two steps that take hours."""
     plan = jsonio.read(wd / "shots.json", None)
     if not plan:
         return None
@@ -123,254 +148,345 @@ def progress(name: str, wd) -> tuple[int, int] | None:
         return min(done, total), total
     if name == "assets":
         need = [s for s in plan["shots"] if s["kind"] in ("map", "photo", "footage")]
-        done = [s for s in need if s.get("gone") or s.get("plate") or s.get("image") or s.get("clip")]
-        return len(done), len(need)
+        return len([s for s in need if s.get("gone") or s.get("plate") or s.get("image") or s.get("clip")]), len(need)
     return None
 
 
-def _progress_text(name: str, done: int, total: int) -> str:
-    if name == "render":
-        return f"{bn(total)} অংশের {bn(done)}টা রেন্ডার হয়েছে (প্রতি অংশ এক মিনিটের ভিডিও)"
-    return f"{bn(total)}টা দৃশ্যের {bn(done)}টার ছবি খোঁজা হয়েছে"
+def _bar(name: str, got) -> str:
+    if not got or not got[1]:
+        return ""
+    pct = round(100 * got[0] / got[1])
+    unit = "অংশ" if name == "render" else "দৃশ্য"
+    return (f'<div class="bar-row"><div class="meter" role="progressbar" aria-valuenow="{pct}" aria-valuemin="0" aria-valuemax="100">'
+            f'<span style="width:{pct}%"></span></div><span class="num">{bn(got[0])}/{bn(got[1])} {unit}</span></div>')
 
 
-def _order(p) -> list[str]:
-    return (formats.REGISTRY.get(p.format) or formats.REGISTRY["explainer"]).order
-
-
-def _title(p) -> str:
-    return p.steps.get("package", {}).get("title") or p.steps.get("script", {}).get("title") or p.title or p.id
-
-
-def _film(store, p, now: datetime) -> str:
+def _film(store, p, now: datetime, full: bool) -> str:
     order = _order(p)
     current = next((s for s in order if s not in p.steps), None)
+    done = sum(s in p.steps for s in order)
     cells = []
     for n, name in enumerate(order, 1):
-        if name in p.steps:
-            cls, info = "done", detail(name, p.steps[name])
-        elif name == current:
-            cls, info = "now", "চলছে"
-        else:
-            cls, info = "todo", ""
-        cells.append(f'<li class="step {cls}"><span class="n">{bn(n)}</span><b>{STEP_NAMES.get(name, name)}</b>'
-                     f'<small>{esc(info)}</small></li>')
-    done = len([s for s in order if s in p.steps])
-    bar = ""
+        cls = "done" if name in p.steps else "now" if name == current else "todo"
+        info = detail(name, p.steps[name]) if name in p.steps else ("চলছে" if cls == "now" else "")
+        cells.append(f'<li class="step {cls}"><span class="n">{bn(n)}</span><b>{STEP_NAMES.get(name, name)}</b><small>{esc(info)}</small></li>')
     got = progress(current, store.workdir(p)) if current else None
-    if got and got[1]:
-        pct = round(100 * got[0] / got[1])
-        bar = (f'<div class="meter" role="progressbar" aria-valuenow="{pct}" aria-valuemin="0" aria-valuemax="100">'
-               f'<span style="width:{pct}%"></span></div><p class="hint">{_progress_text(current, *got)}</p>')
     note = ""
     if p.note:
-        again = f" আবার চেষ্টা হবে {when(p.retry_after, now)}-এ।" if p.retry_after else ""
-        note = f'<p class="problem">{esc(p.note)}{esc(again)}</p>'
-    script_title = p.steps.get("script", {}).get("title")
-    subject = f'<p class="hint">বিষয়: {esc(p.topic.get("name", p.id))}</p>' if script_title else ""
-    why = f'<p class="why">কেন এই বিষয়: {esc(p.topic["why"])}</p>' if p.topic.get("why") else ""
-    started = f'শুরু {when(p.created, now)}-এ। ' if p.created else ""
-    return f"""<article class="film"><header><h3>{esc(_title(p))}</h3>{subject}{why}
-<p class="hint">{started}{bn(len(order))} ধাপের {bn(done)}টা শেষ।</p></header>
-<ol class="strip">{''.join(cells)}</ol>{bar}{note}</article>"""
+        again = f" আবার চেষ্টা {when(p.retry_after, now)}" if p.retry_after else ""
+        note = f'<p class="alert">{esc(p.note)}<b>{esc(again)}</b></p>'
+    meta = f'ধাপ {bn(done)}/{bn(len(order))}' + (f' · শুরু {when(p.created, now)}' if p.created else "")
+    why = f'<p class="sub">{esc(p.topic.get("why", ""))}</p>' if full and p.topic.get("why") else ""
+    strip = f'<ol class="strip">{"".join(cells)}</ol>' if full else ""
+    now_step = (f'<p class="current">এখন: <b>{STEP_NAMES.get(current, current)}</b></p>' if current and not full else "")
+    return f"""<div class="film"><div class="film-head"><div><h3>{esc(_title(p))}</h3>{why}</div><span class="muted num">{meta}</span></div>
+{now_step}{strip}{_bar(current, got)}{note}</div>"""
 
 
-# ---- waiting for the owner ----------------------------------------------------------------------------------------
+def _thumb(store, p) -> str:
+    key = f"{store.channel.slug}/{p.id}"
+    if (store.workdir(p) / "thumb.jpg").exists():
+        return f'<img class="thumb" src="v/{key}/thumb.jpg" alt="" loading="lazy">'
+    return '<span class="thumb empty" aria-hidden="true"></span>'
 
-def _key(store, p) -> str:
-    return f"{store.channel.slug}/{p.id}"
 
-
-def _ready(store, p) -> str:
-    key = _key(store, p)
+def _approval(store, p) -> str:
+    key = f"{store.channel.slug}/{p.id}"
     wd = store.workdir(p)
     poster = f' poster="v/{key}/thumb.jpg"' if (wd / "thumb.jpg").exists() else ""
     player = (f'<video controls preload="metadata"{poster} src="v/{key}/final.mp4"></video>' if (wd / "final.mp4").exists()
-              else '<p class="hint">এই ভিডিওর ফাইল এই সার্ভারে নেই।</p>')
-    error = f'<p class="problem">{esc(p.note)}</p>' if p.note else ""
-    why = f'<p class="why">কেন এই বিষয়: {esc(p.topic.get("why", ""))}</p>' if p.topic.get("why") else ""
+              else '<div class="novideo">ভিডিও ফাইল এই সার্ভারে নেই</div>')
+    error = f'<p class="alert">{esc(p.note)}</p>' if p.note else ""
     secs = p.steps.get("check", {}).get("seconds")
-    length = f'<p class="hint">দৈর্ঘ্য {_clock(secs)}</p>' if secs else ""
-    return f"""<article class="ready"><div class="screen">{player}</div>
-<div class="decide"><h3>{esc(_title(p))}</h3>{why}{length}{error}
-<form method="post" action="approve/{key}" data-confirm="এই ভিডিও এখনই সবার জন্য প্রকাশ হবে।"><button class="go">প্রকাশ করুন</button></form>
-<form class="no" method="post" action="reject/{key}" data-confirm="এই ভিডিও বাদ দেবেন? YouTube থেকে মুছে যাবে।">
-<input name="reason" required placeholder="কেন বাদ? সিস্টেম এটা থেকে শিখবে" aria-label="কেন বাদ"><button>বাদ দিন</button></form>
-</div></article>"""
+    length = f'<span class="muted num">{_clock(secs)}</span>' if secs else ""
+    why = f'<p class="sub">{esc(p.topic["why"])}</p>' if p.topic.get("why") else ""
+    return f"""<div class="approve"><div class="screen">{player}</div><div class="decide">
+<p class="muted small">{esc(store.channel.name)} {length}</p><h3>{esc(_title(p))}</h3>{why}{error}
+<form method="post" action="approve/{key}" data-confirm="এই ভিডিও এখনই সবার জন্য প্রকাশ হবে।"><button class="btn primary wide">প্রকাশ করুন</button></form>
+<form class="reject" method="post" action="reject/{key}" data-confirm="এই ভিডিও বাদ দেবেন? YouTube থেকে মুছে যাবে।">
+<input name="reason" required placeholder="বাদ দেওয়ার কারণ" aria-label="বাদ দেওয়ার কারণ"><button class="btn">বাদ দিন</button></form></div></div>"""
 
 
-# ---- what comes next ----------------------------------------------------------------------------------------------
+# ---- the pages ------------------------------------------------------------------------------------------------------
 
-def _next(ch, films, now: datetime) -> str:
-    found = jsonio.read(runtime.cfg().data_dir / "channels" / ch.slug / "topics.json", None)
+
+def _card(title: str, body: str, extra: str = "", cls: str = "") -> str:
+    return f'<section class="card {cls}"><header><h2>{title}</h2>{extra}</header>{body}</section>'
+
+
+def _empty(text: str) -> str:
+    return f'<p class="empty">{esc(text)}</p>'
+
+
+def _kpis(ch, films, now: datetime) -> str:
+    st = jsonio.read(ch.data / "stats.json", {})
+
+    def tile(label, value, foot=""):
+        return f'<div class="kpi"><span class="label">{label}</span><span class="value num">{value}</span><span class="foot">{foot}</span></div>'
+    have = "subscribers" in st
+    foot = f"YouTube, {when(st['at'], now)}" if have else "YouTube থেকে আসেনি"
+    count = lambda s: sum(p.status == s for p in films)  # noqa: E731
+    return ('<div class="kpis">'
+            + tile("সাবস্ক্রাইবার", num(st["subscribers"]) if have else "—", foot)
+            + tile("মোট ভিউ", num(st["views"]) if have else "—", foot)
+            + tile("প্রকাশিত ভিডিও", num(count("published")), f"YouTube-এ মোট {num(st['videos'])}" if have else "")
+            + tile("অনুমোদন বাকি", num(count("ready")), "আপনার সিদ্ধান্তের অপেক্ষায়" if count("ready") else "")
+            + "</div>")
+
+
+def _topic_rows(ch, films, limit=None) -> tuple[list, dict | None]:
+    found = jsonio.read(ch.data / "topics.json", None)
     if not found:
-        return ('<section class="panel"><h3>পরের বিষয়</h3><p class="hint">বিষয়ের তালিকা এখনো তৈরি হয়নি। '
-                'কোটা ফিরলে প্রথমবার খোঁজা হবে: এই নিশের চ্যানেলগুলোতে কোন ভিডিও স্বাভাবিকের চেয়ে অনেক বেশি চলেছে, তা থেকে।</p></section>')
+        return [], None
     made = {(p.topic.get("name") or "").casefold() for p in films}
     rows = [t for t in found.get("topics", []) + found.get("explore", []) if t.get("name", "").casefold() not in made]
+    return rows[:limit] if limit else rows, found
+
+
+def _measure(t: dict) -> str:
+    g = t.get
+    ratio = f"{bn(g('best_ratio'))}×" if g("best_ratio") else "—"
+    demand = num(g("demand")) if g("demand") is not None else "—"
+    crowd = f"{bn(round(100 * g('crowd')))}%" if g("crowd") is not None else "—"
+    age = f"{bn(g('days_since'))} দিন" if g("days_since") is not None else "—"
+    return (f"<td class='r num'>{bn(g('broke_out', '—'))}</td><td class='r num'>{ratio}</td>"
+            f"<td class='r num'>{demand}</td><td class='r num'>{crowd}</td><td class='r num'>{age}</td>")
+
+
+def _next_table(rows, full: bool) -> str:
     top = max([t.get("score", 0) for t in rows] or [1]) or 1
+    extra = ("<th class='r'>চ্যানেলে হিট</th><th class='r'>সেরা গুণ</th><th class='r'>উইকি ভিউ/মাস</th>"
+             "<th class='r'>ভিড়</th><th class='r'>শেষ হিট</th>") if full else ""
+    head = f"<tr><th>#</th><th>বিষয়</th><th class='r'>স্কোর</th>{extra}</tr>"
+    body = []
+    for i, t in enumerate(rows, 1):
+        bar = f'<div class="meter thin"><span style="width:{max(4, round(100 * t.get("score", 0) / top))}%"></span></div>'
+        angle = f'<span class="sub">{esc(t["angle"])}</span>' if t.get("angle") else ""
+        why = f'<span class="sub why">{esc(t.get("why", ""))}</span>' if full and t.get("why") else ""
+        cells = (f"<td class='num muted'>{bn(i)}</td><td><b>{esc(t['name'])}</b>{angle}{why}</td>"
+                 f"<td class='r num score'>{bn(round(t.get('score', 0), 1))}{bar}</td>")
+        body.append(f"<tr>{cells}{_measure(t) if full else ''}</tr>")
+    return f'<div class="table-wrap"><table class="table">{head}{"".join(body)}</table></div>'
+
+
+def _dashboard(ch, store, films, plan, now) -> str:
+    making = [p for p in films if p.status in MAKING]
+    if making:
+        prod = "".join(_film(store, p, now, full=False) for p in making)
+    else:
+        tone, text = state(plan, making)
+        prod = f'<div class="idle">{chip(text, tone)}<span class="muted">{esc(_resume(plan, now))}</span></div>'
+    rows, found = _topic_rows(ch, films, 5)
+    nxt = _next_table(rows, False) if rows else _empty("তালিকা এখনো তৈরি হয়নি" if not found else "সব বিষয় বানানো হয়ে গেছে")
+    held = [p for p in films if p.status == "held"]
+    held_html = (_card("আটকে আছে", "".join(f'<div class="row"><b>{esc(_title(p))}</b><p class="alert">{esc(p.note)}</p></div>' for p in held), cls="warn")
+                 if held else "")
+    return ('<div class="grid2">' + _card("প্রোডাকশন", prod, '<a class="more" href="?p=production">বিস্তারিত</a>')
+            + _card("পরের বিষয়", nxt, '<a class="more" href="?p=topics">সব দেখুন</a>') + "</div>" + held_html)
+
+
+def _approvals(chans) -> str:
     items = []
-    for t in rows[:NEXT_SHOWN]:
-        width = max(4, round(100 * t.get("score", 0) / top))
-        angle = f'<p class="angle">{esc(t["angle"])}</p>' if t.get("angle") else ""
-        items.append(f'<li><div class="topic"><b>{esc(t["name"])}</b><span class="score" title="স্কোর">{bn(round(t.get("score", 0), 1))}</span></div>'
-                     f'<div class="meter thin"><span style="width:{width}%"></span></div>{angle}<p class="why">{esc(t.get("why", ""))}</p></li>')
-    niche = f'{esc(found["niche"])} নিশ, ' if found.get("niche") else ""
-    body = f'<ol class="topics">{"".join(items)}</ol>' if items else '<p class="hint">তালিকার সব বিষয় বানানো হয়ে গেছে। পরের খোঁজে নতুন আসবে।</p>'
-    return (f'<section class="panel"><h3>পরের বিষয়</h3><p class="hint">{niche}ডেটা থেকে বাছাই, '
-            f'খোঁজা হয়েছে {when(found["at"], now)}-এ। ওপরেরটা আগে বানানো হবে।</p>{body}</section>')
+    for ch in chans:
+        store = ProductionStore(ch)
+        items += [_approval(store, p) for p in store.all() if p.status == "ready"]
+    if not items:
+        return ""
+    return _card(f"অনুমোদনের অপেক্ষায় <span class='count'>{bn(len(items))}</span>", "".join(items), cls="queue")
 
 
-def _niche(now: datetime) -> str:
-    test = jsonio.read(runtime.cfg().data_dir / "discovery" / f"clone_test-{now:%Y-%m}.json", None)
-    if not test:
-        return "এই মাসের নিশ পরীক্ষা এখনো হয়নি। কোটা ফিরলে প্রথমে এটাই হবে।"
-    if test.get("chosen"):
-        return f"এই মাসের নিশ: {esc(test['chosen'])}। পরীক্ষায় অন্য নিশের চেয়ে ভালো ফল দিয়েছে।"
-    return "এই মাসে কোনো নিশ পরীক্ষায় পাস করেনি।"
-
-
-# ---- what is done -------------------------------------------------------------------------------------------------
-
-def _library(store, films, now: datetime) -> str:
+def _content(store, films, now) -> str:
+    if not films:
+        return _card("সব ভিডিও", _empty("এখনো কোনো ভিডিও নেই"))
     rows = []
     for p in sorted(films, key=lambda p: p.created, reverse=True):
-        if p.status == "published":
-            vid = p.steps.get("upload", {}).get("video_id", "")
-            at = p.steps.get("publish", {}).get("at")
-            rows.append(f'<li><span class="tag pub">প্রকাশিত</span><a href="https://youtu.be/{esc(vid)}" target="_blank" rel="noopener">{esc(_title(p))}</a>'
-                        f'<small>{when(at, now) if at else ""}</small></li>')
-        elif p.status == "held":
-            rows.append(f'<li><span class="tag held">আটকে আছে</span><span>{esc(_title(p))}</span><small class="held-why">{esc(p.note)}</small></li>')
-        elif p.status == "dropped":
-            rows.append(f'<li><span class="tag drop">বাদ</span><span>{esc(_title(p))}</span><small>{esc(p.note)}</small></li>')
-    if not rows:
-        return '<section class="panel"><h3>সব ভিডিও</h3><p class="hint">এখনো কোনো ভিডিও প্রকাশ, বাদ বা আটকে যায়নি।</p></section>'
-    return f'<section class="panel"><h3>সব ভিডিও</h3><ul class="library">{"".join(rows)}</ul></section>'
+        label, tone = STATUS[p.status]
+        vid = p.steps.get("upload", {}).get("video_id")
+        link = f'<a href="https://youtu.be/{esc(vid)}" target="_blank" rel="noopener">YouTube</a>' if vid and p.status == "published" else ""
+        secs = p.steps.get("check", {}).get("seconds") or p.steps.get("voice", {}).get("seconds")
+        bad = " bad" if p.status == "held" else ""
+        note = f'<span class="sub{bad}">{esc(p.note)}</span>' if p.note and p.status in ("held", "dropped") else ""
+        rows.append(f"<tr><td class='tcell'>{_thumb(store, p)}</td><td><b>{esc(_title(p))}</b>{note}</td>"
+                    f"<td>{chip(label, tone)}</td><td class='r num'>{_clock(secs) if secs else '—'}</td>"
+                    f"<td class='r num muted'>{when(p.created, now) if p.created else '—'}</td><td class='r'>{link}</td></tr>")
+    table = ("<div class='table-wrap'><table class='table'><tr><th></th><th>ভিডিও</th><th>অবস্থা</th><th class='r'>দৈর্ঘ্য</th>"
+             f"<th class='r'>শুরু</th><th></th></tr>{''.join(rows)}</table></div>")
+    return _card(f"সব ভিডিও <span class='count'>{bn(len(films))}</span>", table)
 
 
-def _credit() -> str:
+def _production(store, films, plan, now) -> str:
+    making = [p for p in films if p.status in MAKING]
+    if not making:
+        tone, text = state(plan, making)
+        return _card("এখন তৈরি হচ্ছে", f'<div class="idle">{chip(text, tone)}<span class="muted">{esc(_resume(plan, now))}</span></div>')
+    return "".join(_card("এখন তৈরি হচ্ছে", _film(store, p, now, full=True)) for p in making)
+
+
+def _topics(ch, films, now) -> str:
+    rows, found = _topic_rows(ch, films)
+    if not found:
+        return _card("টপিক", _empty("তালিকা এখনো তৈরি হয়নি। কোটা ফিরলে প্রথম খোঁজা হবে।"))
+    test = jsonio.read(runtime.cfg().data_dir / "discovery" / f"clone_test-{now:%Y-%m}.json", None)
+    niche = found.get("niche") or (test or {}).get("chosen") or "—"
+    meta = (f'<div class="facts"><div><span class="label">নিশ</span><b>{esc(niche)}</b></div>'
+            f'<div><span class="label">খোঁজা হয়েছে</span><b class="num">{when(found["at"], now)}</b></div>'
+            f'<div><span class="label">চ্যানেল দেখা</span><b class="num">{bn(found.get("channels", "—"))}</b></div>'
+            f'<div><span class="label">বাকি বিষয়</span><b class="num">{bn(len(rows))}</b></div></div>')
+    body = _next_table(rows, True) if rows else _empty("সব বিষয় বানানো হয়ে গেছে")
+    return meta + _card("পরের বিষয়", body, '<span class="muted small">ওপরেরটা আগে বানানো হবে</span>')
+
+
+def _system(chans, last, now) -> str:
     led = runtime.ledger()
     cfg = runtime.cfg()
-    modal = led.modal_left()
-    cf = led.cf_left()
-    return f"""<section class="panel"><h3>ফ্রি সীমা</h3><dl class="credit">
-<div><dt>Modal ক্রেডিট</dt><dd>${bn(f"{modal:.2f}")}</dd><small>এই মাসে বাকি, থামার সীমার আগে</small></div>
-<div><dt>Cloudflare AI</dt><dd>{bn(round(100 * cf / cfg.cf_daily_neurons) if cfg.cf_daily_neurons else 0)}%</dd><small>আজকের বাকি, সকাল ৬টায় নতুন</small></div>
-<div><dt>Gemini ও YouTube</dt><dd>দুপুর ২টা</dd><small>প্রতিদিন এই সময় নতুন কোটা আসে</small></div>
-</dl></section>"""
+    cf_pct = round(100 * led.cf_left() / cfg.cf_daily_neurons) if cfg.cf_daily_neurons else 0
+    modal = bn(f"{led.modal_left():.2f}")
+    quotas = ("<div class='table-wrap'><table class='table'><tr><th>সেবা</th><th class='r'>বাকি</th><th class='r'>নতুন হয়</th></tr>"
+              f"<tr><td><b>Modal</b><span class='sub'>GPU ক্রেডিট, এই মাসে</span></td><td class='r num'>${modal}</td><td class='r muted'>মাসের ১ তারিখ</td></tr>"
+              f"<tr><td><b>Cloudflare AI</b><span class='sub'>দৈনিক সীমা</span></td><td class='r num'>{bn(cf_pct)}%</td><td class='r muted num'>প্রতিদিন ০৬:০০</td></tr>"
+              "<tr><td><b>Gemini</b><span class='sub'>লেখা, বাছাই, ভয়েস</span></td><td class='r muted'>দৈনিক</td><td class='r muted num'>প্রতিদিন ১৪:০০</td></tr>"
+              "<tr><td><b>YouTube API</b><span class='sub'>খোঁজা, আপলোড</span></td><td class='r muted'>দৈনিক</td><td class='r muted num'>প্রতিদিন ১৪:০০</td></tr>"
+              "<tr><td><b>Kaggle GPU</b><span class='sub'>সপ্তাহে ৩০ ঘণ্টা</span></td><td class='r muted'>—</td><td class='r muted'>শনিবার ০৬:০০</td></tr></table></div>")
+    plans = (last.get("plans") or {}) if last else {}
+    decided = "".join(f"<tr><td><b>{esc(c.name)}</b></td><td class='mono small'>{esc(plans.get(c.slug, '—'))}</td></tr>" for c in chans)
+    at = f'শেষ চেক {when(last["at"], now)}, প্রতি {bn(TICK_MINUTES)} মিনিটে' if last.get("at") else "এখনো চেক হয়নি"
+    tick = f"<div class='table-wrap'><table class='table'><tr><th>চ্যানেল</th><th>শেষ সিদ্ধান্ত</th></tr>{decided}</table></div>"
+    return '<div class="grid2">' + _card("ফ্রি সীমা", quotas) + _card("সিস্টেম", tick, f'<span class="muted small num">{at}</span>') + "</div>"
 
 
-# ---- the page -----------------------------------------------------------------------------------------------------
+# ---- frame ----------------------------------------------------------------------------------------------------------
 
-def _channel(ch, last: dict, now: datetime, many: bool, credit: str = "") -> str:
-    store = ProductionStore(ch)
-    films = store.all()
-    making = [p for p in films if p.status in MAKING]
-    ready = [p for p in films if p.status == "ready"]
-    waiting = (f'<section><h3 class="lane">আপনার অনুমোদনের অপেক্ষায় ({bn(len(ready))})</h3>{"".join(_ready(store, p) for p in ready)}</section>'
-               if ready else "")
-    building = (f'<section><h3 class="lane">তৈরি হচ্ছে</h3>{"".join(_film(store, p, now) for p in making)}</section>' if making else "")
-    name = f'<h1 class="chan">{esc(ch.name)}</h1>' if many else ""
-    return f"""<section class="channel" id="{esc(ch.slug)}">{name}{_now_panel(ch, last, making, now)}
-<div class="cols"><div class="main">{waiting}{building}{_next(ch, films, now)}</div>
-<aside>{credit}{_library(store, films, now)}<section class="panel"><h3>নিশ</h3><p class="hint">{_niche(now)}</p></section></aside></div></section>"""
+ICONS = {
+    "dashboard": '<path d="M3 13h8V3H3zm0 8h8v-6H3zm10 0h8V11h-8zm0-18v6h8V3z"/>',
+    "content": '<path d="M4 6h16v12H4z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 9.5v5l4.5-2.5z"/>',
+    "production": '<path d="M4 4h2l2 4h3L9 4h2l2 4h3l-2-4h2l2 4h2V6a2 2 0 0 0-2-2H4zM2 10v8a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-8z"/>',
+    "topics": '<path d="M3 17l6-6 4 4 8-8M15 7h6v6" fill="none" stroke="currentColor" stroke-width="2"/>',
+    "system": '<path d="M4 4h16v6H4zm0 10h16v6H4z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="8" cy="7" r="1.3"/><circle cx="8" cy="17" r="1.3"/>',
+}
+NAMES = {"dashboard": "ড্যাশবোর্ড", "content": "কনটেন্ট", "production": "প্রোডাকশন", "topics": "টপিক", "system": "সিস্টেম"}
 
-
-FONTS = ("https://fonts.googleapis.com/css2?family=Anek+Bangla:wdth,wght@75..125,400..700"
-         "&family=Barlow+Condensed:wght@500;600;700&display=swap")
+FONTS = "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Bengali:wght@400;500;600;700&display=swap"
 
 CSS = """
-:root{--sea:#0e1a2b;--deck:#142338;--rail:#1f3452;--line:#2b4466;--chalk:#e9eef5;--fog:#9fb0c6;--amber:#f2a31c;--amber-hi:#ffc04d;--signal:#e5584c;--tide:#46b38f}
+:root{--bg:#f5f6f8;--surface:#fff;--line:#e3e6eb;--line2:#eef0f3;--ink:#0f1728;--ink2:#344054;--mute:#667085;--brand:#f2a31c;--navy:#0b1f3a;--navy2:#16325c;
+--blue:#2563eb;--blue-bg:#e8effd;--green:#15803d;--green-bg:#e6f4ea;--amber:#b45309;--amber-bg:#fdf1dc;--red:#b42318;--red-bg:#fdecea;--grey:#475467;--grey-bg:#eef0f3}
 *{box-sizing:border-box}
-html{background:var(--sea)}
-body{margin:0;background:var(--sea);color:var(--chalk);font:400 16.5px/1.6 "Anek Bangla",system-ui,sans-serif;font-variation-settings:"wdth" 100}
-a{color:var(--amber)}
-.bar{position:sticky;top:0;z-index:5;background:rgba(14,26,43,.94);backdrop-filter:blur(6px);border-bottom:1px solid var(--rail)}
-.bar .in{max-width:1240px;margin:0 auto;padding:12px 24px;display:flex;align-items:center;gap:20px}
-.mark{font:700 26px/1 "Barlow Condensed",sans-serif;letter-spacing:.02em;color:var(--chalk);text-decoration:none;display:flex;align-items:center;gap:10px}
-.mark i{width:12px;height:12px;border-radius:50%;background:var(--amber);box-shadow:0 0 0 4px rgba(242,163,28,.18)}
-.bar nav{display:flex;gap:6px;flex-wrap:wrap}
-.bar nav a{color:var(--fog);text-decoration:none;padding:4px 10px;border-radius:4px}
-.bar nav a:hover{color:var(--chalk);background:var(--deck)}
-.bar form{margin-left:auto}
-.ghost{background:none;border:1px solid var(--line);color:var(--fog);border-radius:4px;padding:6px 12px;font:inherit;font-size:14.5px;cursor:pointer}
-.ghost:hover{color:var(--chalk);border-color:var(--fog)}
-main{max-width:1240px;margin:0 auto;padding:28px 24px 80px}
-.channel+.channel{margin-top:72px;padding-top:40px;border-top:1px solid var(--rail)}
-.chan{font:600 30px/1.2 "Barlow Condensed",sans-serif;margin:0 0 16px;letter-spacing:.01em}
-.now{display:flex;gap:20px;align-items:flex-start;padding:26px 28px;background:var(--deck);border-left:6px solid var(--amber);border-radius:2px 8px 8px 2px}
-.now h2{font:600 clamp(24px,3.4vw,34px)/1.25 "Anek Bangla",sans-serif;font-variation-settings:"wdth" 88;margin:0 0 6px}
-.now p{margin:0;max-width:70ch;color:var(--chalk)}
-.now .seen{color:var(--fog);font-size:15px;margin-top:10px}
-.now .raw{color:var(--fog);font:500 14px/1.4 "Barlow Condensed",sans-serif;letter-spacing:.02em;margin-top:4px;opacity:.8}
-.lamp{flex:none;width:14px;height:14px;margin-top:12px;border-radius:50%;background:var(--amber)}
-.now.live{border-left-color:var(--tide)}.now.live .lamp{background:var(--tide);animation:pulse 2s ease-in-out infinite}
-.now.bad{border-left-color:var(--signal)}.now.bad .lamp{background:var(--signal)}
-@keyframes pulse{50%{box-shadow:0 0 0 8px rgba(70,179,143,0)}0%{box-shadow:0 0 0 0 rgba(70,179,143,.55)}}
-.cols{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:32px;margin-top:32px;align-items:start}
-.lane{font:600 15px/1.3 "Anek Bangla",sans-serif;color:var(--fog);margin:0 0 12px}
-.main>section+section,.main>section+.panel,aside>.panel+.panel{margin-top:32px}
-.panel{background:var(--deck);border-radius:8px;padding:22px 24px}
-.panel h3{font:600 20px/1.3 "Anek Bangla",sans-serif;margin:0 0 6px}
-.hint{color:var(--fog);font-size:15px;margin:4px 0 0}
-.why{color:var(--fog);font-size:15px;margin:6px 0 0;max-width:72ch}
-.problem{color:#ffb4ab;background:rgba(229,88,76,.12);border-left:3px solid var(--signal);padding:8px 12px;margin:14px 0 0;font-size:15px;overflow-wrap:anywhere}
-.film{background:var(--deck);border-radius:8px;padding:22px 24px}
-.film h3,.ready h3{font:600 26px/1.2 "Barlow Condensed",sans-serif;letter-spacing:.01em;margin:0}
-.strip{list-style:none;margin:20px 0 0;padding:10px 0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;background:#0a1422;border-radius:4px;position:relative}
-.strip::before,.strip::after{content:"";position:absolute;left:8px;right:8px;height:5px;background:repeating-linear-gradient(90deg,var(--rail) 0 9px,transparent 9px 20px);border-radius:1px}
-.strip::before{top:2px}.strip::after{bottom:2px}
-.step{background:var(--rail);padding:12px 12px 14px;min-height:96px;display:flex;flex-direction:column;gap:2px;margin:0 2px}
-.step .n{font:600 14px/1 "Barlow Condensed",sans-serif;color:var(--fog)}
-.step b{font-weight:600;font-size:15.5px;line-height:1.3}
-.step small{color:var(--fog);font-size:13.5px;line-height:1.35}
-.step.done{background:#1d3a40}.step.done .n{color:var(--tide)}.step.done .n::after{content:" ✓"}
-.step.now{background:var(--amber);color:var(--sea)}.step.now .n,.step.now small{color:#3a2a06}
-.step.todo{opacity:.55}
-.meter{height:10px;background:var(--rail);border-radius:5px;overflow:hidden;margin-top:18px}
-.meter span{display:block;height:100%;background:var(--amber);border-radius:5px}
-.meter.thin{height:4px;margin-top:8px}.meter.thin span{background:var(--fog)}
-.topics{list-style:none;margin:16px 0 0;padding:0;counter-reset:t}
-.topics li{counter-increment:t;padding:14px 0;border-top:1px solid var(--rail)}
-.topic{display:flex;gap:12px;align-items:baseline}
-.topic::before{content:counter(t,bengali);font:600 15px/1 "Barlow Condensed",sans-serif;color:var(--fog);min-width:1.2em}
-.topic b{font:600 21px/1.25 "Barlow Condensed",sans-serif;letter-spacing:.01em;flex:1}
-.score{font:600 18px/1 "Barlow Condensed",sans-serif;color:var(--amber)}
-.angle{margin:6px 0 0;font-size:15.5px}
-.topics li:first-child .meter.thin span{background:var(--amber)}
-.ready{display:grid;grid-template-columns:minmax(0,3fr) minmax(260px,2fr);gap:28px;background:var(--deck);border-radius:8px;padding:20px;align-items:start}
-.ready+.ready{margin-top:20px}
-video{display:block;width:100%;aspect-ratio:16/9;background:#000;border-radius:4px}
-button{font:inherit;cursor:pointer}
-.go{width:100%;margin-top:18px;padding:15px 20px;border:0;border-radius:6px;background:var(--amber);color:var(--sea);font-weight:700;font-size:19px}
-.go:hover{background:var(--amber-hi)}
-.no{display:flex;gap:8px;margin-top:12px}
-.no input,.login input{flex:1;min-width:0;background:var(--sea);color:var(--chalk);border:1px solid var(--line);border-radius:6px;padding:9px 12px;font:inherit;font-size:15px}
-.no button{flex:none;border:1px solid var(--line);border-radius:6px;padding:9px 14px;background:none;color:var(--chalk);font-size:15px}
-.no button:hover{border-color:var(--signal);color:#ffb4ab}
-.library{list-style:none;margin:12px 0 0;padding:0}
-.library li{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;padding:10px 0;border-top:1px solid var(--rail)}
-.library small{grid-column:2;color:var(--fog);font-size:13.5px;overflow-wrap:anywhere}.library .held-why{color:#ffb4ab}
-.tag{font-size:12.5px;padding:2px 8px;border-radius:3px;background:var(--rail);color:var(--fog);align-self:start;margin-top:2px}
-.tag.pub{background:rgba(70,179,143,.18);color:#8fe0c2}.tag.held{background:rgba(229,88,76,.16);color:#ffb4ab}
-.credit{margin:12px 0 0;display:grid;gap:14px}
-.credit div{display:grid;grid-template-columns:1fr auto;gap:0 12px;align-items:baseline}
-.credit dt{font-weight:600}.credit dd{margin:0;font:600 22px/1 "Barlow Condensed",sans-serif;color:var(--amber)}
-.credit small{grid-column:1/-1;color:var(--fog);font-size:13.5px}
-:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
-.login{min-height:100vh;display:grid;place-items:center;padding:24px}
-.login form{width:100%;max-width:380px;background:var(--deck);border-radius:10px;padding:36px 32px;border-top:6px solid var(--amber)}
-.login .mark{font-size:34px;margin-bottom:6px}
-.login p{color:var(--fog);margin:0 0 24px}
-.login label{display:block;font-weight:600;margin-bottom:6px}
-.login input{width:100%;padding:12px 14px;font-size:17px}
-.login .go{margin-top:20px}
-.login .problem{margin:0 0 18px}
-@media(max-width:980px){.cols{grid-template-columns:minmax(0,1fr)}.ready{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:640px){main{padding:20px 16px 64px}.bar .in{padding:10px 16px;gap:12px}.now{padding:20px 18px;gap:14px}
-.strip{grid-template-columns:repeat(2,minmax(0,1fr))}.film,.panel{padding:18px 16px}.bar nav{display:none}}
-@media(prefers-reduced-motion:reduce){.now.live .lamp{animation:none}}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:400 14.5px/1.5 Inter,"Noto Sans Bengali",system-ui,sans-serif}
+a{color:var(--blue);text-decoration:none}a:hover{text-decoration:underline}
+.num{font-variant-numeric:tabular-nums}
+.app{display:grid;grid-template-columns:240px minmax(0,1fr);min-height:100vh;background:linear-gradient(90deg,var(--navy) 240px,var(--bg) 240px)}
+.side{background:var(--navy);color:#cfd8e6;display:flex;flex-direction:column;position:sticky;top:0;height:100vh}
+.logo{display:flex;align-items:center;gap:10px;padding:20px 20px 18px;font:700 17px/1 Inter,sans-serif;color:#fff;letter-spacing:.01em}
+.logo i{width:22px;height:22px;border-radius:6px;background:var(--brand);display:grid;place-items:center}
+.logo i::after{content:"";border-left:8px solid var(--navy);border-top:5px solid transparent;border-bottom:5px solid transparent;margin-left:2px}
+.chan{margin:0 12px 14px;padding:10px 12px;border-radius:8px;background:var(--navy2);display:flex;align-items:center;gap:10px}
+.chan .av{width:32px;height:32px;border-radius:50%;background:var(--brand);color:var(--navy);font-weight:700;display:grid;place-items:center;flex:none}
+.chan img.av{object-fit:cover}
+.chan b{color:#fff;font-weight:600;display:block;font-size:14px;line-height:1.2}.chan small{color:#9fb0c8;font-size:12px}
+.chan-pick{margin:-8px 12px 14px;display:flex;flex-direction:column;gap:2px}
+.chan-pick a{color:#9fb0c8;font-size:13px;padding:4px 12px;border-radius:6px}.chan-pick a:hover{background:var(--navy2);text-decoration:none;color:#fff}
+.side nav{display:flex;flex-direction:column;gap:2px;padding:0 12px}
+.side nav a{display:flex;align-items:center;gap:12px;color:#cfd8e6;padding:9px 12px;border-radius:8px;font-weight:500}
+.side nav a:hover{background:var(--navy2);text-decoration:none;color:#fff}
+.side nav a[aria-current]{background:#fff;color:var(--navy)}
+.side nav svg{width:19px;height:19px;fill:currentColor;flex:none}
+.side .out{margin-top:auto;padding:14px 12px 18px}
+.side .out button{width:100%;text-align:left;background:none;border:0;color:#9fb0c8;padding:9px 12px;border-radius:8px;font:inherit;cursor:pointer}
+.side .out button:hover{background:var(--navy2);color:#fff}
+.top{display:flex;align-items:center;gap:16px;padding:18px 32px;background:var(--surface);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:4}
+.top h1{font:600 20px/1.2 Inter,"Noto Sans Bengali",sans-serif;margin:0}
+.top .state{margin-left:auto;display:flex;align-items:center;gap:12px}
+.top .seen{color:var(--mute);font-size:13px}
+.page{padding:28px 32px 64px;max-width:1360px}
+.chip{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;padding:3px 10px;border-radius:999px;white-space:nowrap}
+.chip::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.chip.blue{color:var(--blue);background:var(--blue-bg)}.chip.green{color:var(--green);background:var(--green-bg)}
+.chip.amber{color:var(--amber);background:var(--amber-bg)}.chip.red{color:var(--red);background:var(--red-bg)}.chip.grey{color:var(--grey);background:var(--grey-bg)}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-bottom:20px}
+.kpi{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px 18px;display:flex;flex-direction:column;gap:4px}
+.kpi .label{color:var(--mute);font-size:13px;font-weight:500}
+.kpi .value{font:600 28px/1.15 Inter,"Noto Sans Bengali",sans-serif;color:var(--ink)}
+.kpi .foot{color:var(--mute);font-size:12px;min-height:18px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;margin-bottom:20px;overflow:hidden}
+.card>header{display:flex;align-items:center;gap:12px;padding:14px 20px;border-bottom:1px solid var(--line2)}
+.card h2{font:600 15.5px/1.3 Inter,"Noto Sans Bengali",sans-serif;margin:0}
+.card .more{margin-left:auto;font-size:13px;font-weight:500}
+.card>header .muted{margin-left:auto}
+.card.warn{border-color:#f4c7c3}
+.count{display:inline-block;min-width:22px;text-align:center;font-size:12px;background:var(--grey-bg);color:var(--grey);border-radius:999px;padding:1px 7px;margin-left:6px;vertical-align:1px}
+.grid2{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:20px;align-items:start}
+.muted{color:var(--mute)}.small{font-size:12.5px}.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px}
+.sub{display:block;color:var(--mute);font-size:12.5px;margin-top:2px;max-width:70ch}.sub.bad{color:var(--red)}.sub.why{color:#7a8597}
+.empty{color:var(--mute);padding:18px 20px;margin:0}
+.idle{display:flex;align-items:center;gap:12px;padding:18px 20px;flex-wrap:wrap}
+.film{padding:18px 20px}.film+.film{border-top:1px solid var(--line2)}
+.film-head{display:flex;gap:16px;align-items:flex-start;justify-content:space-between}
+.film h3{font:600 16px/1.35 Inter,"Noto Sans Bengali",sans-serif;margin:0}
+.film .sub{margin-top:4px}
+.current{margin:10px 0 0;color:var(--ink2)}
+.strip{list-style:none;margin:16px 0 0;padding:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.step{border:1px solid var(--line);border-radius:8px;padding:10px 12px;min-height:82px;display:flex;flex-direction:column;gap:2px;background:#fafbfc}
+.step .n{font-size:11.5px;font-weight:600;color:var(--mute)}
+.step b{font-weight:600;font-size:13.5px}.step small{color:var(--mute);font-size:12px;line-height:1.35}
+.step.done{background:var(--green-bg);border-color:#bfe3c9}.step.done .n{color:var(--green)}.step.done .n::after{content:" ✓"}
+.step.now{background:var(--blue-bg);border-color:#9db8f2;box-shadow:inset 3px 0 0 var(--blue)}.step.now .n,.step.now small{color:var(--blue)}
+.step.todo b{color:var(--mute);font-weight:500}
+.bar-row{display:flex;align-items:center;gap:12px;margin-top:14px}
+.meter{flex:1;height:8px;background:var(--grey-bg);border-radius:4px;overflow:hidden}
+.meter span{display:block;height:100%;background:var(--blue);border-radius:4px}
+.bar-row .num{font-size:12.5px;color:var(--ink2);white-space:nowrap}
+.meter.thin{height:3px;margin-top:5px;min-width:60px}.meter.thin span{background:var(--brand)}
+.alert{margin:12px 0 0;padding:9px 12px;border-radius:8px;background:var(--red-bg);color:var(--red);font-size:13px;overflow-wrap:anywhere}
+.alert b{font-weight:600;margin-left:6px}
+.row{padding:12px 20px}.row+.row{border-top:1px solid var(--line2)}
+.table-wrap{overflow-x:auto}
+.table{width:100%;border-collapse:collapse}
+.table th{font-size:12px;font-weight:600;color:var(--mute);text-align:left;padding:10px 20px;background:#fafbfc;border-bottom:1px solid var(--line2);white-space:nowrap}
+.table td{padding:11px 20px;border-bottom:1px solid var(--line2);vertical-align:top}
+.table tr:last-child td{border-bottom:0}
+.table b{font-weight:600}
+.table .r{text-align:right}.score{font-weight:600;color:var(--ink)}
+.tcell{width:96px;padding-right:0}
+.thumb{display:block;width:96px;aspect-ratio:16/9;border-radius:6px;object-fit:cover;background:var(--grey-bg)}
+.facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-bottom:20px}
+.facts>div{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 18px}
+.facts .label{display:block;color:var(--mute);font-size:12.5px}.facts b{font-size:16px;font-weight:600}
+.queue .approve{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(280px,1fr);gap:24px;padding:20px}
+.queue .approve+.approve{border-top:1px solid var(--line2)}
+video{display:block;width:100%;aspect-ratio:16/9;background:#000;border-radius:8px}
+.novideo{aspect-ratio:16/9;border-radius:8px;background:var(--grey-bg);display:grid;place-items:center;color:var(--mute)}
+.decide h3{font:600 18px/1.35 Inter,"Noto Sans Bengali",sans-serif;margin:4px 0 0}
+.decide .muted.small{margin:0}
+.btn{font:inherit;font-weight:600;font-size:14px;border-radius:8px;padding:9px 16px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer}
+.btn:hover{background:#f3f4f6}
+.btn.primary{background:var(--navy);border-color:var(--navy);color:#fff}.btn.primary:hover{background:var(--navy2)}
+.btn.wide{width:100%;padding:12px 16px;margin-top:18px;font-size:15px}
+.reject{display:flex;gap:8px;margin-top:10px}
+.reject input,.login input{flex:1;min-width:0;font:inherit;font-size:14px;border:1px solid var(--line);border-radius:8px;padding:9px 12px;background:var(--surface);color:var(--ink)}
+.reject input:focus,.login input:focus{outline:2px solid var(--blue);outline-offset:-1px;border-color:var(--blue)}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.login-wrap{min-height:100vh;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.login-art{background:var(--navy);color:#fff;padding:48px;display:flex;flex-direction:column;justify-content:space-between}
+.login-art .logo{padding:0;font-size:20px}
+.login-art p{color:#9fb0c8;max-width:36ch;font-size:15px;margin:0}
+.login-art h2{font:600 30px/1.25 Inter,"Noto Sans Bengali",sans-serif;margin:0 0 12px;max-width:18ch}
+.login{display:grid;place-items:center;padding:32px;background:var(--surface)}
+.login form{width:100%;max-width:360px}
+.login h1{font:600 24px/1.3 Inter,"Noto Sans Bengali",sans-serif;margin:0 0 6px}
+.login p{color:var(--mute);margin:0 0 24px}
+.login label{display:block;font-weight:600;font-size:13.5px;margin-bottom:6px}
+.login input{width:100%;padding:11px 14px;font-size:15px}
+.login .alert{margin:0 0 16px}
+@media(max-width:1100px){.grid2{grid-template-columns:minmax(0,1fr)}.queue .approve{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:860px){.app{grid-template-columns:minmax(0,1fr);background:var(--bg)}
+.side{position:static;height:auto;flex-direction:row;align-items:center;flex-wrap:wrap;padding:8px 8px 0}
+.logo{padding:8px 10px}.chan,.chan-pick{display:none}.side .out{margin:0 0 0 auto;padding:0}.side .out button{padding:8px 10px}
+.side nav{order:3;width:100%;flex-direction:row;overflow-x:auto;padding:6px 0 8px;gap:4px}
+.side nav a{white-space:nowrap;padding:7px 10px}.side nav svg{display:none}
+.top{position:static;padding:14px 16px;flex-wrap:wrap}.top .state{margin-left:0;width:100%;flex-wrap:wrap}
+.page{padding:16px 16px 48px}.kpis,.facts{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.strip{grid-template-columns:repeat(2,minmax(0,1fr))}.table th,.table td{padding:9px 12px}
+.login-wrap{grid-template-columns:minmax(0,1fr)}.login-art{padding:24px 16px;gap:16px}.login-art h2{font-size:22px}}
 """
 
 # Fresh numbers every minute, but never while the owner is watching a film or typing a reason.
@@ -380,35 +496,67 @@ for(var v of document.querySelectorAll('video')){if(v.currentTime>0)return}locat
 
 
 def _shell(title: str, body: str, script: str = "") -> str:
+    tail = f"<script>{script}</script>" if script else ""
     return f"""<!doctype html><html lang="bn"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
 <title>{esc(title)}</title><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="{FONTS}">
-<style>{CSS}</style></head><body>{body}{f'<script>{script}</script>' if script else ''}</body></html>"""
+<style>{CSS}</style></head><body>{body}{tail}</body></html>"""
 
 
-def page(now: datetime | None = None) -> str:
+def _side(chans, ch, page: str) -> str:
+    st = jsonio.read(ch.data / "stats.json", {}) if ch else {}
+    if st.get("thumb", "").startswith("https://"):
+        av = f'<img class="av" src="{esc(st["thumb"])}" alt="">'
+    else:
+        av = f'<span class="av">{esc(ch.name[:1]) if ch else "S"}</span>'
+    me = f'<div class="chan">{av}<div><b>{esc(ch.name)}</b><small>চ্যানেল</small></div></div>' if ch else ""
+    others = "".join(f'<a href="?p={page}&amp;c={esc(c.slug)}">{esc(c.name)}</a>' for c in chans if ch and c.slug != ch.slug)
+    pick = f'<div class="chan-pick">{others}</div>' if others else ""
+    cq = f"&amp;c={esc(ch.slug)}" if ch and len(chans) > 1 else ""
+    links = []
+    for p in PAGES:
+        current = 'aria-current="page" ' if p == page else ""
+        links.append(f'<a {current}href="?p={p}{cq}"><svg viewBox="0 0 24 24" aria-hidden="true">{ICONS[p]}</svg>{NAMES[p]}</a>')
+    return (f'<aside class="side"><div class="logo"><i></i>Studio</div>{me}{pick}<nav>{"".join(links)}</nav>'
+            '<form class="out" method="post" action="logout"><button>বের হন</button></form></aside>')
+
+
+def page(now: datetime | None = None, query: dict | None = None) -> str:
     now = now or datetime.now(timezone.utc)
-    last = jsonio.read(runtime.cfg().data_dir / "tick.json", {}).get("last") or {}
+    query = query or {}
+    name = query.get("p") if query.get("p") in PAGES else "dashboard"
     chans = channels.all_channels()
-    many = len(chans) > 1
-    nav = "".join(f'<a href="#{esc(c.slug)}">{esc(c.name)}</a>' for c in chans) if many else ""
-    title = chans[0].name if len(chans) == 1 else "Studio"
-    body = "".join(_channel(c, last, now, many, _credit() if i == 0 else "") for i, c in enumerate(chans)) or '<div class="now"><div><h2>এখনো কোনো চ্যানেল নেই</h2></div></div>'
-    bar = f"""<header class="bar"><div class="in"><a class="mark" href="/studio/"><i></i>{esc(title)} স্টুডিও</a><nav>{nav}</nav>
-<form method="post" action="logout"><button class="ghost">বের হন</button></form></div></header>"""
-    return _shell(f"{title} স্টুডিও", f'{bar}<main>{body}</main>', JS)
+    ch = next((c for c in chans if c.slug == query.get("c")), chans[0] if chans else None)
+    last = jsonio.read(runtime.cfg().data_dir / "tick.json", {}).get("last") or {}
+    top = ""
+    if ch is None:
+        body = _card("চ্যানেল", _empty("এখনো কোনো চ্যানেল নেই"))
+    else:
+        store = ProductionStore(ch)
+        films = store.all()
+        plan = (last.get("plans") or {}).get(ch.slug)
+        tone, text = state(plan, [p for p in films if p.status in MAKING])
+        bits = [b for b in (_resume(plan, now), f'শেষ চেক {when(last["at"], now)}' if last.get("at") else "") if b]
+        top = f'<div class="state">{chip(text, tone)}<span class="seen num">{esc(" · ".join(bits))}</span></div>'
+        build = {"dashboard": lambda: _kpis(ch, films, now) + _approvals(chans) + _dashboard(ch, store, films, plan, now),
+                 "content": lambda: _approvals([ch]) + _content(store, films, now),
+                 "production": lambda: _production(store, films, plan, now),
+                 "topics": lambda: _topics(ch, films, now),
+                 "system": lambda: _system(chans, last, now)}
+        body = build[name]()
+    main = f'<main><header class="top"><h1>{NAMES[name]}</h1>{top}</header><div class="page">{body}</div></main>'
+    return _shell(f"{NAMES[name]} | Studio", f'<div class="app">{_side(chans, ch, name)}{main}</div>', JS)
 
 
 def login(error: str = "") -> str:
-    chans = channels.all_channels()
-    title = chans[0].name if len(chans) == 1 else "Studio"
-    problem = f'<p class="problem" role="alert">{esc(error)}</p>' if error else ""
-    return _shell("ঢুকুন", f"""<main class="login"><form method="post" action="login">
-<div class="mark"><i></i>{esc(title)} স্টুডিও</div><p>ভিডিও দেখা, প্রকাশ আর সিস্টেমের খবর, এক জায়গায়।</p>{problem}
+    problem = f'<p class="alert" role="alert">{esc(error)}</p>' if error else ""
+    return _shell("ঢুকুন | Studio", f"""<div class="login-wrap"><div class="login-art"><div class="logo"><i></i>Studio</div>
+<div><h2>ভিডিও তৈরি থেকে প্রকাশ, এক জায়গায়</h2><p>প্রোডাকশন, অনুমোদন, টপিক আর চ্যানেলের হিসাব।</p></div><span></span></div>
+<main class="login"><form method="post" action="login"><h1>ঢুকুন</h1><p>স্টুডিওর পাসওয়ার্ড দিন</p>{problem}
 <label for="pw">পাসওয়ার্ড</label><input id="pw" name="password" type="password" autocomplete="current-password" required autofocus>
-<button class="go">ঢুকুন</button></form></main>""")
+<button class="btn primary wide">ঢুকুন</button></form></main></div>""")
 
 
 def message(text: str) -> str:
-    return _shell("Studio", f'<main><div class="now bad"><span class="lamp"></span><div><h2>{esc(text)}</h2>'
-                            f'<p><a href="/studio/">স্টুডিওতে ফিরুন</a></p></div></div></main>')
+    return _shell("Studio", f'<div class="login-wrap"><div class="login-art"><div class="logo"><i></i>Studio</div></div>'
+                            f'<main class="login"><div><p class="alert">{esc(text)}</p><p><a href="/studio/">স্টুডিওতে ফিরুন</a></p></div></main></div>')

@@ -12,31 +12,48 @@ def _tick(slug, plan, at="2026-11-08T07:50:00+00:00"):
     jsonio.write(runtime.cfg().data_dir / "tick.json", {"last": {"at": at, "plans": {slug: plan}}})
 
 
-def test_the_page_says_what_the_machine_is_doing_and_when_it_last_looked(store):
+def _topics(store, rows):
+    jsonio.write(store.channel.data / "topics.json", {"at": "2026-11-08T07:00:00+00:00", "niche": "geography", "topics": rows, "explore": []})
+
+
+def test_every_page_has_the_menu_and_the_machines_state_in_short(store):
     _tick(store.channel.slug, "waiting: YouTube channels quota is used up for today")
-    text = view.page(NOW)
-    assert "কোটা" in text and "১৩:৫০" in text  # 07:50 UTC is 13:50 in Bangladesh
+    for p in ("dashboard", "content", "production", "topics", "system"):
+        text = view.page(NOW, {"p": p})
+        assert 'class="side"' in text and "?p=topics" in text and "কোটা" in text and "১৩:৫০" in text
+
+
+def test_an_unknown_page_falls_back_to_the_dashboard(store):
+    assert 'aria-current="page" href="?p=dashboard' in view.page(NOW, {"p": "../../etc"})
 
 
 def test_a_tick_that_never_ran_is_said_plainly(store):
-    assert "এখনো একবারও চেক হয়নি" in view.page(NOW)
+    assert "চেক হয়নি" in view.page(NOW)
+
+
+def test_the_dashboard_shows_the_channels_own_numbers_or_a_dash_before_they_arrive(store):
+    assert "সাবস্ক্রাইবার" in view.page(NOW) and "—" in view.page(NOW)
+    jsonio.write(store.channel.data / "stats.json", {"at": "2026-11-08T06:00:00+00:00", "subscribers": 12345, "views": 987654, "videos": 7})
+    text = view.page(NOW)
+    assert "১২,৩৪৫" in text and "৯,৮৭,৬৫৪" in text  # grouped the way Bangladesh writes numbers
 
 
 def test_a_film_in_making_shows_every_step_with_what_each_finished_step_found(store):
     p = store.create("suez-canal", TOPIC, "Suez Canal")
     store.mark(p, "evidence", facts=41, sources=9)
     store.mark(p, "script", attempts=2, cut=1, title="Why <Ships> Avoid Suez")
-    text = view.page(NOW)
+    text = view.page(NOW, {"p": "production"})
     assert "Why &lt;Ships&gt; Avoid Suez" in text
     assert "৪১টা তথ্য" in text and "৯টা উৎস" in text
     assert text.count('class="step done"') == 2 and text.count('class="step now"') == 1
+    assert "Why &lt;Ships&gt; Avoid Suez" in view.page(NOW)  # the dashboard shows it too
 
 
 def test_a_failing_step_shows_the_error_and_when_it_tries_again(store):
     p = store.create("suez-canal", TOPIC, "Suez Canal")
     p.status, p.note, p.retry_after = "working", "voice failed: 429 Too Many Requests", "2026-11-08T08:30:00+00:00"
     store.save(p)
-    text = view.page(NOW)
+    text = view.page(NOW, {"p": "production"})
     assert "voice failed: 429" in text and "১৪:৩০" in text
 
 
@@ -50,24 +67,34 @@ def test_render_shows_how_much_of_the_film_is_drawn(store):
     for n in (0, 1800):
         (wd / "render" / f"{n:07d}.mp4").write_bytes(b"x")
     (wd / "render" / "0003600.part.mp4").write_bytes(b"x")  # half drawn: does not count
-    assert "৬ অংশের ২টা" in view.page(NOW)
+    assert "২/৬ অংশ" in view.page(NOW, {"p": "production"})
 
 
-def test_the_next_subjects_show_with_their_reason(store):
-    jsonio.write(runtime.cfg().data_dir / "channels" / store.channel.slug / "topics.json",
-                 {"at": "2026-11-08T08:00:00+00:00", "niche": "geography", "topics": [{"name": "Suez <Canal>", "angle": "why ships turn back", "score": 8.2, "why": "3 channels broke out"}], "explore": []})
-    text = view.page(NOW)
-    assert "Suez &lt;Canal&gt;" in text and "3 channels broke out" in text and "why ships turn back" in text
+def test_the_topics_page_shows_each_subjects_measurements(store):
+    _topics(store, [{"name": "Suez <Canal>", "angle": "why ships turn back", "score": 8.2, "why": "3 channels broke out",
+                     "broke_out": 3, "best_ratio": 6.2, "demand": 210000, "crowd": 0.04, "days_since": 40}])
+    text = view.page(NOW, {"p": "topics"})
+    assert "Suez &lt;Canal&gt;" in text and "why ships turn back" in text and "3 channels broke out" in text
+    assert "২,১০,০০০" in text and "৬.২×" in text
 
 
 def test_subjects_already_made_are_not_listed_as_next(store):
     store.create("suez-canal", {**TOPIC, "name": "Suez Canal"}, "Suez Canal")
-    jsonio.write(runtime.cfg().data_dir / "channels" / store.channel.slug / "topics.json",
-                 {"at": "2026-11-08T08:00:00+00:00", "topics": [{"name": "Suez Canal", "score": 8, "why": "w"}, {"name": "Panama Canal", "score": 7, "why": "w"}]})
-    nxt = view.page(NOW).split("পরের বিষয়")[1]
-    assert "Panama Canal" in nxt and "Suez Canal" not in nxt
+    _topics(store, [{"name": "Suez Canal", "score": 8, "why": "w"}, {"name": "Panama Canal", "score": 7, "why": "w"}])
+    table = view.page(NOW, {"p": "topics"}).split("<table")[1]
+    assert "Panama Canal" in table and "Suez Canal" not in table
 
 
-def test_the_free_credit_left_is_shown(store):
-    text = view.page(NOW)
-    assert "Modal" in text and "Cloudflare" in text
+def test_the_content_page_lists_every_film_with_its_status(store):
+    store.create("a-film", TOPIC, "First Film")
+    b = store.create("b-film", TOPIC, "Second Film")
+    b.status, b.note = "dropped", "map wrong"
+    store.save(b)
+    text = view.page(NOW, {"p": "content"})
+    assert "First Film" in text and "Second Film" in text and "তৈরি হচ্ছে" in text and "বাদ" in text and "map wrong" in text
+
+
+def test_the_system_page_shows_the_free_credit_left_and_the_last_decision(store):
+    _tick(store.channel.slug, "waiting: YouTube channels quota is used up for today")
+    text = view.page(NOW, {"p": "system"})
+    assert "Modal" in text and "Cloudflare" in text and "YouTube channels quota is used up" in text

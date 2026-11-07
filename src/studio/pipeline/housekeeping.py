@@ -9,11 +9,12 @@ from studio.core import jsonio, runtime
 from studio.core.state import ProductionStore
 from studio.discovery import clone_test, topics
 from studio.pipeline import planner
-from studio.providers import notify
+from studio.providers import notify, youtube
 
 SUMMARY_HOUR = 16
 KEEP_DAYS = 14
 BULKY_DIRS = ("audio", "cache", "media", "out")
+STATS_EVERY = timedelta(hours=6)
 
 
 def _published_at(p) -> datetime | None:
@@ -64,11 +65,27 @@ def _tell(ch, plan: str, now: datetime) -> None:
             jsonio.write(path, st)
 
 
+def stats(ch, now: datetime) -> None:
+    """The channel's numbers for the dashboard, kept on disk so the page never calls YouTube. A failed fetch keeps the old numbers."""
+    path = ch.data / "stats.json"
+    old = jsonio.read(path, {})
+    if old.get("at") and now - datetime.fromisoformat(old["at"]) < STATS_EVERY:
+        return
+    try:
+        got = youtube.channel_stats(ch)
+    except Exception as e:  # noqa: BLE001 - quota, network or a missing token: the numbers simply wait
+        print(f"{ch.slug}: channel numbers not fetched: {e}"[:300])
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    jsonio.write(path, {**got, "at": now.isoformat(timespec="seconds")})
+
+
 def run(now: datetime | None = None) -> dict:
     now = now or datetime.now(timezone.utc)
     chans = [c for c in channels.all_channels() if c.active]
     for ch in chans:
         cleanup(ch, now)
+        stats(ch, now)
     clone_test.purge(now)
     topics.purge(now)
     plans = {}

@@ -71,7 +71,7 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/studio":
             return self._send(303, Location=ROOT)
         if url.path == ROOT:
-            return self._send(200, view.page().encode())
+            return self._send(200, view.page(query={k: v[0] for k, v in parse_qs(url.query).items()}).encode())
         m = re.fullmatch(rf"{ROOT}v/({_SLUG})/({_SLUG})/(final\.mp4|thumb\.jpg)", url.path)
         store = self._store(m.group(1)) if m else None
         if not store:
