@@ -1,21 +1,42 @@
 """Public YouTube data, read with an API key: nobody signs in, and nothing here touches a channel of ours."""
 import re
+import time
 from datetime import datetime
 
 import requests
 
 from studio.core import runtime
+from studio.core.errors import QuotaExhausted
 
 API = "https://www.googleapis.com/youtube/v3"
 SEARCH_PAGES = 3  # search.list has its own bucket of 100 calls a day
 BATCH = 50
+TRIES = 4
 _ISO = re.compile(r"PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?")
 
 
+class PublicDataError(RuntimeError):
+    pass
+
+
 def _get(path: str, **params) -> dict:
-    r = requests.get(f"{API}/{path}", params={**params, "key": runtime.cfg().youtube_key}, timeout=30)
-    r.raise_for_status()
-    return r.json()
+    """The key goes in a header: a request error prints its URL, and error messages end up in logs and on Telegram."""
+    why = ""
+    for attempt in range(TRIES):
+        try:
+            r = requests.get(f"{API}/{path}", params=params, headers={"X-Goog-Api-Key": runtime.cfg().youtube_key}, timeout=30)
+        except requests.RequestException as e:
+            why = type(e).__name__
+        else:
+            if r.status_code == 200:
+                return r.json()
+            if r.status_code == 403 and "quota" in r.text.lower():
+                raise QuotaExhausted(f"YouTube {path} quota is used up for today")
+            if r.status_code < 500:
+                raise PublicDataError(f"YouTube {path}: HTTP {r.status_code}")
+            why = f"HTTP {r.status_code}"
+        time.sleep(2 ** (attempt + 1))
+    raise PublicDataError(f"YouTube {path}: {why} after {TRIES} tries")
 
 
 def _when(s: str) -> datetime:

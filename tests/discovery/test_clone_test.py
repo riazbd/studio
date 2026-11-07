@@ -90,3 +90,38 @@ def test_other_peoples_numbers_are_gone_after_thirty_days(rt, age, kept):
     jsonio.write(p, {"at": (NOW - timedelta(days=age)).isoformat()})
     clone_test.purge(NOW)
     assert p.exists() is kept
+
+
+def test_one_channel_failing_does_not_lose_the_others(monkeypatch):
+    a = {"id": "a", "created": NOW - timedelta(days=100), "uploads": "bad"}
+    b = {"id": "b", "created": NOW - timedelta(days=100), "uploads": "good"}
+    monkeypatch.setattr(youtube_public, "channels", lambda ids: [a, b])
+
+    def uploads(pl):
+        if pl == "bad":
+            raise youtube_public.PublicDataError("network")
+        return [video("x", 10, 5), video("y", 20, 6), video("z", 30, 7)]
+    monkeypatch.setattr(youtube_public, "recent_uploads", uploads)
+    assert [c["channel_id"] for c in clone_test.sample(["a", "b"], NOW)] == ["b"]
+
+
+def test_searches_already_paid_for_are_not_repeated_after_a_crash(rt, monkeypatch):
+    calls = []
+    monkeypatch.setattr(youtube_public, "search_channels", lambda q, after: calls.append(q) or {"c1"})
+
+    def boom(ids, now):
+        raise RuntimeError("crash after the searches")
+    monkeypatch.setattr(clone_test, "sample", boom)
+    candidates = [channels.Niche("maps", ("one", "two"))]
+    with pytest.raises(RuntimeError):
+        clone_test.run(candidates, NOW)
+    monkeypatch.setattr(clone_test, "sample", lambda ids, now: [])
+    clone_test.run(candidates, NOW)
+    assert calls == ["one", "two"]
+
+
+def test_the_list_of_channels_is_gone_once_the_run_finishes(rt, monkeypatch):
+    monkeypatch.setattr(youtube_public, "search_channels", lambda q, after: {"c1"})
+    monkeypatch.setattr(clone_test, "sample", lambda ids, now: [])
+    clone_test.run([channels.Niche("maps", ("one",))], NOW)
+    assert sorted(p.name for p in (runtime.cfg().data_dir / "discovery").glob("*")) == ["clone_test-2026-11.json"]

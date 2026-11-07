@@ -51,7 +51,11 @@ def sample(ids: list[str], now: datetime) -> list[dict]:
     for ch in youtube_public.channels(ids):
         if now - ch["created"] > timedelta(days=NEWBORN_DAYS):
             continue
-        vids = [v for v in youtube_public.recent_uploads(ch["uploads"]) if v["seconds"] >= SHORT_SECONDS]
+        try:
+            uploads = youtube_public.recent_uploads(ch["uploads"])
+        except youtube_public.PublicDataError:
+            continue  # one channel the network lost is not worth the whole run
+        vids = [v for v in uploads if v["seconds"] >= SHORT_SECONDS]
         if len(vids) < MIN_LONG_VIDEOS or now - max(v["published"] for v in vids) > timedelta(days=ACTIVE_DAYS):
             continue
         out.append({"channel_id": ch["id"], "median_views": median(v["views"] for v in vids), "titles": [v["title"] for v in vids]})
@@ -66,14 +70,20 @@ def choose(rows: list[dict]) -> dict | None:
 def run(candidates, now: datetime | None = None) -> dict:
     now = now or datetime.now(timezone.utc)
     rows = []
+    found = _folder() / f"found-{now:%Y-%m}.json"
+    seen = jsonio.read(found, {"at": now.isoformat(timespec="seconds"), "queries": {}})  # searches are scarce: a crash must not repeat them
     for niche in candidates:
         ids = set()
         for q in niche.queries:
-            ids |= youtube_public.search_channels(q, now - timedelta(days=ACTIVE_DAYS))
+            if q not in seen["queries"]:
+                seen["queries"][q] = sorted(youtube_public.search_channels(q, now - timedelta(days=ACTIVE_DAYS)))
+                jsonio.write(found, seen)
+            ids |= set(seen["queries"][q])
         rows.append({"name": niche.name, "found": len(ids), **measure(sample(sorted(ids), now))})
     chosen = choose(rows)
     out = {"at": now.isoformat(timespec="seconds"), "rows": rows, "chosen": chosen["name"] if chosen else None}
     jsonio.write(_folder() / f"clone_test-{now:%Y-%m}.json", out)  # numbers only: no titles and no channel ids are kept
+    found.unlink(missing_ok=True)
     return out
 
 
