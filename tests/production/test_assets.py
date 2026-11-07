@@ -1,0 +1,111 @@
+from conftest import TOPIC
+from PIL import Image
+
+from studio.core import jsonio
+from studio.production import assets
+from studio.providers import commons, geo, imagery
+
+SUEZ = {"lon": 32.55, "lat": 29.97, "box": [32.4, 29.8, 32.7, 30.1]}
+PORT = {"lon": 32.30, "lat": 31.26, "box": [32.2, 31.1, 32.4, 31.4]}
+SING = {"lon": 103.8, "lat": 1.3, "box": [103.6, 1.1, 104.0, 1.5]}
+ROTT = {"lon": 4.47, "lat": 51.92, "box": [4.3, 51.8, 4.6, 52.0]}
+
+
+def test_the_view_fits_every_place_on_screen_with_room_around_them():
+    v = assets.view([SUEZ, PORT])
+    for place in (SUEZ, PORT):
+        x, y = assets.screen(v, place["lon"], place["lat"])
+        assert 100 <= x <= 1820 and 90 <= y <= 990
+
+
+def test_the_view_of_two_continents_stays_at_a_scale_the_seamless_source_covers():
+    v = assets.view([SING, ROTT])
+    assert v["z"] <= imagery.BLUE_MARBLE_UP_TO
+    for place in (SING, ROTT):
+        x, y = assets.screen(v, place["lon"], place["lat"])
+        assert 0 <= x <= 1920 and 0 <= y <= 1080
+
+
+def test_a_single_small_place_still_shows_its_surroundings():
+    tiny = {"lon": 32.3, "lat": 31.2, "box": [32.29, 31.19, 32.31, 31.21]}
+    assert assets.view([tiny])["z"] <= assets.MAX_ZOOM
+
+
+def test_the_plate_always_covers_the_whole_screen_even_at_the_widest_moment_of_the_move():
+    for places in ([SUEZ, PORT], [SING, ROTT], [SUEZ]):
+        v = assets.view(places)
+        w, h = (v["x1"] - v["x0"] + 1) * 256, (v["y1"] - v["y0"] + 1) * 256
+        left, top = (v["cx"] - v["x0"]) * 256, (v["cy"] - v["y0"]) * 256
+        half_w, half_h = 960 / min(v["s0"], v["s1"]), 540 / min(v["s0"], v["s1"])
+        assert left >= half_w and top >= half_h and w - left >= half_w and h - top >= half_h
+
+
+def film(store, shots, monkeypatch):
+    p = store.create("a-film", {**TOPIC, "name": "Suez"}, "T")
+    jsonio.write(store.workdir(p) / "shots.json", {"seconds": 30.0, "shots": shots})
+    monkeypatch.setattr(imagery, "stitch", lambda z, a, b, c, d: (Image.new("RGB", ((c - a + 1) * 256, (d - b + 1) * 256), "#223344"), "NASA Blue Marble"))
+    return p
+
+
+def test_a_map_shot_gets_its_plate_labels_and_route(store, monkeypatch):
+    p = film(store, [{"kind": "map", "places": ["Singapore", "Rotterdam"], "route": ["Singapore", "Rotterdam"], "start": 0, "end": 5, "words": []}], monkeypatch)
+    monkeypatch.setattr(geo, "locate", lambda n: {"Singapore": SING, "Rotterdam": ROTT}[n])
+    monkeypatch.setattr(geo, "sea_route", lambda a, b: [[103.8, 1.3], [4.47, 51.92]])
+    got = assets.run(store, p)
+    saved = jsonio.read(store.workdir(p) / "shots.json", {})["shots"][0]
+    assert got == {"maps": 1, "photos": 0, "replaced": 0}
+    assert (store.workdir(p) / saved["plate"]).exists() and [x["name"] for x in saved["labels"]] == ["Singapore", "Rotterdam"]
+    assert saved["route_line"] == [[103.8, 1.3], [4.47, 51.92]] and saved["credit"] == "NASA Blue Marble"
+
+
+def test_a_place_the_map_cannot_find_loses_its_label_not_the_film(store, monkeypatch):
+    p = film(store, [{"kind": "map", "places": ["Suez", "Nowhere"], "start": 0, "end": 5, "words": []}], monkeypatch)
+    monkeypatch.setattr(geo, "locate", lambda n: SUEZ if n == "Suez" else None)
+    assets.run(store, p)
+    assert [x["name"] for x in jsonio.read(store.workdir(p) / "shots.json", {})["shots"][0]["labels"]] == ["Suez"]
+
+
+def test_a_map_with_no_place_found_becomes_a_card_with_the_film_going_on(store, monkeypatch):
+    p = film(store, [{"kind": "map", "places": ["Nowhere"], "chip": "Far away", "start": 0, "end": 5, "words": []}], monkeypatch)
+    monkeypatch.setattr(geo, "locate", lambda n: None)
+    assert assets.run(store, p)["replaced"] == 1
+    s = jsonio.read(store.workdir(p) / "shots.json", {})["shots"][0]
+    assert s["kind"] == "question" and s["text"] == "Far away"
+
+
+def test_a_photo_is_downloaded_with_its_credit(store, monkeypatch):
+    p = film(store, [{"kind": "photo", "search": "Suez 1869", "caption": "Opening", "start": 0, "end": 5, "words": []}], monkeypatch)
+    monkeypatch.setattr(commons, "find", lambda q: {"title": "File:A.jpg", "credit": "Someone / CC BY"})
+
+    def fake(title, path):
+        Image.new("RGB", (1600, 900)).save(path)
+        return True
+    monkeypatch.setattr(commons, "download", fake)
+    assert assets.run(store, p)["photos"] == 1
+    s = jsonio.read(store.workdir(p) / "shots.json", {})["shots"][0]
+    assert (store.workdir(p) / s["image"]).exists() and s["credit"] == "Someone / CC BY"
+
+
+def test_a_photo_nobody_has_becomes_a_card(store, monkeypatch):
+    p = film(store, [{"kind": "photo", "search": "x", "caption": "Opening", "start": 0, "end": 5, "words": []}], monkeypatch)
+    monkeypatch.setattr(commons, "find", lambda q: None)
+    assert assets.run(store, p)["replaced"] == 1
+
+
+def test_a_second_run_does_no_work_twice(store, monkeypatch):
+    p = film(store, [{"kind": "map", "places": ["Suez"], "start": 0, "end": 5, "words": []}], monkeypatch)
+    calls = []
+    monkeypatch.setattr(geo, "locate", lambda n: calls.append(n) or SUEZ)
+    assets.run(store, p)
+    assets.run(store, p)
+    assert len(calls) == 1
+
+
+def info(licence, width=2000, height=1200, title="File:A.jpg", artist="<b>Someone</b>"):
+    return {"title": title, "imageinfo": [{"width": width, "height": height, "extmetadata": {"LicenseShortName": {"value": licence}, "Artist": {"value": artist}}}]}
+
+
+def test_commons_takes_only_free_wide_pictures():
+    assert commons.choose([info("CC BY-NC 4.0"), info("Fair use"), info("CC BY 4.0", 2000, 3000), info("CC BY 4.0", 800, 500), info("Public domain", title="File:B.jpg")])["title"] == "File:B.jpg"
+    assert commons.choose([info("CC BY-ND 4.0")]) is None
+    assert commons.choose([info("CC BY 4.0")])["credit"] == "Someone / CC BY 4.0"

@@ -6,6 +6,8 @@ requires-python = ">=3.11"
 dependencies = [
   "requests",
   "ddgs",
+  "numpy",
+  "searoute",
   "pillow",
   "modal",
   "google-api-python-client",
@@ -13,7 +15,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest", "numpy", "imageio-ffmpeg", "paramiko"]
+render = ["playwright", "imageio-ffmpeg"]
+dev = ["pytest", "imageio-ffmpeg", "paramiko"]
 
 [project.scripts]
 studio = "studio.cli:main"
