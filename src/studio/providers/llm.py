@@ -18,6 +18,7 @@ GEMINI_ROUNDS = 3
 GEMINI_MODELS = os.environ.get("STUDIO_GEMINI_MODELS", "gemini-3.5-flash,gemini-3.8-flash,gemini-flash-latest,gemini-3.5-flash-lite,gemini-flash-lite-latest").split(",")
 CF_MODEL = "@cf/meta/llama-4-scout-17b-16e-instruct"
 # Workers AI pricing for Llama 4 Scout, in neurons per token ($0.27 / $0.85 per M tokens at $0.011 per 1k neurons)
+CF_CHECKER = "@cf/openai/gpt-oss-120b"  # on one hand-graded draft: caught 7 of 8 invented details with no false alarm; Llama 4 Scout raised 3 of 6
 CF_NEURONS_IN, CF_NEURONS_OUT = 24545 / 1e6, 77273 / 1e6
 
 
@@ -81,7 +82,7 @@ def quota_exhausted(data: dict) -> bool:
                for e in data.get("errors") or [])
 
 
-def _cloudflare(prompt, want_json, image_paths, temperature):
+def _cloudflare(prompt, want_json, image_paths, temperature, model=CF_MODEL):
     c, led = runtime.cfg(), runtime.ledger()
     est = int((len(prompt) / 3.5 + 1000 * len(image_paths)) * CF_NEURONS_IN + 4000 * CF_NEURONS_OUT) + 1
     if not led.can_cf(est):
@@ -91,7 +92,7 @@ def _cloudflare(prompt, want_json, image_paths, temperature):
         for p in image_paths]
     body = {"messages": [{"role": "user", "content": content if image_paths else prompt}],
             "max_tokens": 8000, "temperature": temperature}
-    r = requests.post(f"https://api.cloudflare.com/client/v4/accounts/{c.cf_account}/ai/run/{CF_MODEL}",
+    r = requests.post(f"https://api.cloudflare.com/client/v4/accounts/{c.cf_account}/ai/run/{model}",
                       headers={"Authorization": f"Bearer {c.cf_token}"}, json=body, timeout=240)
     data = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
     if not data.get("success"):
@@ -104,6 +105,8 @@ def _cloudflare(prompt, want_json, image_paths, temperature):
     spent = usage.get("prompt_tokens", 0) * CF_NEURONS_IN + usage.get("completion_tokens", 0) * CF_NEURONS_OUT
     led.spend_cf(int(spent) + 1 if usage else est)
     out = res.get("response")
+    if out is None and res.get("choices"):  # the newer models answer in the OpenAI shape
+        out = res["choices"][0]["message"].get("content")
     return out if isinstance(out, str) else json.dumps(out)
 
 
@@ -133,7 +136,7 @@ def complete(prompt: str, *, json_schema: dict | None = None, image_paths=(), te
             time.sleep(30 * (rnd + 1))
     for attempt in range(3):
         try:
-            text = _cloudflare(prompt, want_json, images, temperature)
+            text = _cloudflare(prompt, want_json, images, temperature, CF_CHECKER) if other_family else _cloudflare(prompt, want_json, images, temperature)
             return parse_json(text) if want_json else text.strip()
         except QuotaExhausted as e:
             last = e

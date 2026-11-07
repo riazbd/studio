@@ -23,7 +23,9 @@ The question this film answers: {angle}
 You are a sharp friend telling a story you can't wait to tell, not an encyclopedia. The facts below are your evidence, not your outline.
 - Choose only the facts that serve the question, about 20 to 30 of them. Leave the rest out, however interesting.
 - Open in the middle of a surprising true situation. Within 3 sentences, raise the question. Every chapter gives a new piece of the answer and opens a new reason to keep watching. The last chapter answers it.
-- Most sentences explain: what that means, why it mattered, what happened next. Use plain cause and effect, and "imagine" or "think about that". State at most one fact in a sentence.
+- Most sentences explain: what a fact means, why it mattered, what it led to. Use plain cause and effect. State at most one fact in a sentence.
+- Never invent a scene. No weather, no feelings, no sounds, no people doing things unless a fact says so. The drama comes from the facts themselves and from what they imply.
+- Do not lean on "imagine" or "think about": use each at most once in the film.
 - Short spoken sentences, about 15 words. Everyday words. No technical classes, exact clock times, unit conversions or lists of names, unless one is the point.
 - No filler: never "in this video", "let's dive in", or "buckle up".
 Length: 1,500 to 1,900 words in 5 to 7 chapters.
@@ -41,8 +43,9 @@ Facts:
 {facts}
 {fixes}"""
 
-SECOND = """Fact-check this narration against its cited facts. List only sentences that are wrong: they contradict the cited facts, or state a fact, number, cause or event the cited facts do not contain.
-Loose wording, emphasis, storytelling, explanation and opinion are fine: do not list them. A sentence with no sources is fine unless it states a new fact.
+SECOND = """Fact-check this documentary narration against the facts given. Nothing outside the facts counts as known.
+List a sentence only if it states something that could be true or false about the world and the facts do not contain it: an event, a detail of a scene, a cause, a number, a feeling someone had, or the weather. Also list anything that contradicts the facts.
+Do not list: rhetorical questions, the narrator's own interpretation or opinion, general explanation of what a fact means, or a fair rewording of a cited fact, even if the words differ or a fact was split across sentences.
 Return JSON: {{"unsupported": [{{"sentence": "...", "why": "..."}}]}}, with an empty list if none are wrong.
 
 Facts:

@@ -10,6 +10,24 @@ def test_parse_json_skips_chatter():
     assert llm.parse_json('Sure! Here it is: {"a": [1, 2]} hope that helps') == {"a": [1, 2]}
 
 
+def test_the_other_family_is_the_model_that_proved_it_can_check(monkeypatch):
+    seen = {}
+
+    class Reply:
+        status_code = 200
+        headers = {"content-type": "application/json"}
+
+        def json(self):
+            return {"success": True, "result": {"choices": [{"message": {"content": '{"unsupported": []}'}}], "usage": {"prompt_tokens": 10, "completion_tokens": 5}}}
+
+    def post(url, **kw):
+        seen["url"] = url
+        return Reply()
+    monkeypatch.setattr(llm.requests, "post", post)
+    assert llm.complete("check", json_schema={}, other_family=True) == {"unsupported": []}
+    assert llm.CF_CHECKER in seen["url"]
+
+
 def test_falls_back_to_cloudflare_without_gemini_key(monkeypatch):
     seen = []
     monkeypatch.setattr(llm, "_cloudflare", lambda *a: seen.append("cf") or '{"ok": true}')
