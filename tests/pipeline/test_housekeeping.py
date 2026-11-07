@@ -40,6 +40,16 @@ def test_ready_work_is_never_cleared(store):
     assert (store.workdir(v) / "final.mp4").exists()
 
 
+def test_each_tick_leaves_what_it_decided_for_the_dashboard(store, monkeypatch):
+    from studio.core import jsonio, runtime
+    from studio.pipeline import planner
+    monkeypatch.setattr(notify, "send", lambda t: None)
+    monkeypatch.setattr(planner, "plan", lambda ch, now: "waiting: quota")
+    housekeeping.run(SATURDAY)
+    last = jsonio.read(runtime.cfg().data_dir / "tick.json", {})["last"]
+    assert last == {"at": SATURDAY.isoformat(timespec="seconds"), "plans": {store.channel.slug: "waiting: quota"}}
+
+
 def test_the_summary_goes_once_a_day_and_names_every_channel(store, monkeypatch):
     sent = []
     monkeypatch.setattr(notify, "send", lambda t: sent.append(t))

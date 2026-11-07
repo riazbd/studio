@@ -75,4 +75,9 @@ def run(now: datetime | None = None) -> dict:
     for ch in chans:
         plans[ch.slug] = planner.plan(ch, now)
         _tell(ch, plans[ch.slug], now)
-    return {"summary": summary(chans, now), "plans": plans}
+    sent = summary(chans, now)
+    path = runtime.cfg().data_dir / "tick.json"  # the dashboard says what the machine decided and when
+    st = jsonio.read(path, {})
+    st["last"] = {"at": now.isoformat(timespec="seconds"), "plans": plans}
+    jsonio.write(path, st)
+    return {"summary": sent, "plans": plans}

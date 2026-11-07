@@ -13,6 +13,7 @@ from studio.core import channel as channels
 from studio.core import runtime
 from studio.core.state import ProductionStore
 from studio.dashboard import app as dash
+from studio.dashboard import auth as dash_auth
 from studio.providers import notify, youtube
 
 PASS = "s3cret"
@@ -33,6 +34,7 @@ def _ready(store, title="Why <This> Town Has No Roads", pid="a-film"):
 @pytest.fixture
 def site(rt, monkeypatch):
     monkeypatch.setattr(notify, "send", lambda t: None)
+    monkeypatch.setattr(dash_auth, "_fails", {})
     cfg = replace(runtime.cfg(), dash_password=PASS)
     runtime.set(cfg=cfg, ledger=rt.ledger())
     write_channel(cfg.channels_dir, "test-channel")
@@ -49,33 +51,95 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def _call(url, data=None, password=PASS, headers=None):
-    head = dict(headers or {})
-    if password is not None:
-        head["Authorization"] = "Basic " + base64.b64encode(f"owner:{password}".encode()).decode()
+def _raw(url, data=None, headers=None):
     body = urllib.parse.urlencode(data).encode() if data is not None else None
-    req = urllib.request.Request(url, data=body, headers=head)
+    req = urllib.request.Request(url, data=body, headers=dict(headers or {}))
     try:
         with urllib.request.build_opener(_NoRedirect).open(req) as r:
-            return r.status, r.read(), dict(r.headers)
+            return r.status, r.read(), r.headers
     except urllib.error.HTTPError as e:
-        return e.code, e.read(), dict(e.headers)
+        return e.code, e.read(), e.headers
+
+
+def _login(url, password, ip="203.0.113.7"):
+    """Signs in through the login form; returns the session cookie, or None when refused."""
+    root = url.split("/studio")[0]
+    code, body, head = _raw(root + "/studio/login", {"password": password}, {"X-Real-IP": ip})
+    for c in head.get_all("Set-Cookie") or []:
+        if c.startswith("studio=") and not c.startswith("studio=;"):
+            return c.split(";")[0]
+    return None
+
+
+def _call(url, data=None, password=PASS, headers=None):
+    head = dict(headers or {})
+    cookie = _login(url, password) if password is not None else None
+    if cookie:
+        head["Cookie"] = cookie
+    code, body, h = _raw(url, data, head)
+    return code, body, dict(h)
 
 
 def test_everything_asks_for_the_password(site):
     store, url = site
     v = _ready(store)
-    for path in ("/studio/", f"/studio/v/test-channel/{v.id}/final.mp4"):
-        assert _call(url + path, password=None)[0] == 401
-        assert _call(url + path, password="wrong")[0] == 401
+    for password in (None, "wrong"):
+        code, _, head = _call(url + "/studio/", password=password)
+        assert code == 303 and head["Location"] == "/studio/login"
+        assert _call(f"{url}/studio/v/test-channel/{v.id}/final.mp4", password=password)[0] == 401
     assert _call(f"{url}/studio/approve/test-channel/{v.id}", {}, password="wrong")[0] == 401
     assert store.get(v.id).status == "ready"
+
+
+def test_the_login_is_a_real_page_and_never_the_browser_popup(site):
+    _, url = site
+    code, body, head = _raw(url + "/studio/login")
+    assert code == 200 and 'type="password"' in body.decode() and "WWW-Authenticate" not in head
+    code, _, head = _raw(url + "/studio/", headers={"Authorization": "Basic " + base64.b64encode(f"owner:{PASS}".encode()).decode()})
+    assert code == 303 and "WWW-Authenticate" not in head
+
+
+def test_the_right_password_gives_a_long_session_the_page_scripts_cannot_read(site):
+    _, url = site
+    code, _, head = _raw(url + "/studio/login", {"password": PASS}, {"X-Real-IP": "203.0.113.1"})
+    cookie = head["Set-Cookie"]
+    assert code == 303 and head["Location"] == "/studio/"
+    assert "HttpOnly" in cookie and "Secure" in cookie and "SameSite=Strict" in cookie and "Max-Age=2592000" in cookie
+
+
+def test_a_wrong_password_says_so_and_gives_no_session(site):
+    _, url = site
+    code, body, head = _raw(url + "/studio/login", {"password": "nope"}, {"X-Real-IP": "203.0.113.2"})
+    assert code == 401 and "ভুল" in body.decode() and not head.get("Set-Cookie")
+
+
+def test_five_wrong_tries_lock_that_address_out_for_a_while(site):
+    _, url = site
+    for _ in range(5):
+        _login(url, "guess", ip="198.51.100.9")
+    assert _login(url, PASS, ip="198.51.100.9") is None
+    assert _login(url, PASS, ip="203.0.113.3") is not None  # the owner elsewhere still gets in
+
+
+def test_a_made_up_or_old_session_is_refused(site):
+    _, url = site
+    assert _raw(url + "/studio/", headers={"Cookie": "studio=9999999999.deadbeef"})[0] == 303
+    cookie = _login(url, PASS)
+    runtime.set(cfg=replace(runtime.cfg(), dash_password="changed"), ledger=runtime.ledger())
+    assert _raw(url + "/studio/", headers={"Cookie": cookie})[0] == 303  # a new password ends every old session
+
+
+def test_sign_out_ends_the_session(site):
+    _, url = site
+    cookie = _login(url, PASS)
+    code, _, head = _raw(url + "/studio/logout", {}, {"Cookie": cookie})
+    assert code == 303 and head["Set-Cookie"].startswith("studio=;")
 
 
 def test_no_password_configured_means_no_entry(site):
     _, url = site
     runtime.set(cfg=replace(runtime.cfg(), dash_password=""), ledger=runtime.ledger())
-    assert _call(url + "/studio/", password="")[0] == 401
+    assert _login(url, "") is None
 
 
 def test_page_lists_waiting_videos_with_the_title_escaped_and_the_reason_shown(site):
