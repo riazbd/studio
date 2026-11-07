@@ -9,6 +9,7 @@ from studio.writing import verify
 
 MODELS = ("gemini-3.8-flash", "gemini-3.6-flash")  # 20 requests a day each
 TRIES = 3
+MIN_WORDS = 1300  # about 8 minutes spoken; under this the film has not earned a mid-roll
 SCHEMA = {"type": "object", "properties": {"title": {"type": "string"}, "chapters": {"type": "array", "items": {"type": "object", "properties": {
     "title": {"type": "string"}, "sentences": {"type": "array", "items": {"type": "object", "properties": {
         "text": {"type": "string"}, "sources": {"type": "array", "items": {"type": "string"}}}, "required": ["text", "sources"]}}},
@@ -17,18 +18,22 @@ DOUBT = {"type": "object", "properties": {"unsupported": {"type": "array", "item
     "sentence": {"type": "string"}, "why": {"type": "string"}}, "required": ["sentence", "why"]}}}, "required": ["unsupported"]}
 
 PROMPT = """Write the narration of a YouTube documentary about: {name}.
-Why this subject now: {why}
+The question this film answers: {angle}
 
-Voice: a sharp friend explaining something surprising. Short spoken sentences, concrete and specific. No filler, no "in this video", no "let's dive in".
-Open with a surprising true situation in the first two sentences, and raise a question the whole film answers. Each chapter turns on a new reason to keep watching. End by answering the question.
-Length: about 1,700 words in 5 to 7 chapters.
+You are a sharp friend telling a story you can't wait to tell, not an encyclopedia. The facts below are your evidence, not your outline.
+- Choose only the facts that serve the question, about 20 to 30 of them. Leave the rest out, however interesting.
+- Open in the middle of a surprising true situation. Within 3 sentences, raise the question. Every chapter gives a new piece of the answer and opens a new reason to keep watching. The last chapter answers it.
+- Most sentences explain: what that means, why it mattered, what happened next. Use plain cause and effect, and "imagine" or "think about that". State at most one fact in a sentence.
+- Short spoken sentences, about 15 words. Everyday words. No technical classes, exact clock times, unit conversions or lists of names, unless one is the point.
+- No filler: never "in this video", "let's dive in", or "buckle up".
+Length: 1,500 to 1,900 words in 5 to 7 chapters.
 
 Rules that a program will check:
 - Every sentence stating a fact lists the ids of the facts behind it in "sources". Use only the facts below; add nothing from memory.
 - Every number and date must appear in a cited fact. Write quantities in digits (6 days, not six days); words like "first" and names like "Six-Day War" stay as they are in the fact. Add "about" only when rounding a big amount.
-- Tell it in your own spoken words: never paste a fact's sentence as it stands.
-- Every name of a person, place or organisation must appear in a cited fact.
-- A sentence with no source may only tell the story or ask a question, with no facts or numbers in it.
+- Every name of a person, place or organisation must appear in a cited fact, spelled the same way. Do not add titles the fact doesn't use.
+- Tell it in your own spoken words: never paste a fact's sentence as it stands. No brackets.
+- A sentence with no source may only tell the story, explain, or ask a question, with no new facts or numbers in it.
 
 Return JSON: {{"title": "...", "chapters": [{{"title": "...", "sentences": [{{"text": "...", "sources": ["E1"]}}]}}]}}
 
@@ -36,9 +41,9 @@ Facts:
 {facts}
 {fixes}"""
 
-SECOND = """Each sentence below cites facts. List the sentences the cited facts do not actually support, or that claim a cause the facts do not state.
-A sentence with no sources may only tell the story or ask a question; list it if it states a fact.
-Return JSON: {{"unsupported": [{{"sentence": "...", "why": "..."}}]}}, with an empty list if all are supported.
+SECOND = """Fact-check this narration against its cited facts. List only sentences that are wrong: they contradict the cited facts, or state a fact, number, cause or event the cited facts do not contain.
+Loose wording, emphasis, storytelling, explanation and opinion are fine: do not list them. A sentence with no sources is fine unless it states a new fact.
+Return JSON: {{"unsupported": [{{"sentence": "...", "why": "..."}}]}}, with an empty list if none are wrong.
 
 Facts:
 {facts}
@@ -51,15 +56,19 @@ def _second_opinion(draft: dict, pack: list[dict]) -> list[dict]:
     """A different family of model catches what the writer's own family believes. No second model available is not a pass."""
     lines = [{"sentence": s["text"], "sources": s.get("sources", [])} for c in draft["chapters"] for s in c["sentences"]]
     prompt = SECOND.format(facts=json.dumps(pack), lines=json.dumps(lines))
-    return llm.complete(prompt, json_schema=DOUBT, temperature=0.0, other_family=True)["unsupported"]
+    return llm.keyed(llm.complete(prompt, json_schema=DOUBT, temperature=0.0, other_family=True), "unsupported").get("unsupported", [])
 
 
 def write(topic: dict, pack: list[dict]) -> tuple[dict, int]:
     facts = "\n".join(f'{e["id"]}: {e["quote"]}' for e in pack)
     fixes = ""
     for attempt in range(1, TRIES + 1):
-        draft = llm.complete(PROMPT.format(name=topic["name"], why=topic["why"], facts=facts, fixes=fixes), json_schema=SCHEMA, temperature=0.8, models=MODELS)
+        angle = topic.get("angle") or f"why {topic['name']} matters more than anyone thinks"
+        draft = llm.complete(PROMPT.format(name=topic["name"], angle=angle, facts=facts, fixes=fixes), json_schema=SCHEMA, temperature=0.8, models=MODELS)
         problems = verify.check(draft, pack, subject=topic["name"])
+        words = sum(len(s["text"].split()) for c in draft["chapters"] for s in c["sentences"])
+        if words < MIN_WORDS:
+            problems.append(f"the film is {words} words and must be at least {MIN_WORDS}: add explanation, not facts")
         if not problems:
             problems = [f'"{d["sentence"]}": {d["why"]}' for d in _second_opinion(draft, pack)]
         if not problems:

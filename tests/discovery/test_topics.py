@@ -111,6 +111,11 @@ def test_a_run_ranks_real_subjects_and_leaves_out_the_sensitive_ones(monkeypatch
     assert got["left_out"] == ["A war"]
 
 
+def test_the_shared_question_behind_the_breakouts_is_kept_as_the_angle(monkeypatch):
+    fake_world(monkeypatch, {"subjects": [{**GROUPS["subjects"][0], "angle": "why it matters so much"}]})
+    assert topics.run("why-here", Niche, now=NOW)["topics"][0]["angle"] == "why it matters so much"
+
+
 def test_a_run_keeps_no_other_channels_ids_or_titles_in_what_it_saves(monkeypatch):
     fake_world(monkeypatch, GROUPS)
     topics.run("why-here", Niche, now=NOW)

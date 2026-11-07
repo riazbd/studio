@@ -60,6 +60,8 @@ def check(script: dict, evidence: list[dict], subject: str = "") -> list[str]:
                 problems.append(f'"{text}" cites {", ".join(missing)}, which does not exist')
                 continue
             source = " ".join(by_id[s] for s in sources)
+            if "(" in text:
+                problems.append(f'"{text}" has brackets, which cannot be said aloud: say it another way')
             for word in SPELLED.findall(text):
                 if not re.search(rf"\b{word}\b", source, re.I):
                     problems.append(f'"{text}" spells out "{word}", which is not in its source: write quantities in digits and cite them')

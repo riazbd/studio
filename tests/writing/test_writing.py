@@ -83,6 +83,11 @@ def test_a_spelled_number_the_source_also_spells_is_fine():
     assert verify.check(doc(line("It closed for nine years.", "E1")), ev)
 
 
+def test_narration_is_for_saying_aloud_so_brackets_go_back():
+    got = verify.check(doc(line("The canal is 193.30 km (long) and joins the Mediterranean.", "E3")), EV)
+    assert len(got) == 1 and "aloud" in got[0]
+
+
 def test_plain_storytelling_needs_no_source():
     assert verify.check(doc(line("So why does nobody talk about this?")), EV) == []
 
@@ -121,6 +126,7 @@ def test_with_no_real_facts_the_video_holds(monkeypatch, store):
 
 
 def written(store, monkeypatch, replies):
+    monkeypatch.setattr(script, "MIN_WORDS", 0)
     p = store.create("a-film", {**TOPIC, "name": "Suez Canal", "wikipedia": "Suez Canal"}, "T")
     jsonio.write(store.workdir(p) / "evidence.json", EV)
     seen = []
@@ -157,6 +163,23 @@ def test_the_other_models_doubt_sends_it_back_too(store, monkeypatch):
     p, seen = written(store, monkeypatch, [GOOD, doubted, GOOD, SOUND])
     assert script.run(store, p)["attempts"] == 2
     assert "says otherwise" in seen[2]
+
+
+def test_a_film_too_short_goes_back_with_the_count(store, monkeypatch):
+    p, seen = written(store, monkeypatch, [GOOD, GOOD, SOUND])
+    monkeypatch.setattr(script, "MIN_WORDS", 8)
+    long_enough = {"title": "T", "chapters": [{"title": "One", "sentences": [line("In 2023 the canal earned $10.25 billion, and so it went on.", "E1")]}]}
+    seen_replies = [GOOD, long_enough, SOUND]
+    monkeypatch.setattr(llm, "complete", lambda prompt, **k: (seen.append(prompt), seen_replies.pop(0))[1])
+    assert script.run(store, p)["attempts"] == 2
+    assert "words" in seen[1]
+
+
+def test_the_angle_the_data_found_reaches_the_writer(store, monkeypatch):
+    p, seen = written(store, monkeypatch, [GOOD, SOUND])
+    p.topic["angle"] = "why one ditch can hold the world hostage"
+    script.run(store, p)
+    assert "hold the world hostage" in seen[0]
 
 
 def test_the_writer_sees_its_own_last_draft_so_it_only_fixes_what_failed(store, monkeypatch):

@@ -28,7 +28,7 @@ def gather(topic: dict) -> list[dict]:
     if not text:
         return []
     page = _flat(text)
-    facts = llm.complete(PROMPT.format(name=topic["name"], text=text[:MAX_CHARS]), json_schema=SCHEMA, temperature=0.0, models=MODEL)["facts"]
+    facts = llm.keyed(llm.complete(PROMPT.format(name=topic["name"], text=text[:MAX_CHARS]), json_schema=SCHEMA, temperature=0.0, models=MODEL), "facts").get("facts", [])
     real = [f for f in dict.fromkeys(_flat(f) for f in facts) if f and f in page]
     return [{"id": f"E{i}", "quote": f, "url": wikipedia.url(title), "source": f"Wikipedia: {title}"} for i, f in enumerate(real, 1)]
 

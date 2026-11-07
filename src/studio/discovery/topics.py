@@ -38,6 +38,7 @@ Group them by the real-world subject each is about. Only group titles truly abou
 For each subject give:
 - name: the plain name of the subject
 - wikipedia: the exact title of its English Wikipedia article
+- angle: in your own words, the one surprising question these videos make people want answered
 - titles: the titles in the group, copied exactly
 - fit: 0 to 1, how well it can be told truthfully with maps, charts, public documents and archive pictures, with nobody on camera
 - war: is it mainly about a war or armed conflict happening now or in living memory?
@@ -46,7 +47,7 @@ For each subject give:
 - living_person: is it mainly about a living person?
 - crime: does it mainly make claims about a crime?
 
-Return JSON: {{"subjects": [{{"name": "...", "wikipedia": "...", "titles": ["..."], "fit": 0.8, "war": false, "casualties": false, "partisan": false, "living_person": false, "crime": false}}]}}
+Return JSON: {{"subjects": [{{"name": "...", "wikipedia": "...", "angle": "...", "titles": ["..."], "fit": 0.8, "war": false, "casualties": false, "partisan": false, "living_person": false, "crime": false}}]}}
 
 Titles:
 {titles}"""
@@ -130,7 +131,7 @@ def _measure(found: dict, census: dict[str, list[dict]], now: datetime) -> dict 
          "broke_out": len({c for c, _ in hits}), "best_ratio": round(max(b["ratio"] for _, b in hits), 1),
          "days_since": (now - max(b["published"] for _, b in hits)).days,
          "crowd": round(len(near) / len(recent), 3) if recent else 0.0, "fit": max(0.0, min(1.0, float(found["fit"])))}
-    return {**s, "score": gap(s), "why": reason(s)}
+    return {**s, "angle": found.get("angle", ""), "score": gap(s), "why": reason(s)}
 
 
 def run(slug: str, niche, now: datetime | None = None) -> dict:
@@ -139,7 +140,8 @@ def run(slug: str, niche, now: datetime | None = None) -> dict:
     titles = sorted({b["title"] for vids in census.values() for b in breakouts(vids)})[:MAX_TITLES]
     groups = []
     if titles:
-        groups = llm.complete(PROMPT.format(niche=niche.name, titles="\n".join(titles)), json_schema=SCHEMA, temperature=0.1, models=MODEL)["subjects"]
+        groups = llm.complete(PROMPT.format(niche=niche.name, titles="\n".join(titles)), json_schema=SCHEMA, temperature=0.1, models=MODEL)
+        groups = llm.keyed(groups, "subjects").get("subjects", [])
     measured = [m for m in (_measure(g, census, now) for g in groups if allowed(g)) if m and m["score"] > 0]
     measured.sort(key=lambda t: -t["score"])
     out = {"at": now.isoformat(timespec="seconds"), "niche": niche.name, "channels": len(census),
