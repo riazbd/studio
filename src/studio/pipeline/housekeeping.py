@@ -1,4 +1,4 @@
-"""Runs every 10 minutes: sends the daily summary and clears the bulky files of old videos.
+"""Runs every 10 minutes: sends the daily summary, clears the bulky files of old videos and old public data.
 
 A video's script, evidence and state are never cleared: they are the proof of how it was made if an appeal ever needs it."""
 import shutil
@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 from studio.core import channel as channels
 from studio.core import jsonio, runtime
 from studio.core.state import ProductionStore
+from studio.discovery import clone_test
 from studio.providers import notify
 
 SUMMARY_HOUR = 16
@@ -54,4 +55,5 @@ def run(now: datetime | None = None) -> dict:
     chans = [c for c in channels.all_channels() if c.active]
     for ch in chans:
         cleanup(ch, now)
+    clone_test.purge(now)
     return {"summary": summary(chans, now)}

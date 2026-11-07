@@ -21,3 +21,16 @@ lift of amazement on the reveal, and a real question at the end.
 [publish]
 category = "27"  # Education
 synthetic_media = false  # real data and photographs; the narrator's voice is disclosed in the description
+
+# The research's order of preference. The monthly clone test picks the first that new channels are actually getting watched in.
+[[niche]]
+name = "geography and geopolitics explainers"
+queries = ["why this country geography explained", "geography explained documentary", "geopolitics explained map", "why does nobody live here", "how geography shaped this country", "map explained why border"]
+
+[[niche]]
+name = "economics and business explainers"
+queries = ["how this company makes money explained", "economics explained documentary", "why this economy collapsed explained", "business explained documentary", "how money works explained", "the rise and fall of company documentary"]
+
+[[niche]]
+name = "physics, space and how things work"
+queries = ["how it works engineering explained", "physics explained documentary", "space explained documentary", "how this machine works explained", "science explained why", "engineering explained why this exists"]

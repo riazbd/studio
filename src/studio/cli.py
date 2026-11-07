@@ -1,4 +1,4 @@
-"""python -m studio status | channels | run | produce | tick | dash | auth <channel> | reports <channel>"""
+"""python -m studio status | channels | run | produce | tick | dash | auth <channel> | reports <channel> | clone-test <channel>"""
 import json
 import sys
 import time
@@ -49,6 +49,10 @@ def main(argv: list[str] | None = None) -> int:
         from studio.providers import youtube
         made = youtube.ensure_report_jobs(channels.get(argv[1]))
         print(f"{len(made)} new reporting jobs:", ", ".join(made) or "none needed")
+        return 0
+    if cmd == "clone-test":
+        from studio.discovery import clone_test
+        print(json.dumps(clone_test.run(channels.get(argv[1]).niches), indent=1))
         return 0
     print(__doc__)
     return 2

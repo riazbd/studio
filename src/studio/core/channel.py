@@ -21,6 +21,12 @@ class Voice:
 
 
 @dataclass(frozen=True)
+class Niche:
+    name: str
+    queries: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class Channel:
     slug: str
     name: str
@@ -32,6 +38,7 @@ class Channel:
     category: str = "27"
     synthetic_media: bool = True
     google_client: str = ""
+    niches: tuple[Niche, ...] = ()  # in order of preference; the clone test picks from them
 
     @property
     def folder(self) -> Path:
@@ -61,7 +68,8 @@ def _load(path: Path) -> Channel:
         return Channel(slug=slug, name=c["name"], youtube_id=c["youtube_id"], format=c["format"], language=c.get("language", "en"),
                        active=c.get("active", True), google_client=c.get("google_client", ""),
                        voice=Voice(v["name"], " ".join(v["direction"].split()), tuple(v["models"])),
-                       category=str(p.get("category", "27")), synthetic_media=p.get("synthetic_media", True))
+                       category=str(p.get("category", "27")), synthetic_media=p.get("synthetic_media", True),
+                       niches=tuple(Niche(n["name"], tuple(n["queries"])) for n in d.get("niche", ())))
     except KeyError as e:
         raise ChannelError(f"{slug}/channel.toml is missing {e}") from e
 

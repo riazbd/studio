@@ -1,0 +1,92 @@
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from conftest import write_channel
+
+from studio.core import channel as channels
+from studio.core import jsonio, runtime
+from studio.discovery import clone_test
+from studio.providers import youtube_public
+
+NOW = datetime(2026, 11, 7, tzinfo=timezone.utc)
+
+
+def ch_stat(median, titles=("Why this place is empty", "How a river moved a border", "The map nobody draws"), cid="c"):
+    return {"channel_id": cid, "median_views": median, "titles": list(titles)}
+
+
+def test_a_crowd_of_empty_new_channels_counts_as_saturated():
+    got = clone_test.measure([ch_stat(20, cid=f"c{i}") for i in range(30)] + [ch_stat(5000, cid=f"d{i}") for i in range(10)])
+    assert got["channels"] == 40 and got["under_100"] == 0.75 and got["saturated"] is True
+
+
+def test_channels_that_get_watched_are_not_saturated():
+    got = clone_test.measure([ch_stat(800, cid=f"c{i}") for i in range(30)])
+    assert got["under_100"] == 0 and got["saturated"] is False
+
+
+def test_the_top_tenth_is_measured_on_its_own():
+    got = clone_test.measure([ch_stat(10 * i, cid=f"c{i}") for i in range(1, 101)])
+    assert got["top_tenth_median"] == 955
+
+
+def test_the_same_title_opening_across_many_channels_is_a_template():
+    copy = ("These 5 Places Are Secret", "These 7 Places Are Hidden", "These 9 Places Are Lost")
+    got = clone_test.measure([ch_stat(500, copy, cid=f"c{i}") for i in range(8)] + [ch_stat(500, cid=f"d{i}", titles=(f"Unique title number {i}", f"Another story {i}")) for i in range(2)])
+    assert got["templated"] == 0.8
+
+
+def test_too_few_channels_is_not_a_verdict():
+    got = clone_test.measure([ch_stat(5, cid=f"c{i}") for i in range(5)])
+    assert got["saturated"] is None
+
+
+def test_the_first_candidate_that_passes_wins_and_an_unknown_one_does_not_block():
+    rows = [{"name": "a", "saturated": True}, {"name": "b", "saturated": None}, {"name": "c", "saturated": False}, {"name": "d", "saturated": False}]
+    assert clone_test.choose(rows)["name"] == "c"
+
+
+def test_if_nothing_passes_the_choice_says_so():
+    assert clone_test.choose([{"name": "a", "saturated": True}]) is None
+
+
+def video(vid, views, days_old, minutes=8, title="A title"):
+    return {"id": vid, "views": views, "published": NOW - timedelta(days=days_old), "seconds": minutes * 60, "title": title}
+
+
+def test_only_channels_born_this_year_and_still_active_are_sampled(monkeypatch):
+    young = {"id": "young", "created": NOW - timedelta(days=100), "uploads": "u1"}
+    old = {"id": "old", "created": NOW - timedelta(days=800), "uploads": "u2"}
+    idle = {"id": "idle", "created": NOW - timedelta(days=200), "uploads": "u3"}
+    monkeypatch.setattr(youtube_public, "channels", lambda ids: [young, old, idle])
+    vids = {"u1": [video("a", 50, 5), video("b", 70, 20), video("c", 90, 40)],
+            "u3": [video("d", 50, 200), video("e", 70, 210), video("f", 90, 220)]}
+    monkeypatch.setattr(youtube_public, "recent_uploads", lambda pl: vids.get(pl, []))
+    got = clone_test.sample(["young", "old", "idle"], NOW)
+    assert [c["channel_id"] for c in got] == ["young"] and got[0]["median_views"] == 70
+
+
+def test_shorts_do_not_count_towards_a_channels_median(monkeypatch):
+    young = {"id": "young", "created": NOW - timedelta(days=100), "uploads": "u1"}
+    monkeypatch.setattr(youtube_public, "channels", lambda ids: [young])
+    monkeypatch.setattr(youtube_public, "recent_uploads", lambda pl: [video(f"s{i}", 90000, 5, minutes=0.5) for i in range(9)] + [video("a", 10, 5), video("b", 20, 6), video("c", 30, 7)])
+    assert clone_test.sample(["young"], NOW)[0]["median_views"] == 20
+
+
+def test_a_run_saves_what_it_found_with_its_date(rt, monkeypatch):
+    write_channel(rt.cfg().channels_dir, "one")
+    monkeypatch.setattr(youtube_public, "search_channels", lambda q, after: {"c1"})
+    monkeypatch.setattr(clone_test, "sample", lambda ids, now: [ch_stat(800, cid=f"c{i}") for i in range(30)])
+    candidates = [channels.Niche("maps", ("why this place", "map explained"))]
+    out = clone_test.run(candidates, NOW)
+    assert out["chosen"] == "maps" and out["rows"][0]["name"] == "maps"
+    saved = jsonio.read(runtime.cfg().data_dir / "discovery" / "clone_test-2026-11.json", None)
+    assert saved["chosen"] == "maps" and "titles" not in str(saved)
+
+
+@pytest.mark.parametrize("age,kept", [(29, True), (31, False)])
+def test_other_peoples_numbers_are_gone_after_thirty_days(rt, age, kept):
+    p = runtime.cfg().data_dir / "discovery" / "clone_test-2026-10.json"
+    jsonio.write(p, {"at": (NOW - timedelta(days=age)).isoformat()})
+    clone_test.purge(NOW)
+    assert p.exists() is kept
