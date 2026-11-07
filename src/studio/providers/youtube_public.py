@@ -30,7 +30,7 @@ def _get(path: str, **params) -> dict:
         else:
             if r.status_code == 200:
                 return r.json()
-            if r.status_code == 403 and "quota" in r.text.lower():
+            if r.status_code == 429 or (r.status_code == 403 and "quota" in r.text.lower()):
                 raise QuotaExhausted(f"YouTube {path} quota is used up for today")
             if r.status_code < 500:
                 raise PublicDataError(f"YouTube {path}: HTTP {r.status_code}")

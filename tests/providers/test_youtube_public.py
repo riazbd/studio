@@ -109,3 +109,18 @@ def test_a_network_that_stays_down_gives_up_with_a_clean_message(rt, monkeypatch
     with pytest.raises(yp.PublicDataError) as e:
         yp.channels(["c1"])
     assert "secret" not in str(e.value)
+
+
+def test_too_many_requests_means_wait_for_tomorrow_not_failure(rt, monkeypatch):
+    import pytest
+
+    from studio.core.errors import QuotaExhausted
+    key(rt)
+
+    class Busy:
+        status_code = 429
+        text = "rate limited"
+
+    monkeypatch.setattr(yp.requests, "get", lambda url, params, headers, timeout: Busy())
+    with pytest.raises(QuotaExhausted):
+        yp.search_channels("x", datetime(2026, 8, 1, tzinfo=timezone.utc))
