@@ -9,6 +9,7 @@ from studio.writing import verify
 
 MODELS = ("gemini-3.8-flash", "gemini-3.6-flash")  # 20 requests a day each
 TRIES = 3
+MAX_CUT = 12  # more wrong sentences than this is a bad draft
 MIN_WORDS = 1300  # about 8 minutes spoken; under this the film has not earned a mid-roll
 SCHEMA = {"type": "object", "properties": {"title": {"type": "string"}, "chapters": {"type": "array", "items": {"type": "object", "properties": {
     "title": {"type": "string"}, "sentences": {"type": "array", "items": {"type": "object", "properties": {
@@ -62,23 +63,65 @@ def _second_opinion(draft: dict, pack: list[dict]) -> list[dict]:
     return llm.keyed(llm.complete(prompt, json_schema=DOUBT, temperature=0.0, other_family=True), "unsupported").get("unsupported", [])
 
 
-def write(topic: dict, pack: list[dict]) -> tuple[dict, int]:
+def _words(draft: dict) -> int:
+    return sum(len(s["text"].split()) for c in draft["chapters"] for s in c["sentences"])
+
+
+def _review(draft: dict, pack: list[dict], topic: dict) -> list[str]:
+    """Everything wrong with a draft: code first, because the other model's time is scarcer."""
+    problems = verify.check(draft, pack, subject=topic["name"])
+    if _words(draft) < MIN_WORDS:
+        problems.append(f"the film is {_words(draft)} words and must be at least {MIN_WORDS}: add explanation, not facts")
+    if not problems:
+        problems = [f'"{d["sentence"]}": {d.get("why", "")}' for d in _second_opinion(draft, pack) if isinstance(d, dict) and d.get("sentence")]
+    return problems
+
+
+def _cut(draft: dict, problems: list[str]) -> int:
+    """Take out every sentence a problem names. Returns how many went."""
+    gone = 0
+    for chapter in draft["chapters"]:
+        keep = [s for s in chapter["sentences"] if not any(f'"{s["text"]}"' in p for p in problems)]
+        gone += len(chapter["sentences"]) - len(keep)
+        chapter["sentences"] = keep
+    return gone
+
+
+def _last_resort(draft: dict, problems: list[str], pack: list[dict], topic: dict) -> tuple[dict, int]:
+    """A film is not lost for a few bad sentences. A bad draft is, and a film cut below its length is."""
+    cut = 0
+    for _ in range(2):  # the code's complaints, then the other model's about what remains
+        if not problems:
+            break
+        if len(problems) > MAX_CUT:
+            raise CheckFailed(f"the script still has {len(problems)} problems after {TRIES} tries: {problems[0]}")
+        cut += _cut(draft, problems)
+        if not _words(draft) or _words(draft) < MIN_WORDS:
+            raise CheckFailed(f"cutting {cut} sentences leaves too short a film: {problems[0]}")
+        problems = _review(draft, pack, topic)
+    if problems:
+        cut += _cut(draft, problems)
+        if not _words(draft) or _words(draft) < MIN_WORDS:
+            raise CheckFailed(f"cutting {cut} sentences leaves too short a film: {problems[0]}")
+    return draft, cut
+
+
+def write(topic: dict, pack: list[dict]) -> tuple[dict, int, int]:
+    """(the script, how many drafts it took, how many sentences were cut at the end)."""
     facts = "\n".join(f'{e["id"]}: {e["quote"]}' for e in pack)
-    fixes = ""
+    angle = topic.get("angle") or f"why {topic['name']} matters more than anyone thinks"
+    fixes, draft, problems = "", None, []
     for attempt in range(1, TRIES + 1):
-        angle = topic.get("angle") or f"why {topic['name']} matters more than anyone thinks"
         draft = llm.complete(PROMPT.format(name=topic["name"], angle=angle, facts=facts, fixes=fixes), json_schema=SCHEMA, temperature=0.8, models=MODELS)
-        problems = verify.check(draft, pack, subject=topic["name"])
-        words = sum(len(s["text"].split()) for c in draft["chapters"] for s in c["sentences"])
-        if words < MIN_WORDS:
-            problems.append(f"the film is {words} words and must be at least {MIN_WORDS}: add explanation, not facts")
+        problems = _review(draft, pack, topic)
         if not problems:
-            problems = [f'"{d["sentence"]}": {d["why"]}' for d in _second_opinion(draft, pack)]
-        if not problems:
-            return draft, attempt
+            return draft, attempt, 0
         fixes = ("\nYour last draft is below. Keep every sentence that is not listed as wrong, word for word, and change only these:\n"
                  + "\n".join(f"- {x}" for x in problems) + "\n\nLast draft:\n" + json.dumps(draft, ensure_ascii=False))
-    raise CheckFailed(f"the script still fails after {TRIES} tries: {problems[0]}")
+    if _words(draft) < MIN_WORDS:
+        raise CheckFailed(f"the script is {_words(draft)} words after {TRIES} tries")
+    draft, cut = _last_resort(draft, problems, pack, topic)
+    return draft, TRIES, cut
 
 
 def run(store, p) -> dict:
@@ -87,10 +130,10 @@ def run(store, p) -> dict:
     if not pack:
         raise CheckFailed("the proof pack is missing")
     try:
-        draft, attempts = write(p.topic, pack)
+        draft, attempts, cut = write(p.topic, pack)
     except LLMError as e:
         raise CheckFailed(f"no writer available: {e}") from e
     for c in draft["chapters"]:
         c["text"] = " ".join(s["text"] for s in c["sentences"])
     jsonio.write(folder / "script.json", draft)
-    return {"attempts": attempts, "title": draft["title"]}
+    return {"attempts": attempts, "cut": cut, "title": draft["title"]}

@@ -1,3 +1,5 @@
+from copy import deepcopy
+
 import pytest
 from conftest import TOPIC
 
@@ -127,6 +129,7 @@ def test_with_no_real_facts_the_video_holds(monkeypatch, store):
 
 def written(store, monkeypatch, replies):
     monkeypatch.setattr(script, "MIN_WORDS", 0)
+    replies = deepcopy(replies)  # cutting edits a draft in place
     p = store.create("a-film", {**TOPIC, "name": "Suez Canal", "wikipedia": "Suez Canal"}, "T")
     jsonio.write(store.workdir(p) / "evidence.json", EV)
     seen = []
@@ -180,6 +183,42 @@ def test_the_angle_the_data_found_reaches_the_writer(store, monkeypatch):
     p.topic["angle"] = "why one ditch can hold the world hostage"
     script.run(store, p)
     assert "hold the world hostage" in seen[0]
+
+
+def _film(*extra):
+    good = [line("In 2023 the canal earned $10.25 billion.", "E1"), line("So why does nobody talk about this?")]
+    return {"title": "T", "chapters": [{"title": "One", "sentences": good + list(extra)}]}
+
+
+def test_after_the_last_try_a_few_bad_sentences_are_cut_rather_than_losing_the_film(store, monkeypatch):
+    bad = line("In 2023 the canal earned $99 billion.", "E1")
+    p, _ = written(store, monkeypatch, [_film(bad), _film(bad), _film(bad), SOUND])
+    got = script.run(store, p)
+    assert got["cut"] == 1
+    saved = jsonio.read(store.workdir(p) / "script.json", {})
+    assert "$99" not in saved["chapters"][0]["text"] and "$10.25" in saved["chapters"][0]["text"]
+
+
+def test_what_the_other_model_doubts_after_the_last_try_is_cut_too(store, monkeypatch):
+    doubt = {"unsupported": [{"sentence": "So why does nobody talk about this?", "why": "x"}]}
+    p, _ = written(store, monkeypatch, [_film(), doubt, _film(), doubt, _film(), doubt, SOUND])
+    assert script.run(store, p)["cut"] == 1
+    assert "nobody" not in jsonio.read(store.workdir(p) / "script.json", {})["chapters"][0]["text"]
+
+
+def test_cutting_may_not_leave_the_film_too_short(store, monkeypatch):
+    bad = line("In 2023 the canal earned $99 billion.", "E1")
+    p, _ = written(store, monkeypatch, [_film(bad), _film(bad), _film(bad)])
+    monkeypatch.setattr(script, "MIN_WORDS", 15)
+    with pytest.raises(CheckFailed):
+        script.run(store, p)
+
+
+def test_too_many_wrong_sentences_is_a_bad_draft_not_something_to_cut(store, monkeypatch):
+    many = [line(f"In 2023 it earned ${n} billion.", "E1") for n in range(20, 40)]
+    p, _ = written(store, monkeypatch, [_film(*many), _film(*many), _film(*many)])
+    with pytest.raises(CheckFailed):
+        script.run(store, p)
 
 
 def test_the_writer_sees_its_own_last_draft_so_it_only_fixes_what_failed(store, monkeypatch):
