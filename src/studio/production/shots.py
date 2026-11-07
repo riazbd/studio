@@ -1,0 +1,156 @@
+"""What the screen shows while each sentence is spoken. The principle measured from the best channels: the picture proves what the voice says.
+A model proposes; code refuses anything a cited fact does not back, and a refused or missing shot falls back to the sentence's own evidence."""
+import re
+from difflib import SequenceMatcher
+
+from studio.core import jsonio
+from studio.core.errors import CheckFailed
+from studio.core.numbers import backed, numbers, value
+from studio.providers import llm
+
+MODELS = ("gemini-3.6-flash", "gemini-3.8-flash", "gemini-3.5-flash")
+MAX_SHOT = 25.0  # the long data-map shots of the best channels stay interesting because labels keep arriving; past this the eye leaves
+KINDS = ("map", "chart", "document", "stat", "question", "photo")
+ROUND = re.compile(r"[^a-z0-9]")
+
+PROMPT = """You are the editor of a documentary YouTube channel. The rule: the picture proves what the voice is saying, and something new arrives often.
+Plan what is on screen for this narration. Number the sentences as given. Use these kinds, changing kind often and never the same kind more than twice in a row:
+
+- map: {{"kind":"map","places":["the main place","other named places"],"route":["from place","to place"],"chip":"a few words"}}. For anything about where. route and chip are optional. Use real place names a map search can find.
+- chart: {{"kind":"chart","title":"...","unit":"$B","bars":[{{"label":"2023","value":10.25,"fact":"E1"}}]}}. For comparing numbers. Every value must be in the cited fact.
+- document: {{"kind":"document","fact":"E3","mark":"exact words copied from that fact"}}. Shows the source itself with those words highlighted. For a surprising claim.
+- stat: {{"kind":"stat","number":"67%","label":"a few words","fact":"E3"}}. One number, big.
+- photo: {{"kind":"photo","search":"words to find a real archive photograph or engraving","caption":"a few words"}}. For a real thing or moment in history.
+- question: {{"kind":"question","text":"..."}}. Only for a question the narrator asks.
+
+Each shot also has "from" and "to", the first and last sentence it covers. Most shots cover 1 to 3 sentences. Cover every sentence once, in order.
+Return JSON: {{"shots":[...]}}
+
+Facts:
+{facts}
+
+Sentences:
+{lines}"""
+
+
+def _tokens(text: str) -> list[str]:
+    return [t for t in (ROUND.sub("", w.lower()) for w in text.replace("-", " ").split()) if t]
+
+
+def _flat(script: dict) -> list[dict]:
+    return [s for c in script["chapters"] for s in c["sentences"]]
+
+
+def sentence_times(script: dict, words: list[dict], seconds: float) -> list[tuple[float, float]]:
+    """When each sentence is spoken. Whisper hears 2023 as three words, so script and speech are aligned, and anything unmatched is interpolated."""
+    sentences = _flat(script)
+    first, tokens = [], []
+    for s in sentences:
+        first.append(len(tokens))
+        tokens += _tokens(s["text"]) or ["x"]
+    heard = [ROUND.sub("", w["word"].lower()) for w in words]
+    anchors = []
+    for a, b, n in SequenceMatcher(None, tokens, heard, autojunk=False).get_matching_blocks():
+        anchors += [(a + k, words[b + k]["start"]) for k in range(n)]
+    if not anchors:
+        anchors = [(0, 0.0)]
+
+    def at(i: int) -> float:
+        before = [x for x in anchors if x[0] <= i]
+        after = [x for x in anchors if x[0] >= i]
+        lo = before[-1] if before else (0, 0.0)
+        hi = after[0] if after else (len(tokens), seconds)
+        return lo[1] if hi[0] == lo[0] else lo[1] + (hi[1] - lo[1]) * (i - lo[0]) / (hi[0] - lo[0])
+
+    starts = [0.0] + [round(at(i), 2) for i in first[1:]]
+    return list(zip(starts, starts[1:] + [seconds]))
+
+
+def _backed(shown, fact: dict | None) -> bool:
+    if not fact:
+        return False
+    return all(backed(n, "", [value(x) for x in numbers(fact["quote"])]) for n in numbers(str(shown)))
+
+
+def problem(shot: dict, pack: list[dict]) -> str | None:
+    """Why this shot may not be shown, or None if it may."""
+    facts = {e["id"]: e for e in pack}
+    kind = shot.get("kind")
+    if kind not in KINDS:
+        return f"unknown kind {kind}"
+    if kind == "map" and not shot.get("places"):
+        return "a map with no place"
+    if kind == "chart":
+        bars = shot.get("bars") or []
+        if not bars:
+            return "a chart with no bars"
+        for b in bars:
+            if not isinstance(b.get("value"), (int, float)) or not _backed(b["value"], facts.get(b.get("fact"))):
+                return f"chart value {b.get('value')} is not in {b.get('fact')}"
+    if kind == "stat" and not _backed(shot.get("number"), facts.get(shot.get("fact"))):
+        return f"number {shot.get('number')} is not in {shot.get('fact')}"
+    if kind == "document":
+        fact = facts.get(shot.get("fact"))
+        if not fact or not shot.get("mark") or shot["mark"] not in fact["quote"]:
+            return f"marked words are not in {shot.get('fact')}"
+    if kind == "photo" and not shot.get("search"):
+        return "a photo with nothing to search for"
+    if kind == "question" and not shot.get("text"):
+        return "a question with no words"
+    return None
+
+
+def _fallback(sentence: dict, pack: list[dict]) -> dict:
+    """A sentence with evidence shows that evidence; a sentence without shows its own words."""
+    facts = {e["id"]: e for e in pack}
+    fact = next((facts[s] for s in sentence.get("sources", []) if s in facts), None)
+    if fact:
+        return {"kind": "document", "fact": fact["id"], "mark": fact["quote"]}
+    return {"kind": "question", "text": sentence["text"]}
+
+
+def build(reply: dict, script: dict, pack: list[dict], times: list[tuple[float, float]]) -> list[dict]:
+    sentences = _flat(script)
+    planned = {}
+    for s in reply.get("shots", []):
+        a, b = s.get("from"), s.get("to")
+        if isinstance(a, int) and isinstance(b, int) and 0 <= a <= b < len(sentences) and not problem(s, pack):
+            if not any(i in planned for i in range(a, b + 1)):
+                for i in range(a, b + 1):
+                    planned[i] = (a, b, s)
+    out, i = [], 0
+    while i < len(sentences):
+        if i in planned:
+            a, b, s = planned[i]
+            data = {k: v for k, v in s.items() if k not in ("from", "to")}
+        else:
+            a, b, data = i, i, _fallback(sentences[i], pack)
+        # a shot longer than the eye holds is split on a sentence boundary
+        start = a
+        while start <= b:
+            end = start
+            while end < b and times[end + 1][1] - times[start][0] <= MAX_SHOT:
+                end += 1
+            out.append({**data, "start": times[start][0], "end": times[end][1], "words": []})
+            start = end + 1
+        i = b + 1
+    return out
+
+
+def run(store, p) -> dict:
+    wd = store.workdir(p)
+    script = jsonio.read(wd / "script.json", None)
+    pack = jsonio.read(wd / "evidence.json", None)
+    voice = jsonio.read(wd / "audio" / "words.json", None)
+    if not script or not pack or not voice:
+        raise CheckFailed("the script, evidence or word timing is missing")
+    times = sentence_times(script, voice["words"], voice["seconds"])
+    lines = "\n".join(f'{i}: {s["text"]} [{",".join(s.get("sources", []))}]' for i, s in enumerate(_flat(script)))
+    facts = "\n".join(f'{e["id"]}: {e["quote"]}' for e in pack)
+    reply = llm.keyed(llm.complete(PROMPT.format(facts=facts, lines=lines), json_schema={}, temperature=0.4, models=MODELS), "shots")
+    planned = build(reply, script, pack, times)
+    jsonio.write(wd / "shots.json", {"seconds": voice["seconds"], "shots": planned})
+    kinds = {}
+    for s in planned:
+        kinds[s["kind"]] = kinds.get(s["kind"], 0) + 1
+    return {"shots": len(planned), "kinds": kinds}
