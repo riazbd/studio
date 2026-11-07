@@ -25,7 +25,7 @@ nginx: `deploy/nginx/studio.conf` is installed by hand as `/etc/nginx/conf.d/sto
 
 Set `publish.audited = true` in that channel's `channel.toml` and deploy. The dashboard's one-click button appears at once. Scheduled publishing stays off unless `publish.mode = "slots"` is also set.
 
-Videos uploaded through the API before the audit lock private, and one report says they stay locked afterwards. That is why nothing uploads before it.
+Since 2 November 2026 YouTube no longer locks uploads from unaudited projects to private. Tested once on this project on 7 November 2026: private upload, then public, read back through the API. Always set the privacy status explicitly.
 
 ## Reading state
 

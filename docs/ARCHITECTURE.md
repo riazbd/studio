@@ -86,6 +86,6 @@ can later opt in to scheduled publishing with `publish.mode = "slots"`.
 
 ## Known limits
 
-- This layout predates the final plan and will be rebuilt to match it. Nothing writes productions by itself yet.
-- One-click publishing needs the Google project to pass the YouTube API audit. Until then the dashboard guides a hand upload.
+- This layout predates [PLAN.md](PLAN.md) and will be rebuilt to match it. Nothing writes productions by itself yet.
+- The dashboard still guides a hand upload until the rebuild, though the audit no longer blocks publishing through the API.
 - The Modal volumes keep their old names (`sf-models`, `sf-work`), because renaming would mean downloading the weights again.
