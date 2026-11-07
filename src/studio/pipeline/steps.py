@@ -7,6 +7,7 @@ from typing import Callable
 
 from studio.production import check, voice
 from studio.publishing import approval
+from studio.writing import evidence, script
 
 
 @dataclass(frozen=True)
@@ -31,6 +32,8 @@ class Format:
 
 REGISTRY: dict[str, Format] = {
     "explainer": Format("explainer", (
+        Step("evidence", evidence.run),
+        Step("script", script.run),
         Step("voice", voice.run),
         Step("check", check.run, heavy=True),
         Step("upload", approval.upload_private),

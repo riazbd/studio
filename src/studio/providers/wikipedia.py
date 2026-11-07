@@ -7,6 +7,20 @@ import requests
 API = "https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia/all-access/user"
 HEADERS = {"User-Agent": "Studio/2.0 (research tool; python-requests)"}  # Wikimedia refuses anonymous clients
 MONTHS = 3
+TEXT_API = "https://en.wikipedia.org/w/api.php"
+
+
+def url(title: str) -> str:
+    return f"https://en.wikipedia.org/wiki/{quote(title.replace(' ', '_'), safe='_')}"
+
+
+def article(title: str) -> str:
+    """The article as plain text; empty when there is no such page."""
+    r = requests.get(TEXT_API, params={"action": "query", "format": "json", "prop": "extracts", "explaintext": 1, "redirects": 1, "titles": title}, headers=HEADERS, timeout=60)
+    if r.status_code != 200:
+        return ""
+    pages = r.json().get("query", {}).get("pages", {})
+    return next(iter(pages.values()), {}).get("extract", "") if pages else ""
 
 
 def monthly_views(title: str, now: datetime) -> int:
