@@ -1,18 +1,8 @@
 """Shares the machine between channels: each active channel in turn gets one step of its next unfinished production."""
-from studio import formats
 from studio.core import channel as channels
 from studio.core import jsonio, runtime
-from studio.core.production import ProductionStore
-
-
-def discover(store: ProductionStore) -> None:
-    """A folder under channels/<slug>/productions/ with a production.toml is a production."""
-    root = store.channel.folder / "productions"
-    if not root.exists():
-        return
-    for src in sorted(root.glob("*/production.toml")):
-        if not store.exists(src.parent.name):
-            store.create(src.parent.name)
+from studio.core.state import ProductionStore
+from studio.pipeline import engine, steps
 
 
 def _state_path():
@@ -29,19 +19,13 @@ def run_once() -> str:
     waiting = []
     for ch in order:
         store = ProductionStore(ch)
-        discover(store)
         for p in store.all():
             if p.status not in ("draft", "working"):
                 continue
-            out = advance(store, p)
+            out = engine.advance(store, p, steps.get(p.format))
             if out.startswith(("did", "ready", "held", "error")):
                 jsonio.write(_state_path(), {"last": ch.slug})
                 return out
             waiting.append(out)
             break  # one production per channel at a time
     return waiting[0] if waiting else "idle: nothing to make"
-
-
-def advance(store, p) -> str:
-    from studio.pipeline import engine
-    return engine.advance(store, p, formats.get(p.format))

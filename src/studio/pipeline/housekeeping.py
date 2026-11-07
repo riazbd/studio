@@ -1,0 +1,57 @@
+"""Runs every 10 minutes: sends the daily summary and clears the bulky files of old videos.
+
+A video's script, evidence and state are never cleared: they are the proof of how it was made if an appeal ever needs it."""
+import shutil
+from datetime import datetime, timedelta, timezone
+
+from studio.core import channel as channels
+from studio.core import jsonio, runtime
+from studio.core.state import ProductionStore
+from studio.providers import notify
+
+SUMMARY_HOUR = 16
+KEEP_DAYS = 14
+BULKY_DIRS = ("audio", "cache", "media", "out")
+
+
+def _published_at(p) -> datetime | None:
+    at = p.steps.get("publish", {}).get("at")
+    return datetime.fromisoformat(at) if at else None
+
+
+def cleanup(channel, now: datetime) -> None:
+    store = ProductionStore(channel)
+    for p in store.all():
+        at = _published_at(p)
+        if p.status != "published" or not at or now - at < timedelta(days=KEEP_DAYS):
+            continue
+        wd = store.workdir(p)
+        for name in BULKY_DIRS:
+            shutil.rmtree(wd / name, ignore_errors=True)
+        (wd / "final.mp4").unlink(missing_ok=True)
+
+
+def summary(chans, now: datetime) -> bool:
+    path = runtime.cfg().data_dir / "tick.json"
+    st = jsonio.read(path, {})
+    today = now.strftime("%Y-%m-%d")
+    if now.hour < SUMMARY_HOUR or st.get("summary") == today:
+        return False
+    lines = [f"Daily summary {today}"]
+    for ch in chans:
+        prods = ProductionStore(ch).all()
+        count = lambda s: sum(p.status == s for p in prods)  # noqa: E731
+        lines.append(f"{ch.name}: {count('ready')} waiting for approval, {count('working')} in progress, {count('held')} held, {count('published')} published")
+    lines.append(f"Modal credit left this month (before the stop line): ${runtime.ledger().modal_left():.2f}")
+    notify.send("\n".join(lines))
+    st["summary"] = today
+    jsonio.write(path, st)
+    return True
+
+
+def run(now: datetime | None = None) -> dict:
+    now = now or datetime.now(timezone.utc)
+    chans = [c for c in channels.all_channels() if c.active]
+    for ch in chans:
+        cleanup(ch, now)
+    return {"summary": summary(chans, now)}

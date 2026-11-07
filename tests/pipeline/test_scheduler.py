@@ -1,34 +1,38 @@
 import pytest
-from conftest import write_channel
+from conftest import TOPIC, write_channel
 
-from studio import formats
 from studio.core import channel as channels
-from studio.core.production import ProductionStore
-from studio.formats.base import Format, Step
-from studio.pipeline import scheduler
+from studio.core.state import ProductionStore
+from studio.pipeline import scheduler, steps
+from studio.pipeline.steps import Format, Step
 from studio.providers import notify
 
 
 @pytest.fixture
 def fake_format(monkeypatch):
     calls = []
-    monkeypatch.setitem(formats.REGISTRY, "fake", Format("fake", (Step("one", lambda s, p: calls.append(f"{s.channel.slug}/{p.id}") or {}),
-                                                                  Step("two", lambda s, p: {}))))
+    monkeypatch.setitem(steps.REGISTRY, "fake", Format("fake", (Step("one", lambda s, p: calls.append(f"{s.channel.slug}/{p.id}") or {}),
+                                                                Step("two", lambda s, p: {}))))
     monkeypatch.setattr(notify, "send", lambda t: None)
     return calls
 
 
-def production(rt, slug, pid):
-    d = write_channel(rt.cfg().channels_dir, slug)
-    (d / "productions" / pid).mkdir(parents=True)
-    (d / "productions" / pid / "production.toml").write_text('title = "T"\n', encoding="utf-8")
+def production(rt, slug, pid, format="fake"):
+    write_channel(rt.cfg().channels_dir, slug, format=format)
+    return ProductionStore(channels.get(slug)).create(pid, TOPIC)
 
 
-def test_a_folder_with_a_production_file_becomes_a_production(rt, fake_format):
+def test_it_advances_a_production(rt, fake_format):
     production(rt, "one", "a-film")
-    out = scheduler.run_once()
-    assert out.startswith("did") and fake_format == ["one/a-film"]
+    assert scheduler.run_once().startswith("did") and fake_format == ["one/a-film"]
     assert ProductionStore(channels.get("one")).get("a-film").status == "working"
+
+
+def test_a_folder_a_person_made_is_not_a_production(rt, fake_format):
+    d = write_channel(rt.cfg().channels_dir, "one")
+    (d / "productions" / "by-hand").mkdir(parents=True)
+    (d / "productions" / "by-hand" / "production.toml").write_text('title = "T"\n', encoding="utf-8")
+    assert scheduler.run_once().startswith("idle") and not fake_format
 
 
 def test_channels_take_turns(rt, fake_format):
@@ -53,11 +57,10 @@ def test_one_channel_waiting_does_not_block_another(rt, monkeypatch):
     def out(s, p):
         raise QuotaExhausted("out")
     done = []
-    monkeypatch.setitem(formats.REGISTRY, "stuck", Format("stuck", (Step("one", out),)))
-    monkeypatch.setitem(formats.REGISTRY, "fake", Format("fake", (Step("one", lambda s, p: done.append(1) or {}), Step("two", lambda s, p: {}))))
-    d = write_channel(rt.cfg().channels_dir, "a-stuck", format="stuck")
-    (d / "productions" / "x").mkdir(parents=True)
-    (d / "productions" / "x" / "production.toml").write_text("", encoding="utf-8")
+    monkeypatch.setattr(notify, "send", lambda t: None)
+    monkeypatch.setitem(steps.REGISTRY, "stuck", Format("stuck", (Step("one", out),)))
+    monkeypatch.setitem(steps.REGISTRY, "fake", Format("fake", (Step("one", lambda s, p: done.append(1) or {}), Step("two", lambda s, p: {}))))
+    production(rt, "a-stuck", "x", format="stuck")
     production(rt, "b-free", "y")
     assert scheduler.run_once().startswith("did") and done == [1]
 

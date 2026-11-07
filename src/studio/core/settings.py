@@ -15,6 +15,7 @@ class Settings:
     gemini_key: str = ""
     gemini_key2: str = ""  # a second Google project: read when the first key is out of quota
     youtube_key: str = ""
+    pixabay_key: str = ""
     cf_account: str = ""
     cf_token: str = ""
     telegram_token: str = ""
@@ -24,9 +25,8 @@ class Settings:
     modal_profile: str = "riaznur96"
     monthly_modal_usd: float = 30.0
     modal_stop_frac: float = 0.8
-    modal_fixed_usd: float = 6.5  # ~70 GB of model weights at $0.09/GB-month, plus egress
     cf_daily_neurons: int = 9000
-    heavy: bool = False  # this machine may build layers and render; the VPS never does
+    heavy: bool = False  # this machine may render; the VPS never does
 
 
 def _parse_env(path: Path) -> dict[str, str]:
@@ -55,6 +55,7 @@ def load(path: str | Path | None = None) -> Settings:
         gemini_key=g("GEMINI_API_KEY", ""),
         gemini_key2=g("GEMINI_API_KEY_2", ""),
         youtube_key=g("YOUTUBE_API_KEY", ""),
+        pixabay_key=g("PIXABAY_API_KEY", ""),
         cf_account=g("CF_ACCOUNT_ID", ""),
         cf_token=g("CF_API_TOKEN", ""),
         telegram_token=g("TELEGRAM_TOKEN", ""),
@@ -63,7 +64,6 @@ def load(path: str | Path | None = None) -> Settings:
         dash_password=g("STUDIO_DASH_PASSWORD", ""),
         modal_profile=g("MODAL_PROFILE", "riaznur96"),
         monthly_modal_usd=float(g("STUDIO_MODAL_MONTHLY_USD", "30")),
-        modal_fixed_usd=float(g("STUDIO_MODAL_FIXED_USD", "6.5")),
         cf_daily_neurons=int(g("STUDIO_CF_DAILY_NEURONS", "9000")),
         heavy=g("STUDIO_HEAVY", "0").lower() in ("1", "true", "yes"),
     )

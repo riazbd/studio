@@ -1,4 +1,4 @@
-from studio.media import reading as voice
+from studio.production import reading as voice
 
 
 def test_sentences_get_natural_pauses():

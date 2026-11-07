@@ -4,121 +4,137 @@ from conftest import write_channel
 from googleapiclient.errors import HttpError
 
 from studio.core import channel as channels
-from studio.core.production import ProductionStore
-from studio.providers import notify, youtube
-
-
-@pytest.fixture
-def sent(monkeypatch):
-    msgs = []
-    monkeypatch.setattr(notify, "send", lambda text: msgs.append(text))
-    return msgs
+from studio.providers import youtube
 
 
 class FakeRequest:
-    def __init__(self, fail_status=None, fail=None):
-        self.fail_status, self.fail = fail_status, fail
+    def __init__(self, result=None, fail_status=None):
+        self.result, self.fail_status = result, fail_status
 
-    def next_chunk(self, num_retries=0):
+    def next_chunk(self):
         if self.fail_status:
             raise HttpError(httplib2.Response({"status": self.fail_status}), b'{"error": "boom"}')
         return None, {"id": "VID123"}
 
     def execute(self):
-        if self.fail:
-            raise self.fail
-        return {}
+        return self.result
 
 
 class FakeService:
-    def __init__(self, fail_status=None, thumb_fail=None):
-        self.fail_status, self.thumb_fail = fail_status, thumb_fail
-        self.bodies = []
-        self.thumbs = 0
+    def __init__(self, fail_status=None, public_after_update="public"):
+        self.fail_status, self.public_after_update = fail_status, public_after_update
+        self.inserted, self.updated, self.deleted = [], [], []
 
     def videos(self):
         return self
 
-    def thumbnails(self):
-        return self
-
     def insert(self, part, body, media_body):
-        self.bodies.append(body)
-        return FakeRequest(self.fail_status)
+        self.inserted.append(body)
+        return FakeRequest(fail_status=self.fail_status)
 
-    def set(self, videoId, media_body):
-        self.thumbs += 1
-        return FakeRequest(fail=self.thumb_fail)
+    def update(self, part, body):
+        self.updated.append(body)
+        return FakeRequest({})
 
+    def list(self, part, id):
+        return FakeRequest({"items": [{"status": {"privacyStatus": self.public_after_update}}]})
 
-def ready(rt, audited="false", slug="film-channel"):
-    write_channel(rt.cfg().channels_dir, slug, audited=audited)
-    store = ProductionStore(channels.get(slug))
-    p = store.create("a-film")
-    wd = store.workdir(p)
-    (wd / "final.mp4").write_bytes(b"\0" * 100)
-    (wd / "thumb.jpg").write_bytes(b"\xff\xd8")
-    p.status = "ready"
-    store.mark(p, "package", title="Why Here", description="d", tags=["maps"])
-    return store, p
+    def delete(self, id):
+        self.deleted.append(id)
+        return FakeRequest({})
 
 
-def test_upload_failure_keeps_ready_and_tells_the_owner_once(rt, sent, monkeypatch):
-    store, p = ready(rt)
-    monkeypatch.setattr(youtube, "_service", lambda ch: FakeService(fail_status=500))
-    monkeypatch.setattr(youtube.time, "sleep", lambda s: None)
-    assert youtube.publish(store, p) is False
-    again = store.get(p.id)
-    assert again.status == "ready" and "upload" not in again.steps and again.fails == 1
-    assert len(sent) == 1 and "Upload failed" in sent[0]
+@pytest.fixture
+def ch(rt):
+    write_channel(rt.cfg().channels_dir, "one")
+    return channels.get("one")
 
 
-def test_before_the_audit_an_upload_asks_for_private(rt, sent, monkeypatch):
-    store, p = ready(rt)
+@pytest.fixture
+def clip(tmp_path):
+    p = tmp_path / "final.mp4"
+    p.write_bytes(b"\0" * 100)
+    return p
+
+
+META = {"title": "T", "description": "d", "tags": ["maps"]}
+
+
+def test_an_upload_always_says_private_out_loud(ch, clip, monkeypatch):
+    """YouTube may make an upload public when no status is given, and nothing goes public before the owner approves."""
     svc = FakeService()
-    monkeypatch.setattr(youtube, "_service", lambda ch: svc)
-    assert youtube.publish(store, p) is True
-    assert svc.bodies[0]["status"]["privacyStatus"] == "private"
-    assert store.get(p.id).steps["upload"]["privacy"] == "private"
+    monkeypatch.setattr(youtube, "_service", lambda c: svc)
+    assert youtube.upload(ch, clip, META) == "VID123"
+    assert svc.inserted[0]["status"]["privacyStatus"] == "private"
 
 
-def test_after_the_audit_an_upload_goes_public(rt, sent, monkeypatch):
-    store, p = ready(rt, audited="true")
+def test_a_client_error_is_not_retried(ch, clip, monkeypatch):
+    slept = []
+    monkeypatch.setattr(youtube.time, "sleep", slept.append)
+    monkeypatch.setattr(youtube, "_service", lambda c: FakeService(fail_status=403))
+    with pytest.raises(HttpError):
+        youtube.upload(ch, clip, META)
+    assert not slept
+
+
+def test_a_server_error_is_retried_then_gives_up(ch, clip, monkeypatch):
+    slept = []
+    monkeypatch.setattr(youtube.time, "sleep", slept.append)
+    monkeypatch.setattr(youtube, "_service", lambda c: FakeService(fail_status=500))
+    with pytest.raises(HttpError):
+        youtube.upload(ch, clip, META)
+    assert len(slept) == 4
+
+
+def test_going_public_is_checked_by_reading_it_back(ch, monkeypatch):
     svc = FakeService()
-    monkeypatch.setattr(youtube, "_service", lambda ch: svc)
-    assert youtube.publish(store, p) is True
-    assert svc.bodies[0]["status"]["privacyStatus"] == "public"
-    assert store.get(p.id).status == "published" and store.get(p.id).steps["upload"]["video_id"] == "VID123"
+    monkeypatch.setattr(youtube, "_service", lambda c: svc)
+    youtube.make_public(ch, "VID123")
+    assert svc.updated[0]["status"]["privacyStatus"] == "public"
 
 
-def test_each_channel_uploads_with_its_own_credentials(rt, sent, monkeypatch):
-    a, pa = ready(rt, slug="one")
-    b, pb = ready(rt, slug="two")
-    seen = []
-    monkeypatch.setattr(youtube, "_service", lambda ch: seen.append(ch.slug) or FakeService())
-    youtube.publish(a, pa)
-    youtube.publish(b, pb)
-    assert "one" in seen and "two" in seen and seen.index("one") < seen.index("two")
-    assert a.channel.token_path != b.channel.token_path
+def test_youtube_quietly_keeping_it_private_is_an_error(ch, monkeypatch):
+    monkeypatch.setattr(youtube, "_service", lambda c: FakeService(public_after_update="private"))
+    with pytest.raises(RuntimeError, match="private"):
+        youtube.make_public(ch, "VID123")
 
 
-def test_a_failed_thumbnail_never_causes_a_second_upload(rt, sent, monkeypatch):
-    store, p = ready(rt, audited="true")
-    svc = FakeService(thumb_fail=TimeoutError("thumbnail upload timed out"))
-    monkeypatch.setattr(youtube, "_service", lambda ch: svc)
-    assert youtube.publish(store, p) is True
-    assert store.get(p.id).status == "published" and len(svc.bodies) == 1
+def test_a_token_from_before_the_new_scopes_still_loads(ch, rt, monkeypatch):
+    """Asking for scopes a token never had would fail its refresh, and stop uploads until someone signs in again."""
+    from google.oauth2.credentials import Credentials
+    asked = []
+
+    class Fine:
+        valid = True
+
+    def load(path, scopes=None):
+        asked.append(scopes)
+        return Fine()
+
+    monkeypatch.setattr(Credentials, "from_authorized_user_file", load)
+    assert youtube._credentials(ch).valid
+    assert asked == [None]
 
 
-def test_the_video_id_is_recorded_before_anything_else_can_crash(rt, sent, monkeypatch):
-    store, p = ready(rt)
-    svc = FakeService()
-    monkeypatch.setattr(youtube, "_service", lambda ch: svc)
+def test_every_report_type_gets_one_job_and_none_twice(ch, monkeypatch):
+    created = []
 
-    def boom(*a):
-        raise RuntimeError("later")
-    monkeypatch.setattr(youtube, "set_thumbnail", boom)
-    with pytest.raises(RuntimeError):
-        youtube.publish(store, p)
-    again = store.get(p.id)
-    assert again.steps["upload"]["video_id"] == "VID123" and again.status == "published"
+    class Jobs:
+        def list(self):
+            return FakeRequest({"jobs": [{"reportTypeId": "channel_basic_a3"}]})
+
+        def create(self, body):
+            created.append(body["reportTypeId"])
+            return FakeRequest({})
+
+    class Types:
+        def list(self):
+            return FakeRequest({"reportTypes": [{"id": "channel_basic_a3"}, {"id": "channel_reach_basic_a1"}, {"id": "old_a1", "deprecateTime": "2020"}]})
+
+    class Reporting:
+        jobs = Jobs
+        reportTypes = Types
+
+    monkeypatch.setattr(youtube, "_reporting", lambda c: Reporting)
+    assert youtube.ensure_report_jobs(ch) == ["channel_reach_basic_a1"]
+    assert created == ["channel_reach_basic_a1"]

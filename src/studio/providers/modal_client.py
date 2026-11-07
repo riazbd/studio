@@ -6,8 +6,7 @@ from studio.core import runtime
 from studio.core.errors import BudgetWait
 
 APP = "studio"
-# Modal rates: L40S $1.95/h, memory $0.008/GiB-h, CPU $0.0473/core-h. GPU functions ask for 32 GiB and use ~2 cores.
-GPU_PER_S = 1.95 / 3600 + 32 * 0.008 / 3600 + 2 * 0.0473 / 3600
+# Modal rates: CPU $0.0473/core-h, memory $0.008/GiB-h. The functions ask for 4 cores and about 16 GiB.
 CPU_PER_S = 4 * 0.0473 / 3600 + 16 * 0.008 / 3600
 STARTUP_S = 45  # container start plus the idle seconds before it scales down
 
@@ -19,7 +18,7 @@ def _fn(name: str):
 
 def _work():
     import modal
-    return modal.Volume.from_name("sf-work", create_if_missing=True)
+    return modal.Volume.from_name("studio-work", create_if_missing=True)
 
 
 def call(fn_name: str, est_usd: float, rate: float, *args, **kw):
@@ -37,10 +36,6 @@ def call(fn_name: str, est_usd: float, rate: float, *args, **kw):
 def est_narrate(text: str) -> float:
     """Joining the chunks and whisper's word timings on 4 CPU cores."""
     return (90 + 0.3 * len(text.split())) * CPU_PER_S
-
-
-def est_music(duration: float) -> float:
-    return (150 + 0.6 * duration) * GPU_PER_S
 
 
 def upload_files(pid: str, files: dict[str, Path]) -> None:
@@ -61,10 +56,6 @@ def download(pid: str, name: str, dest: Path) -> Path:
 
 def narrate(pid: str, files: list[str], gaps: list[float], text: str) -> dict:
     return call("narrate", est_narrate(text), CPU_PER_S, pid, list(files), list(gaps), text)
-
-
-def music(pid: str, caption: str, duration: float, name: str, seed: int = 42) -> dict:
-    return call("music", est_music(duration), GPU_PER_S, pid, caption, duration, seed=seed, name=name)
 
 
 def cleanup(pid: str) -> None:

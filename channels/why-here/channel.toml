@@ -1,14 +1,15 @@
 [channel]
+# The name is provisional until the clone test settles the niche; see docs/PLAN.md.
 name = "Why Here"
 youtube_id = "UCV6vyhwchH-miOI5T5X3MJA"
-format = "map_film"
+format = "explainer"
 language = "en"
 active = true
 google_client = "studio"
 
 [voice]
 name = "Rasalgethi"
-# The owner picked this voice by ear from eight, on this model, with this direction.
+# The owner picked this voice by ear on 7 November 2026, over seven other Gemini voices, Orpheus and Breeze TTS 2.
 models = ["gemini-3.8-flash-tts"]
 direction = """
 The host of a hit YouTube geography channel, explaining something surprising to a friend who is hooked. Clear, confident
@@ -18,7 +19,5 @@ lift of amazement on the reveal, and a real question at the end.
 """
 
 [publish]
-audited = false
-mode = "approve"
 category = "27"  # Education
 synthetic_media = false  # real data and photographs; the narrator's voice is disclosed in the description

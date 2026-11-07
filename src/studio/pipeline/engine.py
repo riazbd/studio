@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 from studio.core import runtime
 from studio.core.errors import BudgetWait, CheckFailed, QuotaExhausted
-from studio.core.production import next_step
+from studio.core.state import next_step
 from studio.providers import notify
 
 MAX_FAILS = 6  # with backoff this spans about two hours before a person is asked
@@ -54,8 +54,7 @@ def advance(store, p, fmt) -> str:
 def _finish(store, p, label: str) -> str:
     p.status = "ready"
     store.save(p)
-    title = p.steps.get("package", {}).get("title", p.id)
-    notify.send(f"Ready to publish on {store.channel.name}: {title}")
+    notify.send(f"Waiting for your approval on {store.channel.name}: {p.title or p.id}")
     return f"ready {label}"
 
 

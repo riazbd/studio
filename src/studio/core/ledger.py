@@ -14,13 +14,12 @@ def _utcnow():
 
 
 class Ledger:
-    def __init__(self, path, monthly_usd=30.0, stop_frac=0.8, cf_daily=9000, now=_utcnow, fixed_usd=0.0):
+    def __init__(self, path, monthly_usd=30.0, stop_frac=0.8, cf_daily=9000, now=_utcnow):
         self.path = Path(path)
         self.monthly_usd = monthly_usd
         self.stop_frac = stop_frac
         self.cf_daily = cf_daily
         self.now = now
-        self.fixed_usd = fixed_usd  # volume storage + egress, billed every month regardless
 
     def _load(self):
         with _LOCK:
@@ -47,7 +46,7 @@ class Ledger:
         return self._load()["modal"].get(self._month(), 0.0)
 
     def modal_left(self) -> float:
-        return round(self.monthly_usd * self.stop_frac - self.fixed_usd - self.modal_spent(), 4)
+        return round(self.monthly_usd * self.stop_frac - self.modal_spent(), 4)
 
     def can_modal(self, usd_estimate: float) -> bool:
         return usd_estimate <= self.modal_left()

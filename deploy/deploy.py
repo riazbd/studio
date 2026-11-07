@@ -3,7 +3,7 @@
     VPS_HOST=... VPS_PASS=... python deploy/deploy.py            # code + units + .env, restarts the services
     VPS_HOST=... VPS_PASS=... python deploy/deploy.py --no-start # install but leave the services stopped
 
-Never touches anything outside /opt/studio, its own units and its own nginx file. The VPS only orchestrates: it never renders.
+Never touches anything outside /opt/studio, its public pages, its own units and its own nginx file. The VPS only orchestrates: it never renders.
 """
 import io
 import os
@@ -16,9 +16,9 @@ import paramiko
 
 ROOT = Path(__file__).resolve().parents[1]
 DEST = "/opt/studio"
+SITE = "/var/www/story-factory"
 USER = "story"
 UNITS = ["studio-producer.service", "studio-tick.service", "studio-tick.timer", "studio-dashboard.service"]
-RETIRED = ["story-producer.service", "story-tick.timer", "story-tick.service", "story-dash.service"]
 
 
 def sh(ssh, cmd: str, check=True) -> str:
@@ -82,7 +82,7 @@ def main():
         sftp.chmod("/tmp/studio.env", 0o600)  # before any secret is written
         f.write(env.read_bytes())
     print(sh(ssh, f"id {USER} >/dev/null 2>&1 || useradd --system --home-dir {DEST} --shell /usr/sbin/nologin {USER}; "
-                  f"mkdir -p {DEST}/data {DEST}/secrets/youtube && tar -xzf /tmp/studio.tar.gz -C {DEST} && rm /tmp/studio.tar.gz; "
+                  f"mkdir -p {DEST}/data {DEST}/secrets/youtube && rm -rf {DEST}/src {DEST}/build {DEST}/deploy {DEST}/docs {DEST}/tests {DEST}/channels && tar -xzf /tmp/studio.tar.gz -C {DEST} && rm /tmp/studio.tar.gz; "
                   f"install -m 600 -o {USER} -g {USER} /tmp/studio.env {DEST}/.env; rm -f /tmp/studio.env; "
                   "dpkg -s python3-venv >/dev/null 2>&1 || DEBIAN_FRONTEND=noninteractive apt-get install -y -q python3-venv; "
                   f"test -x {DEST}/venv/bin/python || python3 -m venv {DEST}/venv; "
@@ -91,10 +91,9 @@ def main():
                   # code belongs to root (the services can't rewrite it); only data/, secrets/ and .env belong to the service user
                   f"chown -R root:root {DEST} && chmod -R go-w {DEST} && chown -R {USER}:{USER} {DEST}/data {DEST}/secrets "
                   f"&& chown {USER}:{USER} {DEST}/.env && chmod 600 {DEST}/.env"))
-    for u in RETIRED:
-        sh(ssh, f"systemctl disable --now {u} >/dev/null 2>&1; true", check=False)
     for u in UNITS:
         sh(ssh, f"install -m 644 {DEST}/deploy/systemd/{u} /etc/systemd/system/{u}")
+    sh(ssh, f"mkdir -p {SITE} && install -m 644 {DEST}/deploy/site/*.html {SITE}/")
     sh(ssh, "systemctl daemon-reload && systemctl enable studio-tick.timer studio-producer.service studio-dashboard.service >/dev/null 2>&1")
     if start:
         sh(ssh, "systemctl restart studio-producer.service studio-dashboard.service && systemctl start studio-tick.timer")

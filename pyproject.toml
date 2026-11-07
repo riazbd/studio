@@ -1,21 +1,17 @@
 [project]
 name = "studio"
-version = "1.0.0"
-description = "A production studio for several YouTube channels"
+version = "2.0.0"
+description = "An automated YouTube business: topics from data, videos from code, one approval from the owner"
 requires-python = ">=3.11"
 dependencies = [
   "requests",
-  "pillow",
-  "numpy",
   "modal",
   "google-api-python-client",
   "google-auth-oauthlib",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest"]
-# only the machines that build pictures need these; the VPS does not
-maps = ["opencv-python-headless", "imageio-ffmpeg", "shapely", "pyproj", "pyshp"]
+dev = ["pytest", "numpy", "imageio-ffmpeg", "paramiko"]
 
 [project.scripts]
 studio = "studio.cli:main"

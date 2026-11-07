@@ -42,9 +42,3 @@ def test_ledger_threadsafe(tmp_path):
     with ThreadPoolExecutor(4) as pool:
         list(pool.map(lambda i: led.spend_cf(1), range(80)))
     assert led.cf_left() == 9000 - 80
-
-
-def test_fixed_monthly_costs_reserved(tmp_path):
-    # model weights in the Modal volume bill every month whether or not anything renders
-    led = Ledger(tmp_path / "l.json", fixed_usd=6.5, now=lambda: at(2026, 11, 4))
-    assert led.modal_left() == 17.5

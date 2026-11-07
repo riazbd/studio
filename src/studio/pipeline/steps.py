@@ -1,0 +1,44 @@
+"""A format is an ordered list of steps. A step takes (store, production) and returns what it wants remembered.
+
+Steps that are not built yet are simply absent. The check step finds no film and holds the video, so an unfinished
+format fails closed: nothing reaches the upload."""
+from dataclasses import dataclass
+from typing import Callable
+
+from studio.production import check, voice
+from studio.publishing import approval
+
+
+@dataclass(frozen=True)
+class Step:
+    name: str
+    run: Callable
+    heavy: bool = False  # needs real CPU: runs only where STUDIO_HEAVY=1, never on the VPS
+
+
+@dataclass(frozen=True)
+class Format:
+    name: str
+    steps: tuple[Step, ...]
+
+    @property
+    def order(self) -> list[str]:
+        return [s.name for s in self.steps]
+
+    def step(self, name: str) -> Step:
+        return next(s for s in self.steps if s.name == name)
+
+
+REGISTRY: dict[str, Format] = {
+    "explainer": Format("explainer", (
+        Step("voice", voice.run),
+        Step("check", check.run, heavy=True),
+        Step("upload", approval.upload_private),
+    )),
+}
+
+
+def get(name: str) -> Format:
+    if name not in REGISTRY:
+        raise KeyError(f"unknown format: {name}")
+    return REGISTRY[name]

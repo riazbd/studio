@@ -1,5 +1,5 @@
 """The channel narrator's reading: sentence splitting, natural pauses, chunking and the broadcast finishing chain.
-Pure helpers, used by the producer and inside the Modal narrate container."""
+Pure helpers, used by the producer and inside the container that masters the voice."""
 import random
 import re
 

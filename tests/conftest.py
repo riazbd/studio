@@ -17,14 +17,16 @@ direction = "Clear and warm."
 models = ["m-one", "m-two"]
 
 [publish]
-audited = {audited}
+category = "27"
 """
 
+TOPIC = {"score": 7.5, "why": "three channels broke out on this; nothing newer than 2024 ranks"}
 
-def write_channel(root, slug="test-channel", audited="false", format="fake", **kw):
+
+def write_channel(root, slug="test-channel", format="fake", **kw):
     d = root / slug
     d.mkdir(parents=True, exist_ok=True)
-    (d / "channel.toml").write_text(CHANNEL.format(name=kw.get("name", slug), format=format, audited=audited), encoding="utf-8")
+    (d / "channel.toml").write_text(CHANNEL.format(name=kw.get("name", slug), format=format), encoding="utf-8")
     return d
 
 
@@ -49,5 +51,5 @@ def channel(rt):
 
 @pytest.fixture
 def store(channel):
-    from studio.core.production import ProductionStore
+    from studio.core.state import ProductionStore
     return ProductionStore(channel)

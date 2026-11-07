@@ -1,4 +1,4 @@
-"""python -m studio status | channels | run | produce | tick | dash | auth <channel>"""
+"""python -m studio status | channels | run | produce | tick | dash | auth <channel> | reports <channel>"""
 import json
 import sys
 import time
@@ -9,14 +9,14 @@ def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     from studio.core import channel as channels
     from studio.core import runtime
-    from studio.core.production import ProductionStore
+    from studio.core.state import ProductionStore
 
     cmd = argv[0] if argv else "status"
     if cmd == "status":
         led = runtime.ledger()
         print(f"Modal left this month: ${led.modal_left():.2f}   Cloudflare neurons left today: {led.cf_left()}")
         for ch in channels.all_channels():
-            print(f"\n{ch.name} ({ch.slug}){'' if ch.active else '  paused'}  audited: {ch.audited}")
+            print(f"\n{ch.name} ({ch.slug}){'' if ch.active else '  paused'}")
             for p in ProductionStore(ch).all():
                 print(f"  {p.id:34} {p.status:10} steps {','.join(p.steps) or '-':42} {p.note[:70]}")
         return 0
@@ -34,8 +34,8 @@ def main(argv: list[str] | None = None) -> int:
             if not out.startswith("did"):
                 time.sleep(900 if out.startswith(("waiting", "idle")) else 60)
     if cmd == "tick":
-        from studio.pipeline import publisher
-        print(json.dumps(publisher.run()))
+        from studio.pipeline import housekeeping
+        print(json.dumps(housekeeping.run()))
         return 0
     if cmd == "dash":
         from studio.dashboard import app
@@ -44,6 +44,11 @@ def main(argv: list[str] | None = None) -> int:
     if cmd == "auth":
         from studio.providers import youtube
         youtube.auth_cli(channels.get(argv[1]))
+        return 0
+    if cmd == "reports":
+        from studio.providers import youtube
+        made = youtube.ensure_report_jobs(channels.get(argv[1]))
+        print(f"{len(made)} new reporting jobs:", ", ".join(made) or "none needed")
         return 0
     print(__doc__)
     return 2

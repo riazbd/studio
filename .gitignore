@@ -7,9 +7,8 @@ secrets/
 client_secret*.json
 token*.json
 deploy/.known_hosts
-exports/
 
-# media belongs in data/, except what a channel's brand folder holds
+# media belongs in data/
 *.mp4
 *.wav
 *.flac

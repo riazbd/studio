@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Privacy Policy</title>
 <style>
-  :root { --bg: #f7f1e6; --ink: #2b2620; --muted: #6b6257; --accent: #b4562f; }
-  @media (prefers-color-scheme: dark) { :root { --bg: #1d1a16; --ink: #efe7da; --muted: #b3a898; --accent: #e08a5f; } }
+  :root { --bg: #f4f6fa; --ink: #1c2333; --muted: #5b6579; --accent: #2456b8; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #141a28; --ink: #e8ecf4; --muted: #a2adc2; --accent: #8fb2f5; } }
   body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.6 Georgia, "Times New Roman", serif; }
   main { max-width: 680px; margin: 0 auto; padding: 56px 20px 72px; }
-  h1 { font-size: 30px; margin: 0 0 4px; }
-  h2 { font-size: 20px; margin-top: 32px; }
+  h1 { font-size: 34px; margin: 0 0 8px; }
+  h2 { font-size: 21px; margin-top: 32px; }
   .muted { color: var(--muted); }
   a { color: var(--accent); }
 </style>
@@ -18,31 +18,35 @@
 <body>
 <main>
   <h1>Privacy Policy</h1>
-  <p class="muted">Story Factory · Effective 4 November 2026</p>
+  <p class="muted">Studio · Effective 7 November 2026</p>
 
   <h2>Who uses this app</h2>
-  <p>Story Factory is a private tool operated by a single person, the owner of one YouTube channel. Only that owner
-  signs in with Google. The app does not offer accounts to anyone else and does not collect data from viewers or
-  other people.</p>
+  <p>Studio is a private tool operated by a single person, the owner of one YouTube channel. Only that owner signs in
+  with Google. The app does not offer accounts to anyone else and does not collect data from viewers or other people.</p>
 
   <h2>Google user data the app accesses</h2>
-  <p>With the owner's permission (Google OAuth), the app uses the YouTube Data API to upload videos, set their
-  titles, descriptions, tags and thumbnails, and read basic information about the owner's own channel and videos.
-  It uses the scopes <code>youtube.upload</code> and <code>youtube</code> for this purpose only.</p>
+  <p>With the owner's permission (Google OAuth), the app uses the YouTube Data API to upload videos, set their titles,
+  descriptions, tags and thumbnails, change their privacy status, and delete them. It uses the YouTube Analytics and
+  Reporting APIs to read the performance of the owner's own channel and videos. The scopes are
+  <code>youtube.upload</code>, <code>youtube</code>, <code>yt-analytics.readonly</code> and
+  <code>yt-analytics-monetary.readonly</code>, used for these purposes only.</p>
+
+  <h2>Public YouTube data</h2>
+  <p>With an API key, and without signing anyone in, the app reads public video titles and public statistics such as view
+  counts, to judge internally which subjects viewers want. This is not shown to anyone other than the owner. It holds no
+  viewer data, and it is refreshed or deleted within 30 days.</p>
 
   <h2>How the data is used and stored</h2>
   <ul>
-    <li>The OAuth access token is stored only on the owner's own server and is used only to publish videos to the
-    owner's channel.</li>
+    <li>The OAuth tokens are stored only on the owner's own server, with owner-only file permissions.</li>
     <li>No Google user data is sold, shared with third parties, or used for advertising.</li>
-    <li>The app keeps a small log (video titles, YouTube video IDs, upload times) on the owner's server to schedule
-    and track uploads.</li>
+    <li>The app keeps a log of its own videos (titles, YouTube video IDs, upload times) on the owner's server.</li>
   </ul>
 
   <h2>Revoking access and deletion</h2>
   <p>The owner can revoke the app's access at any time at
-  <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>. Deleting the server's
-  token file and logs removes all stored data.</p>
+  <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>. Deleting the server's token
+  files and logs removes all stored data.</p>
 
   <h2>Third-party services</h2>
   <p>This app uses YouTube API Services. By using it, you agree to the
@@ -51,7 +55,7 @@
 
   <h2>Contact</h2>
   <p><a href="mailto:riaznur96@gmail.com">riaznur96@gmail.com</a></p>
-  <p><a href="index.html">← Story Factory</a></p>
+  <p><a href="index.html">← Studio</a></p>
 </main>
 </body>
 </html>

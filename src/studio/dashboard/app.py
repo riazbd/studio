@@ -1,185 +1,79 @@
-"""The owner's dashboard for every channel: watch what is ready and publish it with one click. Behind nginx at /studio/, password only."""
+"""The owner's page for every channel: watch what is waiting and approve or reject it. Behind nginx at /studio/, password only."""
 import base64
 import hmac
 import html
-import json
 import re
-import threading
-from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 from studio.core import channel as channels
 from studio.core import runtime
-from studio.core.production import ProductionStore
-from studio.providers import youtube
+from studio.core.state import ProductionStore
+from studio.publishing import approval
 
 PORT = 8742
 ROOT = "/studio/"
 _SLUG = r"[a-z0-9]+(?:-[a-z0-9]+)*"
 FILES = {"final.mp4": "video/mp4", "thumb.jpg": "image/jpeg"}
 CHUNK = 1024 * 1024
-_YT_ID = re.compile(r"(?:youtu\.be/|[?&]v=|/shorts/|/video/|^)([A-Za-z0-9_-]{11})(?:[/?&#]|$)")
 _BN = str.maketrans("0123456789", "০১২৩৪৫৬৭৮৯")
-
-_lock = threading.Lock()
-_job = {"id": None, "progress": 0.0}  # one upload at a time, across all channels
-
-
-def _key(store, v) -> str:
-    return f"{store.channel.slug}/{v.id}"
-
-
-def video_id_from(link: str) -> str | None:
-    m = _YT_ID.search(link.strip())
-    return m.group(1) if m else None
-
-
-def _run_publish(store, v) -> None:
-    try:
-        youtube.publish(store, v, progress=lambda f: _job.update(progress=f))
-    finally:
-        with _lock:
-            _job.update(id=None, progress=0.0)
-
-
-def start_publish(store, v) -> str | None:
-    """Starts the upload in the background; returns why it can't start, or None."""
-    if not store.channel.audited:
-        return "ইউটিউবের অনুমোদন এখনো আসেনি। এখন আপলোড করলে ভিডিওটা ব্যক্তিগত অবস্থায় আটকে যাবে।"
-    with _lock:
-        if _job["id"]:
-            return "আরেকটা ভিডিও আপলোড হচ্ছে। সেটা শেষ হলে আবার চেষ্টা করুন।"
-        _job.update(id=_key(store, v), progress=0.0)
-    threading.Thread(target=_run_publish, args=(store, v), daemon=True).start()
-    return None
-
-
-def mark_uploaded(store, v, link: str) -> str | None:
-    yt_id = video_id_from(link)
-    if not yt_id:
-        return "এই লিংকে ভিডিও খুঁজে পাইনি। YouTube ভিডিওর পুরো লিংকটা বসান।"
-    v.status, v.note, v.fails = "published", "", 0
-    store.mark(v, "upload", video_id=yt_id, privacy="public", by="hand",
-               at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
-    return None
-
 
 CSS = """
 :root{--dusk:#1a2340;--field:#253055;--snow:#edf0f7;--mist:#a9b3cf;--lantern:#f4b740;--ember:#f08a70}
 *{box-sizing:border-box}
 body{margin:0;background:var(--dusk);color:var(--snow);font:400 17px/1.65 "Hind Siliguri",system-ui,sans-serif}
 main{max-width:1120px;margin:0 auto;padding:32px 24px 72px}
-h1{font:600 19px/1.3 Cinzel,serif;letter-spacing:.04em;margin:0}
-h2{font:600 clamp(24px,4vw,36px)/1.25 "Noto Serif Bengali",serif;margin:0 0 12px}
+h1{font:600 19px/1.3 "Hind Siliguri",sans-serif;margin:0}
+h2{font:600 clamp(24px,4vw,34px)/1.25 "Hind Siliguri",sans-serif;margin:0 0 12px}
 h3{font:600 19px/1.4 "Hind Siliguri",sans-serif;margin:48px 0 8px;color:var(--mist)}
 p{margin:0 0 12px;max-width:68ch}
 a{color:var(--lantern)}
 header{margin-bottom:28px}
 .lead{color:var(--mist);margin:6px 0 0}
-.video{margin-bottom:64px}
-.film{display:grid;grid-template-columns:minmax(0,3fr) minmax(280px,2fr);gap:32px;align-items:start}
-.short{display:grid;grid-template-columns:minmax(160px,260px) minmax(0,1fr);gap:28px;align-items:start}
-.player{position:relative;background:#000;border-radius:6px;overflow:hidden}
-.player video{display:block;width:100%}
-.film .player video{aspect-ratio:16/9}
-.short .player video{aspect-ratio:9/16}
-.light{position:absolute;left:0;bottom:0;height:5px;background:var(--lantern);box-shadow:0 0 22px 5px rgba(244,183,64,.65);transition:width .6s linear}
-.go,.step-link{display:inline-block;border:0;border-radius:6px;font:600 19px/1.3 "Hind Siliguri",sans-serif;cursor:pointer;text-decoration:none}
-.go{width:100%;padding:16px 20px;background:var(--lantern);color:var(--dusk)}
+.video{display:grid;grid-template-columns:minmax(0,3fr) minmax(280px,2fr);gap:32px;align-items:start;margin-bottom:64px}
+video{display:block;width:100%;aspect-ratio:16/9;background:#000;border-radius:6px}
+button{font:inherit;cursor:pointer}
+.go{width:100%;padding:16px 20px;border:0;border-radius:6px;background:var(--lantern);color:var(--dusk);font-weight:600;font-size:19px}
 .go:hover{background:#ffcb5e}
-.step-link{padding:9px 14px;background:var(--field);color:var(--snow);font-size:16px;margin:0 8px 8px 0}
-.step-link:hover{background:#313e6c}
-.quiet{background:none;border:0;padding:8px 0;margin-top:12px;color:var(--mist);font:inherit;text-decoration:underline;cursor:pointer}
-.quiet:hover{color:var(--ember)}
+.no{display:flex;gap:8px;margin-top:16px}
+.no input{flex:1;min-width:0;background:var(--field);color:var(--snow);border:1px solid transparent;border-radius:6px;padding:8px 10px;font:15px/1.45 "Hind Siliguri",sans-serif}
+.no button{flex:none;border:0;border-radius:6px;padding:8px 12px;background:var(--field);color:var(--snow);font-size:15px}
+.no button:hover{background:#313e6c}
 :focus-visible{outline:3px solid var(--lantern);outline-offset:2px}
-ol{list-style:none;counter-reset:s;padding:0;margin:0}
-ol>li{counter-increment:s;position:relative;padding:0 0 18px 36px}
-ol>li::before{content:counter(s,bengali);position:absolute;left:0;top:0;width:25px;height:25px;border-radius:50%;background:var(--field);text-align:center;font-size:15px;line-height:25px}
-.copy{display:flex;gap:8px;margin:0 0 8px}
-.copy textarea,.copy input,.link input{flex:1;min-width:0;background:var(--field);color:var(--snow);border:1px solid transparent;border-radius:6px;padding:8px 10px;font:15px/1.45 "Hind Siliguri",sans-serif}
-.copy textarea{height:68px;resize:vertical}
-.copy button,.link button{flex:none;border:0;border-radius:6px;padding:8px 12px;background:var(--field);color:var(--snow);font:inherit;font-size:15px;cursor:pointer}
-.copy button:hover{background:#313e6c}
-.link{display:flex;gap:8px}
-.link button{background:var(--lantern);color:var(--dusk);font-weight:600}
 .hint{color:var(--mist);font-size:15px}
 .error{color:var(--ember)}
-ul.done{list-style:none;padding:0;margin:0}
-@media(max-width:760px){main{padding:24px 16px 56px}.film,.short{grid-template-columns:minmax(0,1fr);gap:18px}.short .player{max-width:260px}.video{margin-bottom:48px}}
-@media(prefers-reduced-motion:reduce){.light{transition:none}}
+ul{list-style:none;padding:0;margin:0}
+@media(max-width:760px){main{padding:24px 16px 56px}.video{grid-template-columns:minmax(0,1fr);gap:18px;margin-bottom:48px}}
 """
 
-JS = """
-document.addEventListener('click',function(e){var b=e.target.closest('[data-copy]');if(!b)return;
-var f=b.parentNode.querySelector('textarea,input');f.select();
-function ok(){var t=b.textContent;b.textContent='কপি হয়েছে';setTimeout(function(){b.textContent=t},1500)}
-if(navigator.clipboard){navigator.clipboard.writeText(f.value).then(ok)}else{document.execCommand('copy');ok()}});
-document.addEventListener('submit',function(e){var q=e.target.dataset.confirm;if(q&&!confirm(q))e.preventDefault()});
-(function poll(){var was=document.body.dataset.busy;if(!was)return;
-fetch('status.json').then(function(r){return r.json()}).then(function(s){
-if(!s.busy){location.reload();return}
-var p=Math.round(s.progress*100),l=document.querySelector('.light'),t=document.getElementById('percent');
-if(l)l.style.width=p+'%';if(t)t.textContent=String(p).replace(/\\d/g,function(d){return '০১২৩৪৫৬৭৮৯'[d]});
-setTimeout(poll,3000)}).catch(function(){setTimeout(poll,10000)})})();
-"""
+JS = "document.addEventListener('submit',function(e){var q=e.target.dataset.confirm;if(q&&!confirm(q))e.preventDefault()});"
 
 
 def _esc(s) -> str:
     return html.escape(str(s), quote=True)
 
 
+def _key(store, v) -> str:
+    return f"{store.channel.slug}/{v.id}"
+
+
 def _title(v) -> str:
-    return v.steps.get("package", {}).get("title") or v.title or v.id
-
-
-def _copy(label: str, value: str, multi: bool = False) -> str:
-    field = (f'<textarea readonly aria-label="{label}">{_esc(value)}</textarea>' if multi
-             else f'<input readonly aria-label="{label}" value="{_esc(value)}">')
-    return f'<div class="copy">{field}<button type="button" data-copy>{label} কপি</button></div>'
-
-
-def _hand_route(store, v) -> str:
-    m = v.steps["package"]
-    src = f"v/{_key(store, v)}"
-    thumb = (f'<a class="step-link" href="{src}/thumb.jpg?download=1">থাম্বনেইল নামান</a>'
-             if (store.workdir(v) / "thumb.jpg").exists() else "")
-    return f"""<ol>
-<li><a class="step-link" href="{src}/final.mp4?download=1">ভিডিও নামান</a>{thumb}</li>
-<li><a class="step-link" href="{store.channel.upload_url}" target="_blank" rel="noopener">YouTube Studio খুলুন</a>
-<p class="hint">ভিডিওটা ওখানে ছেড়ে দিন{'। থাম্বনেইলও দিন' if thumb else ''}।</p></li>
-<li>{_copy('টাইটেল', m['title'])}{_copy('বর্ণনা', m.get('description', ''), True)}{_copy('ট্যাগ', ', '.join(m.get('tags', [])))}
-<p class="hint">ছোটদের জন্য বানানো নয় আর Altered content: Yes বেছে নিন।</p></li>
-<li><form class="link" method="post" action="mark/{_key(store, v)}">
-<input name="link" required placeholder="প্রকাশিত ভিডিওর লিংক" aria-label="প্রকাশিত ভিডিওর লিংক">
-<button>হয়ে গেছে</button></form></li>
-</ol>"""
+    return v.title or v.steps.get("package", {}).get("title") or v.id
 
 
 def _item(store, v) -> str:
     key = _key(store, v)
-    busy = _job["id"] == key
-    has_thumb = (store.workdir(v) / "thumb.jpg").exists()
     has_film = (store.workdir(v) / "final.mp4").exists()
-    poster = f' poster="v/{key}/thumb.jpg"' if has_thumb else ""
-    light = f'<div class="light" style="width:{round(_job["progress"] * 100)}%"></div>' if busy else ""
+    poster = f' poster="v/{key}/thumb.jpg"' if (store.workdir(v) / "thumb.jpg").exists() else ""
+    player = f'<video controls preload="none"{poster} src="v/{key}/final.mp4"></video>' if has_film else '<p class="hint">এই ভিডিওর ফাইল এই সার্ভারে নেই।</p>'
     error = f'<p class="error">{_esc(v.note)}</p>' if v.note else ""
-    if busy:
-        action = f'<p>আপলোড হচ্ছে: <span id="percent">{str(round(_job["progress"] * 100)).translate(_BN)}</span>%</p>'
-    elif not has_film:
-        action = '<p class="hint">এই ভিডিওর ফাইল এই সার্ভারে নেই।</p>'
-    elif store.channel.audited:
-        action = (f'<form method="post" action="publish/{key}" data-confirm="এই ভিডিও এখনই সবার জন্য প্রকাশ হবে।">'
-                  '<button class="go">YouTube-এ প্রকাশ করুন</button></form>')
-    else:
-        action = _hand_route(store, v)
-    drop = ("" if busy else f'<form method="post" action="drop/{key}" data-confirm="এই ভিডিও বাদ দেবেন? '
-            'আর প্রকাশ করা যাবে না।"><button class="quiet">এই ভিডিও বাদ দিন</button></form>')
-    player = f'<video controls preload="none"{poster} src="v/{key}/final.mp4"></video>' if has_film else ""
-    return f"""<article class="video film">
-<div class="player">{player}{light}</div>
-<div><h2>{_esc(_title(v))}</h2>{error}{action}{drop}</div>
-</article>"""
+    why = f'<p class="hint">কেন এই বিষয়: {_esc(v.topic.get("why", ""))}</p>' if v.topic.get("why") else ""
+    return f"""<article class="video"><div>{player}</div>
+<div><h2>{_esc(_title(v))}</h2>{why}{error}
+<form method="post" action="approve/{key}" data-confirm="এই ভিডিও এখনই সবার জন্য প্রকাশ হবে।"><button class="go">প্রকাশ করুন</button></form>
+<form class="no" method="post" action="reject/{key}" data-confirm="এই ভিডিও বাদ দেবেন? YouTube থেকে মুছে যাবে।">
+<input name="reason" required placeholder="কেন বাদ?" aria-label="কেন বাদ"><button>বাদ দিন</button></form>
+</div></article>"""
 
 
 def _section(ch) -> str:
@@ -189,15 +83,13 @@ def _section(ch) -> str:
     making = [v for v in vids if v.status in ("draft", "working")]
     held = [v for v in vids if v.status == "held"]
     done = [v for v in vids if v.status == "published"][-5:][::-1]
-    lead = (f"{str(len(ready)).translate(_BN)}টা ভিডিও প্রকাশের অপেক্ষায়।" if ready
-            else "এখন প্রকাশের মতো কিছু নেই। পরের ভিডিও তৈরি হলে এখানে আসবে।")
-    if not ch.audited:
-        lead += " ইউটিউবের অনুমোদন এলে এখানে এক ক্লিকেই প্রকাশ হবে। ততদিন নিচের ধাপে আপলোড করুন।"
+    lead = (f"{str(len(ready)).translate(_BN)}টা ভিডিও আপনার অনুমোদনের অপেক্ষায়।" if ready
+            else "এখন অনুমোদনের মতো কিছু নেই। পরের ভিডিও তৈরি হলে এখানে আসবে।")
     items = "".join(_item(store, v) for v in ready)
-    stop = ('<h3>আটকে আছে</h3><ul class="done">' + "".join(f"<li>{_esc(_title(v))}: <span class=\"error\">{_esc(v.note)}</span></li>" for v in held) + "</ul>"
+    stop = ('<h3>আটকে আছে</h3><ul>' + "".join(f'<li>{_esc(_title(v))}: <span class="error">{_esc(v.note)}</span></li>' for v in held) + "</ul>"
             if held else "")
-    now = ('<h3>তৈরি হচ্ছে</h3><ul class="done">' + "".join(f"<li>{_esc(_title(v))}</li>" for v in making) + "</ul>" if making else "")
-    out = ('<h3>প্রকাশিত</h3><ul class="done">' + "".join(
+    now = ('<h3>তৈরি হচ্ছে</h3><ul>' + "".join(f"<li>{_esc(_title(v))}</li>" for v in making) + "</ul>" if making else "")
+    out = ('<h3>প্রকাশিত</h3><ul>' + "".join(
         f'<li><a href="https://youtu.be/{_esc(v.steps.get("upload", {}).get("video_id", ""))}" target="_blank" '
         f'rel="noopener">{_esc(_title(v))}</a></li>' for v in done) + "</ul>" if done else "")
     return f'<section><header><h1>{_esc(ch.name)}</h1><p class="lead">{lead}</p></header>{items}{stop}{now}{out}</section>'
@@ -205,13 +97,11 @@ def _section(ch) -> str:
 
 def page() -> str:
     body = "".join(_section(c) for c in channels.all_channels()) or '<p class="lead">এখনো কোনো চ্যানেল নেই।</p>'
-    fonts = ("https://fonts.googleapis.com/css2?family=Cinzel:wght@600&family=Hind+Siliguri:wght@400;600"
-             "&family=Noto+Serif+Bengali:wght@600&display=swap")
+    fonts = "https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;600&display=swap"
     return f"""<!doctype html><html lang="bn"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
 <title>Studio</title><link rel="stylesheet" href="{fonts}"><style>{CSS}</style></head>
-<body data-busy="{'1' if _job['id'] else ''}"><main>
-{body}</main><script>{JS}</script></body></html>"""
+<body><main>{body}</main><script>{JS}</script></body></html>"""
 
 
 def _message(text: str) -> str:
@@ -259,18 +149,15 @@ class Handler(BaseHTTPRequestHandler):
         if not self._guard():
             return
         url = urlsplit(self.path)
-        if url.path in ("/studio", ROOT):
-            if url.path == "/studio":
-                return self._send(303, Location=ROOT)
+        if url.path == "/studio":
+            return self._send(303, Location=ROOT)
+        if url.path == ROOT:
             return self._send(200, page().encode())
-        if url.path == f"{ROOT}status.json":
-            return self._send(200, json.dumps({"busy": _job["id"], "progress": _job["progress"]}).encode(),
-                              "application/json")
         m = re.fullmatch(rf"{ROOT}v/({_SLUG})/({_SLUG})/(final\.mp4|thumb\.jpg)", url.path)
         store = self._store(m.group(1)) if m else None
         if not store:
             return self._send(404, _message("এই পাতা নেই।").encode())
-        return self._file(store, m.group(2), m.group(3), "download" in parse_qs(url.query))
+        return self._file(store, m.group(2), m.group(3))
 
     @staticmethod
     def _store(slug: str):
@@ -279,7 +166,7 @@ class Handler(BaseHTTPRequestHandler):
         except channels.ChannelError:
             return None
 
-    def _file(self, store, vid: str, name: str, download: bool) -> None:
+    def _file(self, store, vid: str, name: str) -> None:
         path = store.dir / vid / name
         if not path.is_file():
             return self._send(404, _message("এই ফাইল নেই।").encode())
@@ -302,9 +189,6 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "private, no-store")
         if code == 206:
             self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
-        if download:
-            stem = re.sub(r"[^A-Za-z0-9 ._-]", "", _title(store.get(vid)))[:80].strip() or "video"
-            self.send_header("Content-Disposition", f'attachment; filename="{stem}{path.suffix}"')
         self.end_headers()
         left = end - start + 1
         try:
@@ -327,7 +211,7 @@ class Handler(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin")
         if origin and urlsplit(origin).netloc != self.headers.get("Host"):
             return self._send(403, _message("অন্য সাইট থেকে এই কাজ করা যায় না।").encode())
-        m = re.fullmatch(rf"{ROOT}(publish|mark|drop)/({_SLUG})/({_SLUG})", urlsplit(self.path).path)
+        m = re.fullmatch(rf"{ROOT}(approve|reject)/({_SLUG})/({_SLUG})", urlsplit(self.path).path)
         store = self._store(m.group(2)) if m else None
         if not store:
             return self._send(404, _message("এই পাতা নেই।").encode())
@@ -335,25 +219,19 @@ class Handler(BaseHTTPRequestHandler):
             v = store.get(m.group(3))
         except KeyError:
             return self._send(404, _message("এই ভিডিও নেই।").encode())
-        if v.status != "ready" or _job["id"] == _key(store, v):
-            return self._send(409, _message("এই ভিডিও এখন প্রকাশের অবস্থায় নেই।").encode())
-        action = m.group(1)
-        if action == "publish":
-            why = start_publish(store, v)
-            if why:
-                return self._send(409, _message(why).encode())
-        elif action == "mark":
-            link = parse_qs(raw).get("link", [""])[0]
-            why = mark_uploaded(store, v, link)
-            if why:
-                return self._send(400 if not video_id_from(link) else 409, _message(why).encode())
-        else:
-            v.status, v.note = "dropped", "owner dropped it from the dashboard"
-            store.save(v)
+        try:
+            if m.group(1) == "approve":
+                approval.approve(store, v)
+            else:
+                approval.reject(store, v, parse_qs(raw).get("reason", [""])[0])
+        except ValueError:
+            return self._send(409, _message("এই ভিডিও এখন অনুমোদনের অবস্থায় নেই।").encode())
+        except Exception as e:  # noqa: BLE001 - the page is where the owner finds out; the video stays waiting
+            return self._send(502, _message(f"হলো না, ভিডিওটা অপেক্ষায়ই আছে: {e}").encode())
         return self._send(303, Location=ROOT)
 
 
 def serve() -> None:
     if not runtime.cfg().dash_password:
-        raise SystemExit("set SF_DASH_PASSWORD first")
+        raise SystemExit("set STUDIO_DASH_PASSWORD first")
     ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()

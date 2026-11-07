@@ -1,70 +1,60 @@
 # Studio architecture
 
-Studio makes videos for several YouTube channels from one codebase. Adding a channel means adding a folder. Adding a
-kind of video means adding a format. Neither changes the engine.
+Studio is an automated YouTube business. It picks topics from data, makes the video, and asks the owner for one approval.
+[PLAN.md](PLAN.md) says what is being built and why. This file says how the code is laid out.
 
 ## The ideas
 
 | Word | What it is | Lives in |
 |---|---|---|
-| **Channel** | An identity on YouTube: name, voice, brand, publishing rules | `channels/<slug>/channel.toml` |
-| **Format** | A way of making a video: the ordered steps and the tools for them | `src/studio/formats/<name>/` |
-| **Production** | One video: its narration, shot list, data and sources | `channels/<slug>/productions/<id>/` |
+| **Channel** | An identity on YouTube: name, voice, publishing rules | `channels/<slug>/channel.toml` |
+| **Production** | One video: its scored topic, script, sources and state. Made by the system | `data/channels/<slug>/productions/<id>/` |
+| **Format** | The ordered steps that make a kind of video | `src/studio/pipeline/steps.py` |
+| **Step** | One resumable stage of a production; a finished step is never repeated | a format's `steps` |
+| **Stage** | A package doing one part of the work, passing files through the production's folder | `src/studio/<stage>/` |
 | **Provider** | An outside service behind one small module | `src/studio/providers/` |
-| **Step** | One resumable stage of a production; a finished step is never repeated | a format's `steps` list |
 
-Everything a person writes is in `channels/` and is committed. Everything a machine makes is in `data/` and can be made
-again. Secrets are in `.env` and `secrets/`, and neither is ever committed.
+The repo holds code and channel config. Everything a machine makes is in `data/`, and secrets are in `.env` and `secrets/`. None of those is ever committed. No video is ever written by hand into the repo.
 
 ## The tree
 
 ```
-assets/fonts/             fonts every channel can use (open licences)
-channels/<slug>/
-    channel.toml          identity, voice, publishing rules
-    brand/                logo, banner, watermark
-    productions/<id>/
-        production.toml   title, chapters, music cues, sources of truth for metadata
-        narration.py      what the narrator says
-        film.py           the shots, each timed to a phrase of the narration
-        layers.py         turns raw data into picture layers
-        sources.md        where every claim comes from
-data/                     made by machines, safe to delete (gitignored)
-    channels/<slug>/productions/<id>/   state.json, audio/, media/, cache/, out/
-    shared/geo/           downloaded public map data
-    ledger.json           spend across every channel
-deploy/                   VPS deployment: systemd units, nginx, the public site for the API audit
-docs/                     this file, how-to (runbooks/), research (research/)
-secrets/                  per-channel YouTube tokens, Google OAuth clients (gitignored)
+assets/fonts/        fonts for thumbnails
+channels/<slug>/     channel.toml
+deploy/              VPS: systemd units, nginx, the public pages the API audit reads
+docs/                PLAN, this file, runbooks/, research/
 src/studio/
-    core/                 settings, channels, production state, spend ledger; no outside services
-    providers/            Gemini text and speech, Modal, YouTube, Telegram
-    cloud/                the functions that run on Modal (mastering, word timing, music)
-    media/                reusable picture and sound tools; knows nothing of any channel
-    geo/                  reusable map tools: terrain, projection, satellite and photo sources
-    formats/              one package per format, each declaring its steps
-    pipeline/             the engine that advances productions, the scheduler, the publisher
-    dashboard/            the owner's web page
-    cli.py                `python -m studio ...`
-tests/                    mirrors src/studio
+    core/            settings, channels, production state, spend ledger; no outside services
+    providers/       Gemini text and speech, Modal, YouTube, Telegram
+    production/      voice, mastering helpers, the final checks
+    publishing/      private upload, approve, reject
+    pipeline/        formats and steps, the engine, the scheduler, housekeeping
+    cloud/           what runs on Modal when Kaggle can't
+    dashboard/       the owner's page
+    cli.py           python -m studio ...
+tests/               mirrors src/studio
+data/, secrets/      never committed
 ```
+
+These stages arrive with their part of the plan: `discovery/` (census, demand, Gap score, clone test), `writing/` (evidence, script, verification), `packaging/` (titles, thumbnails), `learning/` (analytics, retention, repetition audit). `render/` (maps, charts, frames) and `workers/kaggle/` sit beside `src/`.
 
 ## Rules that keep it clean
 
-1. **Dependencies point inward.** `core` imports nothing else from Studio. `providers` and `media` import `core`.
-   `formats` import those. `pipeline` and `dashboard` sit on top. A production imports only `media`, `geo` and its format's kit.
-2. **No channel names in `src/`.** If code needs to know which channel it is, it reads `channel.toml`.
-3. **One path authority.** Only `core.channel` and `core.production` build data paths.
-4. **Secrets are read in one place**, `core.settings`, and are never printed or committed.
-5. **A failed check holds a video back.** Nothing publishes around a failed step.
-6. **A claim needs a source.** Every number in a narration is in that production's `sources.md`; every picture shows its credit.
-7. **No image model draws on screen in `map_film`.** Pictures come from data, satellites, public photographs and code.
+1. **Dependencies point inward.** `core` imports nothing else from Studio. `providers` import `core`. Stages import those. `pipeline` and `cloud` sit on top, then `dashboard`.
+2. **No stage imports another stage.** They pass files through the production's folder, so each can be rebuilt alone.
+3. **No channel names in `src/`.** If code needs to know which channel it is, it reads `channel.toml`.
+4. **One path authority.** Only `core.channel` and `core.state` build data paths.
+5. **Secrets are read in one place**, `core.settings`, and are never printed or committed.
+6. **Nothing starts without a scored topic.** `ProductionStore.create` refuses a topic with no score and reason, so hand-picked videos cannot enter.
+7. **A failed check holds a video back.** Nothing publishes around a failed step.
+8. **Nothing goes public without the owner.** Uploads are always private. Only `publishing.approval.approve` makes a video public, and it reads the status back.
+9. **A video's record is kept.** Cleanup removes bulky files only, because the script, evidence and state are the proof for an appeal.
+
+`tests/test_architecture.py` enforces rules 1, 2, 3 and 5. The rest have their own tests.
 
 ## Where work runs
 
-The VPS also hosts client websites, so it only orchestrates and serves the dashboard, at the lowest CPU and I/O priority.
-A step marked `heavy` (building layers, rendering) runs only where `STUDIO_HEAVY=1` is set: today the owner's PC, later a
-Modal CPU function. GPU work (music) and audio mastering always run on Modal.
+The VPS also hosts client websites, so it only orchestrates, calls APIs and serves the dashboard, at the lowest CPU and I/O priority. A step marked `heavy` runs only where `STUDIO_HEAVY=1` is set. Kaggle is the first choice for heavy work, Modal the fallback. The owner's PC is not needed.
 
 ## How a production moves
 
@@ -74,18 +64,13 @@ draft -> working -> ready -> published
             +-> held   +-> dropped
 ```
 
-The scheduler takes active channels in turn and asks the engine to run one step of the next unfinished production.
-Waiting for quota or budget is not a failure: the production stays where it is and tries later. Repeated real failures hold
-it and tell the owner on Telegram. After the last step it is `ready`, and the owner publishes it from the dashboard. A channel
-can later opt in to scheduled publishing with `publish.mode = "slots"`.
+The scheduler takes active channels in turn and asks the engine to run one step of the next unfinished production. Waiting for quota or budget is not a failure: the production stays where it is and tries later. Repeated real failures hold it and tell the owner on Telegram. The last step uploads privately and makes it `ready`, which means waiting for the owner. Rejecting deletes the private copy and keeps the reason, which the system learns from.
 
 ## Adding things
 
 - A channel: [runbooks/new-channel.md](runbooks/new-channel.md)
-- A format: create `src/studio/formats/<name>/`, declare `FORMAT` in its `__init__.py`, and add it to `formats.REGISTRY`
+- A step: write it in its stage, then add it to the format in `pipeline/steps.py`
 
 ## Known limits
 
-- This layout predates [PLAN.md](PLAN.md) and will be rebuilt to match it. Nothing writes productions by itself yet.
-- The dashboard still guides a hand upload until the rebuild, though the audit no longer blocks publishing through the API.
-- The Modal volumes keep their old names (`sf-models`, `sf-work`), because renaming would mean downloading the weights again.
+- Discovery, writing, rendering and packaging are not built yet, so nothing makes videos by itself yet. A format without its render step fails closed at `check`.

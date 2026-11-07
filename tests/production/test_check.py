@@ -4,7 +4,7 @@ import imageio_ffmpeg
 import pytest
 
 from studio.core.errors import CheckFailed
-from studio.formats.map_film import check
+from studio.production import check
 
 FF = imageio_ffmpeg.get_ffmpeg_exe()
 

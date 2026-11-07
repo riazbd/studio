@@ -4,7 +4,6 @@ import re
 import subprocess
 from difflib import SequenceMatcher
 
-import imageio_ffmpeg
 import requests
 
 from studio.core import runtime
@@ -13,7 +12,11 @@ from studio.providers import llm
 
 MAX_DIFF_WORDS = 3  # "nineteen oh one" heard as "nineteen hundred and one" is a transcriber's habit; more is a fault
 LOUD_LOW, LOUD_HIGH = -17.0, -13.0
-FF = imageio_ffmpeg.get_ffmpeg_exe()
+
+
+def _ff() -> str:
+    import imageio_ffmpeg  # only the machines that render have it
+    return imageio_ffmpeg.get_ffmpeg_exe()
 
 
 def _norm(s: str) -> list[str]:
@@ -31,7 +34,7 @@ def faults(want: str, said: str) -> list[str]:
 
 
 def _transcribe(wav) -> str:
-    small = subprocess.run([FF, "-loglevel", "error", "-i", str(wav), "-ac", "1", "-ar", "16000", "-f", "wav", "-"], capture_output=True, check=True).stdout
+    small = subprocess.run([_ff(), "-loglevel", "error", "-i", str(wav), "-ac", "1", "-ar", "16000", "-f", "wav", "-"], capture_output=True, check=True).stdout
     c = runtime.cfg()
     body = {"contents": [{"parts": [{"inline_data": {"mime_type": "audio/wav", "data": base64.b64encode(small).decode()}},
                                     {"text": "Transcribe this narration word for word, exactly as spoken, including any repeated, added or wrong "
@@ -60,7 +63,7 @@ def reading(folder) -> int:
 
 
 def picture_and_sound(film) -> dict:
-    err = subprocess.run([FF, "-hide_banner", "-i", str(film), "-af", "loudnorm=print_format=summary", "-vf", "blackdetect=d=1.0:pix_th=0.06",
+    err = subprocess.run([_ff(), "-hide_banner", "-i", str(film), "-af", "loudnorm=print_format=summary", "-vf", "blackdetect=d=1.0:pix_th=0.06",
                           "-f", "null", "-"], capture_output=True, text=True).stderr
     m = re.search(r"Input Integrated:\s+(-?[\d.]+) LUFS", err)
     if not m:

@@ -1,5 +1,5 @@
 [Unit]
-Description=Studio producer (makes the videos; heavy work runs on Modal)
+Description=Studio producer (orchestrates the videos; heavy work runs elsewhere)
 After=network-online.target
 Wants=network-online.target
 

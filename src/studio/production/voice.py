@@ -1,10 +1,10 @@
 """The narration step: the channel's voice reads each chapter in chunks, a second ear checks each one, Modal masters and times them.
 Finished chunks stay on disk, so running out of quota halfway only means waiting."""
-import importlib.util
 import json
 import re
 
-from studio.core.errors import LLMError
+from studio.core import jsonio
+from studio.core.errors import CheckFailed, LLMError
 from studio.providers import modal_client, speech
 
 MAX_WORDS = 170
@@ -37,11 +37,12 @@ def plan(chapters: list[tuple[str, str]]) -> tuple[list[str], list[float]]:
     return chunks, gaps
 
 
-def narration(source) -> list[tuple[str, str]]:
-    spec = importlib.util.spec_from_file_location("narration", source / "narration.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod.CHAPTERS
+def chapters(store, p) -> list[tuple[str, str]]:
+    """The writing stage leaves script.json in the production's folder."""
+    script = jsonio.read(store.workdir(p) / "script.json", None)
+    if not script:
+        raise CheckFailed("the script is missing")
+    return [(c["title"], c["text"]) for c in script["chapters"]]
 
 
 def read_chunks(voice, chunks: list[str], folder) -> list[str]:
@@ -66,7 +67,7 @@ def read_chunks(voice, chunks: list[str], folder) -> list[str]:
 
 
 def run(store, p) -> dict:
-    chunks, gaps = plan(narration(store.source(p)))
+    chunks, gaps = plan(chapters(store, p))
     audio = store.workdir(p) / "audio"
     files = read_chunks(store.channel.voice, chunks, audio / "vo")
     text = " ".join(chunks)

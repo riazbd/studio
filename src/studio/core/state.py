@@ -1,4 +1,6 @@
-"""One video's resumable state: a JSON file per production, with each finished step recorded with its result."""
+"""One video's resumable state: a JSON file per production, with each finished step recorded with its result.
+
+A production can only be created from a scored topic, so a video can never start from a hand-picked idea."""
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -6,6 +8,7 @@ from pathlib import Path
 from studio.core import jsonio
 from studio.core.channel import SLUG, Channel
 
+# ready: uploaded privately and waiting for the owner's approval
 STATUSES = ("draft", "working", "held", "ready", "published", "dropped")
 
 
@@ -14,6 +17,7 @@ class Production:
     id: str
     channel: str
     format: str
+    topic: dict = field(default_factory=dict)
     title: str = ""
     status: str = "draft"
     steps: dict[str, dict] = field(default_factory=dict)
@@ -28,6 +32,13 @@ def next_step(p: Production, order: list[str]) -> str | None:
         if s not in p.steps:
             return s
     return None
+
+
+def _is_scored(topic) -> bool:
+    if not isinstance(topic, dict):
+        return False
+    score, why = topic.get("score"), topic.get("why")
+    return isinstance(score, (int, float)) and not isinstance(score, bool) and isinstance(why, str) and bool(why.strip())
 
 
 class ProductionStore:
@@ -49,15 +60,12 @@ class ProductionStore:
         d.mkdir(parents=True, exist_ok=True)
         return d
 
-    def source(self, p: Production | str) -> Path:
-        """The folder a person writes: narration, shots, sources."""
-        pid = p if isinstance(p, str) else p.id
-        return self.channel.folder / "productions" / pid
-
-    def create(self, pid: str, title: str = "", status: str = "draft") -> Production:
+    def create(self, pid: str, topic: dict, title: str = "") -> Production:
         if not SLUG.fullmatch(pid):
             raise ValueError(f"bad production id: {pid}")
-        p = Production(id=pid, channel=self.channel.slug, format=self.channel.format, title=title, status=status,
+        if not _is_scored(topic):
+            raise ValueError(f"{pid}: a production needs a scored topic with a reason")
+        p = Production(id=pid, channel=self.channel.slug, format=self.channel.format, topic=topic, title=title,
                        created=datetime.now(timezone.utc).isoformat(timespec="seconds"))
         self.save(p)
         return p

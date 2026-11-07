@@ -6,7 +6,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "studio"
-ORDER = {"core": 0, "providers": 1, "media": 1, "geo": 1, "cloud": 2, "formats": 2, "pipeline": 3, "dashboard": 3}
+ORDER = {"core": 0, "providers": 1, "discovery": 2, "writing": 2, "production": 2, "packaging": 2, "publishing": 2, "learning": 2,
+         "cloud": 3, "pipeline": 3, "dashboard": 4}
 
 
 def imports(path: Path):
@@ -48,6 +49,15 @@ def test_only_settings_reads_secrets():
             text = path.read_text(encoding="utf-8")
             assert not re.search(r"environ.*(KEY|TOKEN|SECRET|PASSWORD)", text), path.name
             assert '".env"' not in text and "'.env'" not in text, path.name
+
+
+def test_no_stage_reaches_into_another_stage():
+    """Discovery, writing and the rest pass data through the production's folder, so each can be rebuilt alone."""
+    stages = {"discovery", "writing", "production", "packaging", "publishing", "learning"}
+    for path in SRC.rglob("*.py"):
+        if path.parent != SRC and path.relative_to(SRC).parts[0] in stages:
+            layer = path.relative_to(SRC).parts[0]
+            assert not (set(imports(path)) & stages) - {layer}, path.name
 
 
 def test_no_secret_is_tracked_by_git():
