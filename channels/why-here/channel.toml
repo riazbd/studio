@@ -34,3 +34,15 @@ queries = ["how this company makes money explained", "economics explained docume
 [[niche]]
 name = "physics, space and how things work"
 queries = ["how it works engineering explained", "physics explained documentary", "space explained documentary", "how this machine works explained", "science explained why", "engineering explained why this exists"]
+
+# Controls: niches the research already rejected as clone-filled. Most new channels everywhere go unwatched, so a niche
+# only passes if more of its new channels get out than in these.
+[[niche]]
+name = "sleep history and ambient (control)"
+control = true
+queries = ["boring history to fall asleep", "sleep story history documentary", "history for sleep", "fall asleep to facts", "ambient sleep documentary", "relaxing history sleep"]
+
+[[niche]]
+name = "top ten listicles and facts (control)"
+control = true
+queries = ["top 10 facts you did not know", "top 10 most amazing", "10 shocking facts", "top 10 mysteries", "facts that will blow your mind", "top 10 countries ranked"]

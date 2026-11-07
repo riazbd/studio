@@ -24,6 +24,7 @@ class Voice:
 class Niche:
     name: str
     queries: tuple[str, ...]
+    control: bool = False  # known to be clone-filled: a bar for the others to beat, never chosen
 
 
 @dataclass(frozen=True)
@@ -69,7 +70,7 @@ def _load(path: Path) -> Channel:
                        active=c.get("active", True), google_client=c.get("google_client", ""),
                        voice=Voice(v["name"], " ".join(v["direction"].split()), tuple(v["models"])),
                        category=str(p.get("category", "27")), synthetic_media=p.get("synthetic_media", True),
-                       niches=tuple(Niche(n["name"], tuple(n["queries"])) for n in d.get("niche", ())))
+                       niches=tuple(Niche(n["name"], tuple(n["queries"]), n.get("control", False)) for n in d.get("niche", ())))
     except KeyError as e:
         raise ChannelError(f"{slug}/channel.toml is missing {e}") from e
 

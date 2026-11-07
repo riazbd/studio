@@ -15,14 +15,9 @@ def ch_stat(median, titles=("Why this place is empty", "How a river moved a bord
     return {"channel_id": cid, "median_views": median, "titles": list(titles)}
 
 
-def test_a_crowd_of_empty_new_channels_counts_as_saturated():
+def test_it_counts_the_unwatched_and_the_ones_who_got_out():
     got = clone_test.measure([ch_stat(20, cid=f"c{i}") for i in range(30)] + [ch_stat(5000, cid=f"d{i}") for i in range(10)])
-    assert got["channels"] == 40 and got["under_100"] == 0.75 and got["saturated"] is True
-
-
-def test_channels_that_get_watched_are_not_saturated():
-    got = clone_test.measure([ch_stat(800, cid=f"c{i}") for i in range(30)])
-    assert got["under_100"] == 0 and got["saturated"] is False
+    assert got["channels"] == 40 and got["under_100"] == 0.75 and got["escaped"] == 0.25
 
 
 def test_the_top_tenth_is_measured_on_its_own():
@@ -36,18 +31,38 @@ def test_the_same_title_opening_across_many_channels_is_a_template():
     assert got["templated"] == 0.8
 
 
-def test_too_few_channels_is_not_a_verdict():
-    got = clone_test.measure([ch_stat(5, cid=f"c{i}") for i in range(5)])
-    assert got["saturated"] is None
+def row(name, escaped, control=False, channels=100):
+    return {"name": name, "escaped": escaped, "control": control, "channels": channels}
 
 
-def test_the_first_candidate_that_passes_wins_and_an_unknown_one_does_not_block():
-    rows = [{"name": "a", "saturated": True}, {"name": "b", "saturated": None}, {"name": "c", "saturated": False}, {"name": "d", "saturated": False}]
-    assert clone_test.choose(rows)["name"] == "c"
+def test_most_new_channels_everywhere_go_unwatched_so_a_niche_must_beat_the_ones_known_to_be_bad():
+    rows = [row("a", 0.05), row("b", 0.12), row("c", 0.20), row("clones", 0.08, control=True), row("more clones", 0.10, control=True)]
+    assert clone_test.choose(rows)["name"] == "b"
 
 
-def test_if_nothing_passes_the_choice_says_so():
-    assert clone_test.choose([{"name": "a", "saturated": True}]) is None
+def test_the_order_of_preference_decides_among_those_that_pass():
+    assert clone_test.choose([row("a", 0.11), row("b", 0.30), row("clones", 0.10, control=True)])["name"] == "a"
+
+
+def test_no_niche_beating_the_control_means_no_choice():
+    assert clone_test.choose([row("a", 0.05), row("clones", 0.10, control=True)]) is None
+
+
+def test_without_a_control_there_is_no_verdict():
+    assert clone_test.choose([row("a", 0.50)]) is None
+
+
+def test_a_niche_with_too_few_channels_cannot_pass():
+    assert clone_test.choose([row("a", 0.50, channels=5), row("clones", 0.10, control=True)]) is None
+
+
+def test_channels_in_another_language_are_left_out(monkeypatch):
+    young = {"id": "young", "created": NOW - timedelta(days=100), "uploads": "u1"}
+    other = {"id": "other", "created": NOW - timedelta(days=100), "uploads": "u2"}
+    monkeypatch.setattr(youtube_public, "channels", lambda ids: [young, other])
+    vids = {"u1": [video(c, 50, 5, title="Why this map matters") for c in "abc"], "u2": [video(c, 50, 5, title="\u09ae\u09be\u09a8\u099a\u09bf\u09a4\u09cd\u09b0 \u0995\u09c7\u09a8") for c in "def"]}
+    monkeypatch.setattr(youtube_public, "recent_uploads", lambda pl: vids[pl])
+    assert [c["channel_id"] for c in clone_test.sample(["young", "other"], NOW)] == ["young"]
 
 
 def video(vid, views, days_old, minutes=8, title="A title"):
@@ -77,11 +92,11 @@ def test_a_run_saves_what_it_found_with_its_date(rt, monkeypatch):
     write_channel(rt.cfg().channels_dir, "one")
     monkeypatch.setattr(youtube_public, "search_channels", lambda q, after: {"c1"})
     monkeypatch.setattr(clone_test, "sample", lambda ids, now: [ch_stat(800, cid=f"c{i}") for i in range(30)])
-    candidates = [channels.Niche("maps", ("why this place", "map explained"))]
+    candidates = [channels.Niche("maps", ("why this place", "map explained")), channels.Niche("clones", ("x",), control=True)]
     out = clone_test.run(candidates, NOW)
-    assert out["chosen"] == "maps" and out["rows"][0]["name"] == "maps"
+    assert [r["name"] for r in out["rows"]] == ["maps", "clones"] and out["rows"][1]["control"] is True
     saved = jsonio.read(runtime.cfg().data_dir / "discovery" / "clone_test-2026-11.json", None)
-    assert saved["chosen"] == "maps" and "titles" not in str(saved)
+    assert saved["rows"][0]["name"] == "maps" and "titles" not in str(saved)
 
 
 @pytest.mark.parametrize("age,kept", [(29, True), (31, False)])
