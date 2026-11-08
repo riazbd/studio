@@ -8,6 +8,7 @@ import requests
 HEADERS = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"}
 SKIP = ("reddit.", "quora.", "youtube.", "facebook.", "x.com", "twitter.", "tiktok.", "instagram.", "pinterest.", "wikipedia.", "linkedin.", "medium.com")
 MAX_HITS = 10
+BACKENDS = ("bing", "yahoo", "yandex", "duckduckgo", "brave", "mojeek")
 MAX_CHARS = 40_000
 ARCHIVE = "https://archive.org/wayback/available"
 REFUSED = (401, 403, 429)
@@ -18,9 +19,18 @@ _TITLE = re.compile(r"<title[^>]*>(.*?)</title>", re.I | re.S)
 
 
 def _web(question: str) -> list[dict]:
-    from ddgs import DDGS  # no key and no account; Gemini's grounded search has no free quota on these projects
+    """No key and no account; Gemini's grounded search has no free quota on these projects. On 8 November 2026 DuckDuckGo
+    stopped answering the server while Bing, Yahoo and Yandex still did, so each engine is tried in turn."""
+    from ddgs import DDGS
 
-    return DDGS().text(question, max_results=MAX_HITS, region="us-en")
+    for backend in BACKENDS:
+        try:
+            hits = DDGS().text(question, max_results=MAX_HITS, region="us-en", backend=backend)
+        except Exception:  # noqa: BLE001  # the library raises many kinds; all mean try the next engine
+            continue
+        if hits:
+            return hits
+    return []
 
 
 def search(question: str) -> list[dict]:
