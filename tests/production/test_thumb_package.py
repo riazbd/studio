@@ -32,3 +32,44 @@ def test_a_long_title_is_cut_to_what_youtube_allows():
 
 def test_the_shot_step_records_when_each_chapter_starts():
     assert shots.chapter_starts(SCRIPT, [(0, 1), (1, 2), (2, 3), (3, 4), (4, 5)]) == [{"title": "The Jam", "start": 0}, {"title": "The Debt", "start": 3}, {"title": "The Answer", "start": 4}]
+
+
+EXTRA = {"summary": "Why one ditch rules trade, explained.", "chapters": ["Why ships stop", "Where the debt began", "Why it never ended"],
+         "hashtags": ["#Suez", "#Trade!", "#2021", "#Shipping", "#More"], "tags": ["suez canal explained", "suez canal meme song"]}
+
+
+def test_a_models_summary_labels_and_hashtags_are_used_when_they_check_out():
+    got = package.checked(EXTRA, SCRIPT, CHAPTERS, ["suez canal explained", "suez canal"])
+    assert got["summary"] == EXTRA["summary"] and got["labels"] == EXTRA["chapters"]
+    assert got["hashtags"] == ["#Suez", "#Trade", "#Shipping"] and got["tags"] == ["suez canal explained"]  # only phrases people really search
+
+
+def test_a_summary_with_a_number_not_in_the_script_or_a_wrong_chapter_count_falls_back():
+    bad = {**EXTRA, "summary": "It cost 99 billion dollars.", "chapters": ["only one"]}
+    got = package.checked(bad, SCRIPT, CHAPTERS, [])
+    assert got["summary"] == "" and got["labels"] == []
+    d = package.build(SCRIPT, CHAPTERS, PACK, {"E1"}, {"name": "Suez Canal"}, got)["description"]
+    assert d.startswith("One ship stopped everything.") and "0:00 The Jam" in d
+
+
+def test_the_description_leads_with_the_summary_and_ends_with_subscribe_and_hashtags():
+    extra = package.checked(EXTRA, SCRIPT, CHAPTERS, ["suez canal explained"])
+    got = package.build(SCRIPT, CHAPTERS, PACK, {"E1"}, {"name": "Suez Canal"}, extra, "UCabc")
+    d = got["description"]
+    assert d.startswith("Why one ditch rules trade, explained.") and "0:00 Why ships stop\n1:15 Where the debt began" in d
+    assert "sub_confirmation=1" in d and "UCabc" in d and d.rstrip().endswith("#Suez #Trade #Shipping")
+    assert d.index(package.CHECKED) < d.index("Sources:") and got["tags"] == ["Suez Canal", "suez canal explained"]
+
+
+def test_tags_stay_under_youtubes_limit():
+    many = {"summary": "", "labels": [], "hashtags": [], "tags": [f"phrase number {i} about trade" for i in range(60)]}
+    assert sum(len(t) + 1 for t in package.build(SCRIPT, CHAPTERS, PACK, set(), {"name": "Suez"}, many)["tags"]) <= package.MAX_TAGS
+
+
+def test_the_keywords_come_from_youtubes_own_search_suggestions(monkeypatch):
+    from studio.providers import youtube_public
+    asked = []
+    monkeypatch.setattr(youtube_public, "suggestions", lambda q: asked.append(q) or [f"{q} 1", "shared"])
+    got = package.phrases_for({"name": "1992 UK Black Wednesday", "wikipedia": "Black Wednesday"})
+    assert asked == ["Black Wednesday", "1992 UK Black Wednesday", "Black Wednesday explained"]
+    assert got.count("shared") == 1 and "Black Wednesday 1" in got

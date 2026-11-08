@@ -158,3 +158,13 @@ def test_with_the_api_out_of_quota_the_census_takes_the_free_feed(monkeypatch):
         return Reply(status=403, content=b"quotaExceeded") if "googleapis" in url else Reply(content=UPLOADS)
     monkeypatch.setattr(yp.requests, "get", get)
     assert [v["id"] for v in yp.deep_uploads("UCabc")] == ["v1", "v2"]
+
+
+def test_search_suggestions_are_read_free_and_a_failure_gives_none(monkeypatch):
+    monkeypatch.setattr(yp.requests, "get", lambda url, params, headers, timeout: Reply(["black wednesday", ["black wednesday explained", 3]]))
+    assert yp.suggestions("black wednesday") == ["black wednesday explained"]
+
+    def down(*a, **k):
+        raise yp.requests.ConnectionError("x")
+    monkeypatch.setattr(yp.requests, "get", down)
+    assert yp.suggestions("x") == []

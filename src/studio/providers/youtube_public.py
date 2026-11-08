@@ -218,6 +218,18 @@ def deep_uploads(channel_id: str) -> list[dict]:
             for v in d.get("items", [])]
 
 
+def suggestions(query: str) -> list[str]:
+    """What people type into YouTube's search box after these words: the free keyword research (no key, no quota).
+    It gives no volumes; the order is YouTube's own ranking. Nothing when it fails: keywords are a help, never a stop."""
+    try:
+        r = requests.get("https://suggestqueries.google.com/complete/search", params={"client": "firefox", "ds": "yt", "hl": "en", "gl": "US", "q": query},
+                         headers=HEADERS, timeout=20)
+        got = r.json()[1] if r.status_code == 200 else []
+    except (requests.RequestException, ValueError, IndexError):
+        return []
+    return [g for g in got if isinstance(g, str)]
+
+
 def is_long(video: dict, short_seconds: int) -> bool:
     """A video from the long-form playlist carries no length (None) and is long by YouTube's own sorting."""
     return video.get("seconds") is None or video["seconds"] >= short_seconds
