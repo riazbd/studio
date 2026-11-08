@@ -24,7 +24,7 @@ MAX_CHANNELS = 300
 MAX_TITLES = 400
 KEEP_DAYS = 30
 EXPLORE_EVERY = 5  # four in five go to the best subject, the fifth somewhere new
-SENSITIVE = ("war", "casualties", "partisan", "living_person", "crime")
+SENSITIVE = ("war", "casualties", "partisan", "living_person", "crime", "advice")  # advice: YouTube does not pay for AI voices giving financial advice
 MODEL = ("gemini-3.5-flash-lite",)  # 500 requests a day; a run makes one
 
 SCHEMA = {"type": "object", "properties": {"subjects": {"type": "array", "items": {"type": "object", "properties": {
@@ -46,8 +46,9 @@ For each subject give:
 - partisan: is it about party politics or a political side?
 - living_person: is it mainly about a living person?
 - crime: does it mainly make claims about a crime?
+- advice: is it personal financial advice, telling viewers what to buy, invest in, save or do with their own money?
 
-Return JSON: {{"subjects": [{{"name": "...", "wikipedia": "...", "angle": "...", "titles": ["..."], "fit": 0.8, "war": false, "casualties": false, "partisan": false, "living_person": false, "crime": false}}]}}
+Return JSON: {{"subjects": [{{"name": "...", "wikipedia": "...", "angle": "...", "titles": ["..."], "fit": 0.8, "war": false, "casualties": false, "partisan": false, "living_person": false, "crime": false, "advice": false}}]}}
 
 Titles:
 {titles}"""

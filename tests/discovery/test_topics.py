@@ -99,8 +99,8 @@ class Niche:
 
 
 GROUPS = {"subjects": [
-    {"name": "Suez Canal", "wikipedia": "Suez Canal", "titles": ["Why Suez matters", "The Suez problem"], "fit": .9, "war": False, "casualties": False, "partisan": False, "living_person": False, "crime": False},
-    {"name": "A war", "wikipedia": "A war", "titles": ["How a war began"], "fit": .9, "war": True, "casualties": True, "partisan": False, "living_person": False, "crime": False}]}
+    {"name": "Suez Canal", "wikipedia": "Suez Canal", "titles": ["Why Suez matters", "The Suez problem"], "fit": .9, "war": False, "casualties": False, "partisan": False, "living_person": False, "crime": False, "advice": False},
+    {"name": "A war", "wikipedia": "A war", "titles": ["How a war began"], "fit": .9, "war": True, "casualties": True, "partisan": False, "living_person": False, "crime": False, "advice": False}]}
 
 
 def test_a_run_ranks_real_subjects_and_leaves_out_the_sensitive_ones(monkeypatch):
@@ -129,3 +129,10 @@ def test_a_title_the_model_made_up_counts_for_nothing(monkeypatch):
     made_up = {"subjects": [{**GROUPS["subjects"][0], "titles": ["A title nobody wrote"]}]}
     fake_world(monkeypatch, made_up)
     assert topics.run("why-here", Niche, now=NOW)["topics"] == []
+
+
+def test_personal_financial_advice_is_never_a_topic():
+    """YouTube does not monetize AI voices giving financial guidance or investment tips (Partner Program policy, 2026)."""
+    clean = {k: False for k in topics.SENSITIVE}
+    assert topics.allowed(clean) and not topics.allowed({**clean, "advice": True})
+    assert "advice" in topics.PROMPT

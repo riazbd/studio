@@ -264,3 +264,7 @@ def test_with_nothing_left_to_lengthen_it_the_film_still_goes_on(store, monkeypa
 
 def test_names_may_come_from_any_fact_in_the_pack():
     assert verify.check(doc(line("In 2023 the canal of the Ever Given earned $10.25 billion.", "E1")), EV) == []
+
+
+def test_the_writer_is_told_never_to_give_financial_advice():
+    assert "Never advise the viewer what to buy" in script.PROMPT
