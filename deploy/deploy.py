@@ -102,8 +102,11 @@ def main():
                   f"nice -n 19 {DEST}/venv/bin/pip install -q --upgrade pip; "
                   f"cd {DEST} && nice -n 19 {DEST}/venv/bin/pip install -q '.[render]' && echo pip-ok; "
                   f"test -d {DEST}/browsers || PLAYWRIGHT_BROWSERS_PATH={DEST}/browsers nice -n 19 {DEST}/venv/bin/python -m playwright install --with-deps chromium 2>&1 | tail -1; "
-                  # code belongs to root (the services can't rewrite it); only data/, secrets/ and .env belong to the service user
-                  f"chown -R root:root {DEST} && chmod -R go-w {DEST} && chown -R {USER}:{USER} {DEST}/data {DEST}/secrets "
+                  # code belongs to root (the services can't rewrite it); only data/, secrets/ and .env belong to the service user.
+                  # data/ is never handed to root, not even for a moment: the producer kept writing during a deploy on
+                  # 8 November 2026 and its ffmpeg was refused mid-film.
+                  f"chown root:root {DEST} && chmod go-w {DEST} && find {DEST} -mindepth 1 -maxdepth 1 ! -name data ! -name secrets ! -name .env "
+                  f"-exec chown -R root:root {{}} + -exec chmod -R go-w {{}} + && chown -R {USER}:{USER} {DEST}/data {DEST}/secrets "
                   f"&& chown {USER}:{USER} {DEST}/.env && chmod 600 {DEST}/.env"))
     for u in UNITS:
         sh(ssh, f"install -m 644 {DEST}/deploy/systemd/{u} /etc/systemd/system/{u}")
