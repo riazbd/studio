@@ -127,118 +127,140 @@ def test_with_no_real_facts_the_video_holds(monkeypatch, store):
         evidence.run(store, p)
 
 
-def written(store, monkeypatch, replies):
-    monkeypatch.setattr(script, "MIN_WORDS", 0)
-    replies = deepcopy(replies)  # cutting edits a draft in place
+def written(store, monkeypatch, drafts, doubts=(), fixes=(), adds=(), min_words=0):
+    """A fake model that answers by which job it was given: write, doubt, repair or lengthen. seen keeps every prompt."""
+    monkeypatch.setattr(script, "MIN_WORDS", min_words)
+    queues = {"write": list(deepcopy(drafts)), "doubt": list(deepcopy(doubts)), "fix": list(deepcopy(fixes)), "add": list(deepcopy(adds))}
     p = store.create("a-film", {**TOPIC, "name": "Suez Canal", "wikipedia": "Suez Canal"}, "T")
     jsonio.write(store.workdir(p) / "evidence.json", EV)
     seen = []
 
     def complete(prompt, **k):
         seen.append(prompt)
-        return replies.pop(0)
+        job = ("write" if prompt.startswith("Write the narration") else "doubt" if prompt.startswith("Fact-check")
+               else "fix" if prompt.startswith("These sentences") else "add")
+        q = queues[job]
+        return q.pop(0) if q else ({"unsupported": []} if job == "doubt" else {"fixed": []} if job == "fix" else {"added": []})
     monkeypatch.setattr(llm, "complete", complete)
     return p, seen
 
 
+def saved(store, p):
+    return jsonio.read(store.workdir(p) / "script.json", {})["chapters"][0]["text"]
+
+
 GOOD = {"title": "Why a ditch", "chapters": [{"title": "One", "sentences": [line("In 2023 the canal earned $10.25 billion.", "E1")]}]}
 BAD = {"title": "Why a ditch", "chapters": [{"title": "One", "sentences": [line("In 2023 the canal earned $99 billion.", "E1")]}]}
-SOUND = {"unsupported": []}
+QUESTION = "So why does nobody talk about this?"
+DOUBT = {"unsupported": [{"sentence": QUESTION, "why": "x"}]}
+
+
+def _film(*extra):
+    good = [line("In 2023 the canal earned $10.25 billion.", "E1"), line(QUESTION)]
+    return {"title": "T", "chapters": [{"title": "One", "sentences": good + list(extra)}]}
 
 
 def test_the_writer_is_told_what_it_got_wrong_and_writes_again(store, monkeypatch):
-    p, seen = written(store, monkeypatch, [BAD, GOOD, SOUND])
+    p, seen = written(store, monkeypatch, [BAD, GOOD])
     got = script.run(store, p)
     assert got["attempts"] == 2 and "99" in seen[1]
-    saved = jsonio.read(store.workdir(p) / "script.json", {})
-    assert saved["chapters"][0]["text"] == "In 2023 the canal earned $10.25 billion."
+    assert saved(store, p) == "In 2023 the canal earned $10.25 billion."
 
 
-def test_a_writer_that_keeps_getting_it_wrong_stops_the_video(store, monkeypatch):
-    p, _ = written(store, monkeypatch, [BAD, BAD, BAD])
-    with pytest.raises(CheckFailed):
-        script.run(store, p)
-    assert not (store.workdir(p) / "script.json").exists()
-
-
-def test_every_draft_and_what_was_wrong_with_it_stays_on_disk_even_when_the_film_holds(store, monkeypatch):
-    """The first real film held with 64 problems and nothing left to read: the drafts are the only way to tell a lying writer from a fussy checker."""
-    p, _ = written(store, monkeypatch, [BAD, BAD, BAD])
-    with pytest.raises(CheckFailed):
-        script.run(store, p)
+def test_every_draft_and_what_was_wrong_with_it_stays_on_disk(store, monkeypatch):
+    """The first real film held with 64 problems and nothing left to read."""
+    p, _ = written(store, monkeypatch, [BAD, BAD, _film()])
+    script.run(store, p)
     log = jsonio.read(store.workdir(p) / "script_attempts.json", [])
-    assert [a["attempt"] for a in log] == [1, 2, 3]
-    assert log[0]["draft"] == BAD and "99" in log[0]["problems"][0]
+    assert [a["attempt"] for a in log] == [1, 2, 3] and log[0]["draft"] == BAD and "99" in log[0]["problems"][0]
 
 
 def test_the_other_models_doubt_sends_it_back_too(store, monkeypatch):
     doubted = {"unsupported": [{"sentence": "In 2023 the canal earned $10.25 billion.", "why": "the source says otherwise"}]}
-    p, seen = written(store, monkeypatch, [GOOD, doubted, GOOD, SOUND])
+    p, seen = written(store, monkeypatch, [GOOD, GOOD], doubts=[doubted])
     assert script.run(store, p)["attempts"] == 2
     assert "says otherwise" in seen[2]
 
 
-def test_a_film_too_short_goes_back_with_the_count(store, monkeypatch):
-    p, seen = written(store, monkeypatch, [GOOD, GOOD, SOUND])
-    monkeypatch.setattr(script, "MIN_WORDS", 8)
-    long_enough = {"title": "T", "chapters": [{"title": "One", "sentences": [line("In 2023 the canal earned $10.25 billion, and so it went on.", "E1")]}]}
-    seen_replies = [GOOD, long_enough, SOUND]
-    monkeypatch.setattr(llm, "complete", lambda prompt, **k: (seen.append(prompt), seen_replies.pop(0))[1])
-    assert script.run(store, p)["attempts"] == 2
-    assert "words" in seen[1]
+def test_the_other_model_is_told_to_flag_only_plain_falsehoods_not_colour():
+    assert "not fussy" in script.SECOND and "small embellishments" in script.SECOND
 
 
 def test_the_angle_the_data_found_reaches_the_writer(store, monkeypatch):
-    p, seen = written(store, monkeypatch, [GOOD, SOUND])
+    p, seen = written(store, monkeypatch, [GOOD])
     p.topic["angle"] = "why one ditch can hold the world hostage"
     script.run(store, p)
     assert "hold the world hostage" in seen[0]
 
 
-def _film(*extra):
-    good = [line("In 2023 the canal earned $10.25 billion.", "E1"), line("So why does nobody talk about this?")]
-    return {"title": "T", "chapters": [{"title": "One", "sentences": good + list(extra)}]}
-
-
-def test_after_the_last_try_a_few_bad_sentences_are_cut_rather_than_losing_the_film(store, monkeypatch):
-    bad = line("In 2023 the canal earned $99 billion.", "E1")
-    p, _ = written(store, monkeypatch, [_film(bad), _film(bad), _film(bad), SOUND])
-    got = script.run(store, p)
-    assert got["cut"] == 1
-    saved = jsonio.read(store.workdir(p) / "script.json", {})
-    assert "$99" not in saved["chapters"][0]["text"] and "$10.25" in saved["chapters"][0]["text"]
-
-
-def test_what_the_other_model_doubts_after_the_last_try_is_cut_too(store, monkeypatch):
-    doubt = {"unsupported": [{"sentence": "So why does nobody talk about this?", "why": "x"}]}
-    p, _ = written(store, monkeypatch, [_film(), doubt, _film(), doubt, _film(), doubt, SOUND])
-    assert script.run(store, p)["cut"] == 1
-    assert "nobody" not in jsonio.read(store.workdir(p) / "script.json", {})["chapters"][0]["text"]
-
-
-def test_cutting_may_not_leave_the_film_too_short(store, monkeypatch):
-    bad = line("In 2023 the canal earned $99 billion.", "E1")
-    p, _ = written(store, monkeypatch, [_film(bad), _film(bad), _film(bad)])
-    monkeypatch.setattr(script, "MIN_WORDS", 15)
-    with pytest.raises(CheckFailed):
-        script.run(store, p)
-
-
-def test_too_many_wrong_sentences_is_a_bad_draft_not_something_to_cut(store, monkeypatch):
-    many = [line(f"In 2023 it earned ${n} billion.", "E1") for n in range(20, 40)]
-    p, _ = written(store, monkeypatch, [_film(*many), _film(*many), _film(*many)])
-    with pytest.raises(CheckFailed):
-        script.run(store, p)
-
-
 def test_the_writer_sees_its_own_last_draft_so_it_only_fixes_what_failed(store, monkeypatch):
-    p, seen = written(store, monkeypatch, [BAD, GOOD, SOUND])
+    p, seen = written(store, monkeypatch, [BAD, GOOD])
     script.run(store, p)
-    assert "$99 billion" in seen[1]  # the sentence that failed is in front of it
+    assert "$99 billion" in seen[1]
 
 
 def test_the_other_model_is_asked_about_sentences_with_no_source_too(store, monkeypatch):
     story = {"title": "T", "chapters": [{"title": "One", "sentences": [line("So nobody saw it coming.")]}]}
-    p, seen = written(store, monkeypatch, [story, SOUND])
+    p, seen = written(store, monkeypatch, [story])
     script.run(store, p)
     assert "So nobody saw it coming." in seen[1]
+
+
+# After the last try the film never stops and never comes out short (the owner, 8 November 2026).
+
+def test_a_wrong_sentence_is_rewritten_to_its_fact_not_cut(store, monkeypatch):
+    bad = line("In 2023 the canal earned $99 billion.", "E1")
+    fix = {"fixed": [{"sentence": "In 2023 the canal earned $99 billion.", "text": "That year it earned a record $10.25 billion.", "sources": ["E1"]}]}
+    p, seen = written(store, monkeypatch, [_film(bad)] * 3, fixes=[fix])
+    got = script.run(store, p)
+    assert got["cut"] == 0 and "a record $10.25 billion" in saved(store, p) and "$99" not in saved(store, p)
+    assert any(s.startswith("These sentences") and "$99 billion" in s for s in seen)
+
+
+def test_a_wrong_sentence_that_two_rewrites_cannot_fix_goes(store, monkeypatch):
+    bad = line("In 2023 the canal earned $99 billion.", "E1")
+    p, _ = written(store, monkeypatch, [_film(bad)] * 3)
+    got = script.run(store, p)
+    assert got["cut"] == 1 and "$99" not in saved(store, p)
+
+
+def test_many_wrong_sentences_never_stop_the_film(store, monkeypatch):
+    many = [line(f"In 2023 it earned ${n} billion.", "E1") for n in range(20, 40)]
+    p, _ = written(store, monkeypatch, [_film(*many)] * 3)
+    assert script.run(store, p)["cut"] == 20 and "$10.25" in saved(store, p)
+
+
+def test_a_doubted_sentence_is_rewritten_and_one_still_doubted_stays_and_is_shown_to_the_owner(store, monkeypatch):
+    p, _ = written(store, monkeypatch, [_film()] * 3, doubts=[DOUBT, DOUBT, DOUBT, DOUBT])
+    got = script.run(store, p)
+    assert got["cut"] == 0 and QUESTION in saved(store, p)
+    assert got["doubted"] == [{"sentence": QUESTION, "why": "x"}]
+
+
+def test_a_rewrite_of_a_doubt_that_brings_in_a_wrong_number_is_rewritten_again_or_dropped(store, monkeypatch):
+    bad_fix = {"fixed": [{"sentence": QUESTION, "text": "It earned $99 billion.", "sources": ["E1"]}]}
+    p, _ = written(store, monkeypatch, [_film()] * 3, doubts=[DOUBT, DOUBT, DOUBT], fixes=[bad_fix])
+    script.run(store, p)
+    assert "$99" not in saved(store, p)
+
+
+def test_a_film_left_short_is_lengthened_with_checked_sentences(store, monkeypatch):
+    bad = line("In 2023 the canal earned $99 billion.", "E1")
+    add = {"added": [{"chapter": 0, "after": "In 2023 the canal earned $10.25 billion.", "sentences": [
+        line("That was more than any year before, and the country came to count on it.", "E1"),
+        line("It took $77 billion more than anyone thought.", "E1")]}]}
+    p, _ = written(store, monkeypatch, [_film(bad)] * 3, adds=[add], min_words=20)
+    got = script.run(store, p)
+    text = saved(store, p)
+    assert "country came to count on it" in text and "$77" not in text  # a new sentence with a made-up number is dropped
+    assert text.index("$10.25") < text.index("country came")  # placed after the sentence it follows
+    assert got["words"] >= 20
+
+
+def test_with_nothing_left_to_lengthen_it_the_film_still_goes_on(store, monkeypatch):
+    p, _ = written(store, monkeypatch, [GOOD] * 3, min_words=500)
+    assert script.run(store, p)["words"] < 500  # shown on the owner's page; the owner decides
+
+
+def test_names_may_come_from_any_fact_in_the_pack():
+    assert verify.check(doc(line("In 2023 the canal of the Ever Given earned $10.25 billion.", "E1")), EV) == []

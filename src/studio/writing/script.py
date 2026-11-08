@@ -1,5 +1,6 @@
-"""The writer works only from the proof pack. Code checks every number and name, a model from another family checks the sense,
-and whatever fails goes back to the writer in plain words. A script that still fails stops the video."""
+"""The writer works only from the proof pack. Code checks every number and name, a model from another family looks for plain
+falsehoods, and whatever fails goes back to the writer in plain words. The film never stops here and never comes out short:
+the owner approves every film, so after the last try wrong sentences are rewritten, and a short film is lengthened."""
 import json
 
 from studio.core import jsonio
@@ -9,7 +10,6 @@ from studio.writing import verify
 
 MODELS = ("gemini-3.8-flash", "gemini-3.6-flash")  # 20 requests a day each
 TRIES = 3
-MAX_CUT = 12  # more wrong sentences than this is a bad draft
 MIN_WORDS = 1300  # about 8 minutes spoken; under this the film has not earned a mid-roll
 SCHEMA = {"type": "object", "properties": {"title": {"type": "string"}, "chapters": {"type": "array", "items": {"type": "object", "properties": {
     "title": {"type": "string"}, "sentences": {"type": "array", "items": {"type": "object", "properties": {
@@ -44,9 +44,42 @@ Facts:
 {facts}
 {fixes}"""
 
-SECOND = """Fact-check this documentary narration against the facts given. Nothing outside the facts counts as known.
-List a sentence only if it states something that could be true or false about the world and the facts do not contain it: an event, a detail of a scene, a cause, a number, a feeling someone had, or the weather. Also list anything that contradicts the facts.
-Do not list: rhetorical questions, the narrator's own interpretation or opinion, general explanation of what a fact means, or a fair rewording of a cited fact, even if the words differ or a fact was split across sentences.
+CHEAP = ("gemini-3.5-flash-lite", "gemini-3.6-flash")  # 500 a day: rewriting and lengthening must not eat the writer's 20
+EXTEND_TRIES = 3
+FIXED = {"type": "object", "properties": {"fixed": {"type": "array", "items": {"type": "object", "properties": {
+    "sentence": {"type": "string"}, "text": {"type": "string"}, "sources": {"type": "array", "items": {"type": "string"}}}, "required": ["sentence", "text", "sources"]}}},
+    "required": ["fixed"]}
+ADDED = {"type": "object", "properties": {"added": {"type": "array", "items": {"type": "object", "properties": {
+    "chapter": {"type": "integer"}, "after": {"type": "string"}, "sentences": {"type": "array", "items": {"type": "object", "properties": {
+        "text": {"type": "string"}, "sources": {"type": "array", "items": {"type": "string"}}}, "required": ["text", "sources"]}}},
+    "required": ["chapter", "after", "sentences"]}}}, "required": ["added"]}
+REPAIR = """These sentences from a documentary narration say more than their facts support. Rewrite each one so it says only
+what its facts say, in the same spoken style, about the same length, so it still fits where it stands. Keep every number and
+name exactly as the fact writes it. If nothing true can be said in its place, turn it into a plain question or explanation with no new facts.
+Return JSON: {{"fixed": [{{"sentence": "the original sentence", "text": "the rewrite", "sources": ["E1"]}}]}}
+
+Sentences, with why each was flagged and the ids of their facts:
+{lines}
+
+Facts:
+{facts}"""
+EXTEND = """This documentary narration is about {words} words too short. Add sentences where the story needs more: explain what
+a fact means, why it mattered, what it led to, or bring in another fact from the list. Short spoken sentences, about 15 words,
+in the same voice. A sentence with a number or a name must cite the fact it comes from, with the number and name exactly as
+the fact writes them. Nothing from memory.
+Return JSON: {{"added": [{{"chapter": 0, "after": "the existing sentence they follow", "sentences": [{{"text": "...", "sources": ["E1"]}}]}}]}}
+
+Narration, by chapter:
+{script}
+
+Facts:
+{facts}"""
+
+SECOND = """Fact-check this documentary narration against the facts given. Be practical, not fussy: a narrator may tell the
+story in their own words, add colour, draw conclusions and explain.
+List a sentence only if it is plainly false: it contradicts a fact, or it states a specific number, date or event that no fact
+supports and that a viewer could catch as made up. Do not list wording, emphasis, small embellishments, interpretation,
+opinion, rhetorical questions, or a fair rewording of a cited fact.
 Return JSON: {{"unsupported": [{{"sentence": "...", "why": "..."}}]}}, with an empty list if none are wrong.
 
 Facts:
@@ -67,80 +100,135 @@ def _words(draft: dict) -> int:
     return sum(len(s["text"].split()) for c in draft["chapters"] for s in c["sentences"])
 
 
-def _review(draft: dict, pack: list[dict], topic: dict) -> list[str]:
-    """Everything wrong with a draft: code first, because the other model's time is scarcer."""
+def _hard(draft: dict, pack: list[dict], topic: dict) -> list[str]:
+    """What code proves wrong: a number or name not in the cited fact, or a film too short."""
     problems = verify.check(draft, pack, subject=topic["name"])
     if _words(draft) < MIN_WORDS:
         problems.append(f"the film is {_words(draft)} words and must be at least {MIN_WORDS}: add explanation, not facts")
-    if not problems:
-        problems = [f'"{d["sentence"]}": {d.get("why", "")}' for d in _second_opinion(draft, pack) if isinstance(d, dict) and d.get("sentence")]
     return problems
 
 
-def _cut(draft: dict, problems: list[str]) -> int:
-    """Take out every sentence a problem names. Returns how many went."""
+def _doubts(draft: dict, pack: list[dict]) -> list[dict]:
+    return [d for d in _second_opinion(draft, pack) if isinstance(d, dict) and isinstance(d.get("sentence"), str) and d["sentence"]]
+
+
+def _review(draft: dict, pack: list[dict], topic: dict) -> tuple[list[str], list[dict]]:
+    """(what code proves wrong, what the other model doubts). The other model reads only drafts code passes: its time is scarcer."""
+    hard = _hard(draft, pack, topic)
+    return hard, ([] if hard else _doubts(draft, pack))
+
+
+def _sentences(draft: dict) -> list[dict]:
+    return [s for c in draft["chapters"] for s in c["sentences"]]
+
+
+def _cut(draft: dict, texts: set[str]) -> int:
     gone = 0
     for chapter in draft["chapters"]:
-        keep = [s for s in chapter["sentences"] if not any(f'"{s["text"]}"' in p for p in problems)]
+        keep = [s for s in chapter["sentences"] if s["text"] not in texts]
         gone += len(chapter["sentences"]) - len(keep)
         chapter["sentences"] = keep
     return gone
 
 
-def _last_resort(draft: dict, problems: list[str], pack: list[dict], topic: dict) -> tuple[dict, int]:
-    """A film is not lost for a few bad sentences. A bad draft is, and a film cut below its length is."""
+def _wrong(draft: dict, pack: list[dict], topic: dict) -> list[dict]:
+    """Sentences code proves wrong, each with why, in the shape the repair takes."""
+    found = verify.check(draft, pack, subject=topic["name"])
+    return [{"sentence": s["text"], "why": "; ".join(w for w in found if f'"{s["text"]}"' in w)} for s in _sentences(draft) if any(f'"{s["text"]}"' in w for w in found)]
+
+
+def _repair(draft: dict, doubts: list[dict], pack: list[dict]) -> None:
+    """One cheap call rewrites only the listed sentences so they say no more than their facts."""
+    by_text = {s["text"]: s for s in _sentences(draft)}
+    asked = [{"sentence": d["sentence"], "why": d.get("why", ""), "sources": by_text[d["sentence"]].get("sources", [])} for d in doubts if d["sentence"] in by_text]
+    if not asked:
+        return
+    used = {i for a in asked for i in a["sources"]}
+    facts = "\n".join(f'{e["id"]}: {e["quote"]}' for e in pack if e["id"] in used) or "(none)"
+    res = llm.complete(REPAIR.format(lines=json.dumps(asked, ensure_ascii=False), facts=facts), json_schema=FIXED, temperature=0.2, models=CHEAP)
+    for f in llm.keyed(res, "fixed").get("fixed", []):
+        s = by_text.get(f.get("sentence")) if isinstance(f, dict) else None
+        if s and isinstance(f.get("text"), str) and f["text"].strip():
+            s["text"], s["sources"] = f["text"].strip(), [x for x in f.get("sources", []) if isinstance(x, str)]
+
+
+def _extend(draft: dict, pack: list[dict], topic: dict) -> None:
+    """A film cut short gets new explaining sentences, checked by code like the rest; ones that fail are dropped."""
+    short = MIN_WORDS - _words(draft)
+    chapters = [{"chapter": i, "title": c["title"], "sentences": [s["text"] for s in c["sentences"]]} for i, c in enumerate(draft["chapters"])]
+    facts = "\n".join(f'{e["id"]}: {e["quote"]}' for e in pack)
+    res = llm.complete(EXTEND.format(words=short + 60, script=json.dumps(chapters, ensure_ascii=False), facts=facts), json_schema=ADDED, temperature=0.6, models=CHEAP)
+    for add in llm.keyed(res, "added").get("added", []):
+        if not isinstance(add, dict) or not isinstance(add.get("chapter"), int) or not 0 <= add["chapter"] < len(draft["chapters"]):
+            continue
+        new = [{"text": s["text"].strip(), "sources": [x for x in s.get("sources", []) if isinstance(x, str)]}
+               for s in add.get("sentences", []) if isinstance(s, dict) and isinstance(s.get("text"), str) and s["text"].strip()]
+        new = [s for s in new if not verify.check({"chapters": [{"sentences": [s]}]}, pack, subject=topic["name"])]
+        lines = draft["chapters"][add["chapter"]]["sentences"]
+        at = next((i + 1 for i, s in enumerate(lines) if s["text"] == add.get("after")), len(lines))
+        lines[at:at] = new
+
+
+def _finish(draft: dict, doubts: list[dict] | None, pack: list[dict], topic: dict) -> tuple[dict, int, list[dict]]:
+    """After the last try the film goes on, at full length. Wrong sentences are rewritten to their facts, and cut only if
+    that fails twice. Doubted ones are rewritten once; any still doubted stay and are shown to the owner, who approves every
+    film. A film left short gets new explaining sentences.
+    (the script, sentences cut, doubts left for the owner). doubts is None when the other model has not read the last draft."""
     cut = 0
-    for _ in range(2):  # the code's complaints, then the other model's about what remains
-        if not problems:
+    for _ in range(2):
+        wrong = _wrong(draft, pack, topic)
+        if not wrong:
             break
-        if len(problems) > MAX_CUT:
-            raise CheckFailed(f"the script still has {len(problems)} problems after {TRIES} tries: {problems[0]}")
-        cut += _cut(draft, problems)
-        if not _words(draft) or _words(draft) < MIN_WORDS:
-            raise CheckFailed(f"cutting {cut} sentences leaves too short a film: {problems[0]}")
-        problems = _review(draft, pack, topic)
-    if problems:
-        cut += _cut(draft, problems)
-        if not _words(draft) or _words(draft) < MIN_WORDS:
-            raise CheckFailed(f"cutting {cut} sentences leaves too short a film: {problems[0]}")
-    return draft, cut
+        _repair(draft, wrong, pack)
+    cut += _cut(draft, {w["sentence"] for w in _wrong(draft, pack, topic)})
+    if doubts is None:
+        doubts = _doubts(draft, pack)
+    kept = []
+    if doubts:
+        _repair(draft, doubts, pack)
+        cut += _cut(draft, {w["sentence"] for w in _wrong(draft, pack, topic)})  # a rewrite may not bring a wrong number in
+        texts = {s["text"] for s in _sentences(draft)}
+        kept = [{"sentence": d["sentence"], "why": d.get("why", "")} for d in _doubts(draft, pack) if d["sentence"] in texts]
+    for _ in range(EXTEND_TRIES):
+        if _words(draft) >= MIN_WORDS:
+            break
+        _extend(draft, pack, topic)
+    return draft, cut, kept
 
 
-def write(topic: dict, pack: list[dict], log=None) -> tuple[dict, int, int]:
-    """(the script, how many drafts it took, how many sentences were cut at the end). log(attempt, draft, problems) hears every draft."""
+def write(topic: dict, pack: list[dict], log=None) -> tuple[dict, int, int, list[dict]]:
+    """(the script, how many drafts it took, how many sentences were cut, doubts left for the owner).
+    log(attempt, draft, problems) hears every draft."""
     facts = "\n".join(f'{e["id"]}: {e["quote"]}' for e in pack)
     angle = topic.get("angle") or f"why {topic['name']} matters more than anyone thinks"
-    fixes, draft, problems = "", None, []
+    fixes, draft, hard, doubts = "", None, [], []
     for attempt in range(1, TRIES + 1):
         draft = llm.complete(PROMPT.format(name=topic["name"], angle=angle, facts=facts, fixes=fixes), json_schema=SCHEMA, temperature=0.8, models=MODELS)
-        problems = _review(draft, pack, topic)
+        hard, doubts = _review(draft, pack, topic)
+        problems = hard or [f'"{d["sentence"]}": {d.get("why", "")}' for d in doubts]
         if log:
             log(attempt, draft, problems)
         if not problems:
-            return draft, attempt, 0
+            return draft, attempt, 0, []
         fixes = ("\nYour last draft is below. Keep every sentence that is not listed as wrong, word for word, and change only these:\n"
                  + "\n".join(f"- {x}" for x in problems) + "\n\nLast draft:\n" + json.dumps(draft, ensure_ascii=False))
-    if _words(draft) < MIN_WORDS:
-        raise CheckFailed(f"the script is {_words(draft)} words after {TRIES} tries")
-    draft, cut = _last_resort(draft, problems, pack, topic)
-    return draft, TRIES, cut
+    draft, cut, left = _finish(draft, None if hard else doubts, pack, topic)
+    return draft, TRIES, cut, left
 
 
 def run(store, p) -> dict:
+    """A model that is down or out of quota means try later (the engine waits and retries); nothing here holds the film."""
     folder = store.workdir(p)
     pack = jsonio.read(folder / "evidence.json", None)
     if not pack:
         raise CheckFailed("the proof pack is missing")
     seen = []
 
-    def log(attempt, draft, problems):  # kept even when the film holds: the only way to tell a careless writer from a fussy checker
+    def log(attempt, draft, problems):  # the only way to tell a careless writer from a fussy checker
         seen.append({"attempt": attempt, "draft": draft, "problems": problems})
         jsonio.write(folder / "script_attempts.json", seen)
-    try:
-        draft, attempts, cut = write(p.topic, pack, log)
-    except LLMError as e:
-        raise CheckFailed(f"no writer available: {e}") from e
+    draft, attempts, cut, doubted = write(p.topic, pack, log)
     for c in draft["chapters"]:
         c["text"] = " ".join(s["text"] for s in c["sentences"])
     jsonio.write(folder / "script.json", draft)
-    return {"attempts": attempts, "cut": cut, "title": draft["title"]}
+    return {"attempts": attempts, "cut": cut, "doubted": doubted, "words": _words(draft), "title": draft["title"]}

@@ -57,8 +57,6 @@ def check(script: dict, evidence: list[dict], subject: str = "") -> list[str]:
             for name in _names(text):
                 if name.casefold() in subject.casefold():
                     continue  # the film's own subject
-                if sources and name.casefold() not in source.casefold():
-                    problems.append(f'"{text}" names {name}, which is not in {", ".join(sources)}')
-                elif not sources and name.casefold() not in pack:
+                if name.casefold() not in pack:  # anywhere in the pack will do: the owner asked for less fuss over who said what where
                     problems.append(f'"{text}" names {name}, which is in no fact: cite one or leave it out')
     return problems

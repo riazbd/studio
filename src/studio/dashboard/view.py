@@ -121,7 +121,8 @@ def detail(name: str, r: dict) -> str:
     if name == "evidence" and "facts" in r:
         return f"{bn(g('facts'))}টা তথ্য, {bn(g('sources', 0))}টা উৎস"
     if name == "script" and "attempts" in r:
-        return f"{bn(g('attempts'))} বারে পাস" + (f", {bn(g('cut'))} বাক্য বাদ" if g("cut") else "")
+        return (f"{bn(g('attempts'))} বারে লেখা" + (f", {bn(g('cut'))} বাক্য বাদ" if g("cut") else "")
+                + (f", {bn(len(g('doubted')))} বাক্যে সন্দেহ" if g("doubted") else ""))
     if name == "voice" and "seconds" in r:
         return f"{_clock(g('seconds'))} মিনিট, {num(g('words', 0))} শব্দ"
     if name == "shots" and "shots" in r:
