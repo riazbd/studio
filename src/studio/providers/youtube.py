@@ -124,6 +124,16 @@ def set_branding(channel: Channel, description: str, keywords: str, banner: Path
     return branding
 
 
+def set_captions(channel: Channel, video_id: str, srt: Path, language: str = "en") -> None:
+    """Exact captions from the script (400 units). Best effort, like the thumbnail: a failure never causes a re-upload."""
+    from googleapiclient.http import MediaFileUpload
+    try:
+        _service(channel).captions().insert(part="snippet", body={"snippet": {"videoId": video_id, "language": language, "name": "", "isDraft": False}},
+                                            media_body=MediaFileUpload(str(srt), mimetype="application/octet-stream")).execute()
+    except Exception as e:  # noqa: BLE001 - quota or a refusal: YouTube's own captions remain
+        print("captions not set:", e)
+
+
 def ensure_report_jobs(channel: Channel) -> list[str]:
     """One reporting job per report type. A new job only reaches 30 days back, so these must exist before the data matters."""
     yt = _reporting(channel)

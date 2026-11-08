@@ -264,3 +264,13 @@ def test_the_two_other_thumbnails_are_shown_and_served_for_test_and_compare(site
     assert _call(url + "/studio/v/test-channel/a-film/thumb_4.jpg")[0] == 404
     from studio.dashboard import view
     assert "v/test-channel/a-film/thumb_3.jpg" in view._alternates(store, p)
+
+
+def test_the_other_titles_are_shown_for_test_and_compare(site):
+    store, url = site
+    p = _ready(store)
+    p.steps["package"]["titles"] = ["Best <one>", "Second title", "Third title"]
+    store.save(p)
+    from studio.dashboard import view
+    html = view._alternates(store, store.get(p.id))
+    assert "Second title" in html and "Third title" in html and "Best" not in html

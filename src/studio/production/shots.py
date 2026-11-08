@@ -6,6 +6,7 @@ from difflib import SequenceMatcher
 from studio.core import jsonio
 from studio.core.errors import CheckFailed
 from studio.core.numbers import backed, numbers, value
+from studio.core.timing import _flat, _tokens, sentence_times  # noqa: F401 - shared with the captions
 from studio.providers import llm
 
 MODELS = ("gemini-3.5-flash-lite", "gemini-3.6-flash")  # on a real script Lite covered all 98 sentences in 7 seconds; 3.6 Flash covered 21 in 120
@@ -13,7 +14,6 @@ MAX_SHOT = 25.0  # the long data-map shots of the best channels stay interesting
 LIMIT = {"footage": 6.0, "stat": 5.0, "question": 4.5, "title": 4.5, "document": 10.0, "chart": 13.0, "map": 18.0, "photo": 8.0}  # seconds before the eye wants something new
 CLIP_SECONDS = 5.5
 KINDS = ("map", "chart", "document", "stat", "question", "photo", "footage", "title")
-ROUND = re.compile(r"[^a-z0-9]")
 
 PROMPT = """You are the editor of a documentary YouTube channel. The rule: the picture proves what the voice is saying, and something new arrives often.
 Plan what is on screen for this narration. The sentences are numbered, and each lists its fact ids in brackets. Wherever a shot asks for "fact", give the id, like E12. Use these kinds, changing kind often and never the same kind more than twice in a row:
@@ -36,39 +36,6 @@ Facts:
 
 Sentences:
 {lines}"""
-
-
-def _tokens(text: str) -> list[str]:
-    return [t for t in (ROUND.sub("", w.lower()) for w in text.replace("-", " ").split()) if t]
-
-
-def _flat(script: dict) -> list[dict]:
-    return [s for c in script["chapters"] for s in c["sentences"]]
-
-
-def sentence_times(script: dict, words: list[dict], seconds: float) -> list[tuple[float, float]]:
-    """When each sentence is spoken. Whisper hears 2023 as three words, so script and speech are aligned, and anything unmatched is interpolated."""
-    sentences = _flat(script)
-    first, tokens = [], []
-    for s in sentences:
-        first.append(len(tokens))
-        tokens += _tokens(s["text"]) or ["x"]
-    heard = [ROUND.sub("", w["word"].lower()) for w in words]
-    anchors = []
-    for a, b, n in SequenceMatcher(None, tokens, heard, autojunk=False).get_matching_blocks():
-        anchors += [(a + k, words[b + k]["start"]) for k in range(n)]
-    if not anchors:
-        anchors = [(0, 0.0)]
-
-    def at(i: int) -> float:
-        before = [x for x in anchors if x[0] <= i]
-        after = [x for x in anchors if x[0] >= i]
-        lo = before[-1] if before else (0, 0.0)
-        hi = after[0] if after else (len(tokens), seconds)
-        return lo[1] if hi[0] == lo[0] else lo[1] + (hi[1] - lo[1]) * (i - lo[0]) / (hi[0] - lo[0])
-
-    starts = [0.0] + [round(at(i), 2) for i in first[1:]]
-    return list(zip(starts, starts[1:] + [seconds]))
 
 
 def chapter_starts(script: dict, times: list[tuple[float, float]]) -> list[dict]:

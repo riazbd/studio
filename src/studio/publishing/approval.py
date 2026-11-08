@@ -20,6 +20,9 @@ def upload_private(store, p) -> dict:
         thumb = wd / "thumb.jpg"
         if thumb.exists():
             youtube.set_thumbnail(store.channel, video_id, thumb)
+        subs = wd / "captions.srt"
+        if subs.exists():
+            youtube.set_captions(store.channel, video_id, subs, store.channel.language)
     return p.steps["upload"]
 
 

@@ -10,6 +10,7 @@ import re
 from studio.core import jsonio
 from studio.core.errors import CheckFailed, LLMError
 from studio.core.numbers import numbers, value
+from studio.packaging import captions
 from studio.providers import llm, youtube_public
 
 MAX_TITLE = 100
@@ -35,6 +36,35 @@ Title: {title}
 Chapters, with what each covers: {chapters}
 Search phrases people type: {phrases}
 Narration: {opening}"""
+
+
+TITLE_MIN, TITLE_MAX = 30, 70
+TITLES = """Write 6 YouTube titles for this documentary. What the research on 747 videos of economics and business channels
+found (November 2026):
+- A confident statement beats a question: never end with a question mark.
+- Name the subject in the first 3 to 5 words, the way a searcher would type it, then make a claim that opens one gap.
+- The breakout patterns: "X Is Breaking", "Why [surprising fact]", "How [actor] [strong verb] [object]", "The [adjective]
+  [noun] of X", "How a single X [changed] Y".
+- 35 to 60 characters. True to the film: no number or claim the narration does not make. No all-caps words, no emoji.
+- The thumbnail already says "{thumb}": do not repeat those words.
+Return JSON: {{"titles": ["best first", "..."]}}
+
+Working title: {title}
+Search phrases people type: {phrases}
+Narration: {opening}"""
+
+
+def titles(raw, script: dict, thumb: str) -> list[str]:
+    """The model's titles that pass: length, no question, numbers from the script, not the thumbnail's words again."""
+    out = []
+    shown = set(thumb.upper().split())
+    for t in (raw.get("titles") if isinstance(raw, dict) else raw) or []:
+        t = " ".join(str(t).split())
+        words = set(t.upper().replace(".", "").split())
+        if (TITLE_MIN <= len(t) <= TITLE_MAX and not t.endswith("?") and _in_script(t, script) and not t.isupper()
+                and not (shown and shown <= words) and t not in out):
+            out.append(t)
+    return out
 
 
 def _stamp(seconds: float) -> str:
@@ -112,4 +142,15 @@ def run(store, p) -> dict:
     except LLMError:
         raw = {}
     extra = checked(raw, script, chapters, phrases)
-    return {**build(script, chapters, pack, used, p.topic, extra, store.channel.youtube_id), "keywords": phrases[:10]}
+    thumb = jsonio.read(wd / "thumb.json", {}).get("words", "")
+    try:
+        named = titles(llm.complete(TITLES.format(thumb=thumb, title=script["title"], phrases=phrases or "(none found)", opening=opening[:2000]),
+                                    json_schema={}, temperature=0.8, models=MODELS), script, thumb)
+    except LLMError:
+        named = []
+    named = list(dict.fromkeys(named[:2] + [script["title"]] + named[2:]))[:3]  # the best goes up; the writer's own title is always one of the three for Test & Compare
+    voice = jsonio.read(wd / "audio" / "words.json", None)
+    if voice and voice.get("words"):
+        (wd / "captions.srt").write_text(captions.srt(script, voice["words"], voice["seconds"]), encoding="utf-8")
+    return {**build({**script, "title": named[0]}, chapters, pack, used, p.topic, extra, store.channel.youtube_id),
+            "titles": named, "keywords": phrases[:10]}

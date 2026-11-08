@@ -192,13 +192,17 @@ def _thumb(store, p) -> str:
 
 
 def _alternates(store, p) -> str:
-    """The two other thumbnails, in other layouts, to upload to YouTube's Test & Compare."""
+    """The other thumbnails and titles, to put into YouTube's Test & Compare by hand (it has no API)."""
     key = f"{store.channel.slug}/{p.id}"
     alts = [n for n in ("thumb_2.jpg", "thumb_3.jpg") if (store.workdir(p) / n).exists()]
-    if not alts:
-        return ""
-    imgs = "".join(f'<a href="v/{key}/{n}" download><img class="thumb" src="v/{key}/{n}" alt="বিকল্প থাম্বনেইল" loading="lazy"></a>' for n in alts)
-    return f'<p class="muted small">Test &amp; Compare-এর জন্য আরো দুটো (ক্লিক করে নামান):</p><div class="alts">{imgs}</div>'
+    titles = p.steps.get("package", {}).get("titles", [])[1:]
+    out = ""
+    if alts:
+        imgs = "".join(f'<a href="v/{key}/{n}" download><img class="thumb" src="v/{key}/{n}" alt="বিকল্প থাম্বনেইল" loading="lazy"></a>' for n in alts)
+        out += f'<p class="muted small">Test &amp; Compare-এর জন্য আরো দুটো থাম্বনেইল (ক্লিক করে নামান):</p><div class="alts">{imgs}</div>'
+    if titles:
+        out += '<p class="muted small">আরো দুটো টাইটেল:</p><ul class="small">' + "".join(f"<li>{esc(t)}</li>" for t in titles) + "</ul>"
+    return out
 
 
 def _approval(store, p) -> str:

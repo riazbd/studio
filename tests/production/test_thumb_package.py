@@ -73,3 +73,24 @@ def test_the_keywords_come_from_youtubes_own_search_suggestions(monkeypatch):
     got = package.phrases_for({"name": "1992 UK Black Wednesday", "wikipedia": "Black Wednesday"})
     assert asked == ["Black Wednesday", "1992 UK Black Wednesday", "Black Wednesday explained"]
     assert got.count("shared") == 1 and "Black Wednesday 1" in got
+
+
+def test_titles_are_statements_of_the_right_length_true_to_the_script_and_not_the_thumbnail_again():
+    raw = {"titles": ["Why One Ditch Controls the World's Shipping?", "Suez Canal: the ditch that rules world trade",
+                      "Suez Canal earned 99 billion from one ditch", "SUEZ CANAL RULES WORLD TRADE NOW",
+                      "Short one", "Suez Canal and the ship that stopped everything", "Suez Canal and the ship that stopped everything"]}
+    got = package.titles(raw, SCRIPT, "STOPPED EVERYTHING")
+    assert got == ["Suez Canal: the ditch that rules world trade"]  # question, made-up number, all caps, too short, repeats the thumbnail: out
+
+
+def test_captions_follow_the_voice_and_split_long_sentences_for_phones():
+    from studio.packaging import captions
+    script = {"chapters": [{"sentences": [{"text": "One ship stopped everything."},
+                                          {"text": "It began with a loan that nobody in the government, the bank or the canal company ever expected to come due so soon."}]}]}
+    words = [{"word": w, "start": i * 0.5, "end": i * 0.5 + 0.4} for i, w in enumerate(
+        "one ship stopped everything it began with a loan that nobody in the government the bank or the canal company ever expected to come due so soon".split())]
+    srt = captions.srt(script, words, 14.0)
+    cues = [c.split("\n") for c in srt.strip().split("\n\n")]
+    assert cues[0][1] == "00:00:00,000 --> 00:00:02,000" and cues[0][2] == "One ship stopped everything."
+    assert len(cues) == 3 and all(len(c[2]) <= captions.MAX_CHARS for c in cues) and abs(len(cues[1][2]) - len(cues[2][2])) < 25
+    assert cues[-1][1].endswith("00:00:14,000")
