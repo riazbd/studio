@@ -91,12 +91,15 @@ def allowed(subject: dict) -> bool:
 
 
 def pick(ranked: list[dict], made: list[str], explore: list[dict]) -> dict | None:
-    """The next subject, or None: with nothing left it makes nothing rather than inventing a topic."""
+    """The next subject, or None: with nothing left it makes nothing rather than inventing a topic. When no subject has
+    broken out on two channels yet, the ones that broke out on one are made instead."""
     best = [t for t in ranked if t["name"] not in made]
     far = [t for t in explore if t["name"] not in made]
     if far and (len(made) + 1) % EXPLORE_EVERY == 0:
         return far[0]
-    return best[0] if best else None
+    if best:
+        return best[0]
+    return far[0] if far else None  # a subject one channel broke out on beats making nothing (the owner, 8 November 2026)
 
 
 def _census(queries, now: datetime) -> dict[str, list[dict]]:
@@ -109,12 +112,12 @@ def _census(queries, now: datetime) -> dict[str, list[dict]]:
             state["queries"].append(q)
             jsonio.write(path, state)
     todo = [i for i in state["ids"][:MAX_CHANNELS] if i not in state["videos"]]
-    for ch in youtube_public.channels(todo) if todo else []:
+    for ch in todo:
         try:
-            ups = youtube_public.recent_uploads(ch["uploads"])
+            ups = youtube_public.deep_uploads(ch)  # 50 videos, not the feed's 15: a breakout needs the channel's real median
         except youtube_public.PublicDataError:
             continue  # one channel the network lost is not worth the run
-        state["videos"][ch["id"]] = [{**v, "published": v["published"].isoformat()} for v in ups]
+        state["videos"][ch] = [{**v, "published": v["published"].isoformat()} for v in ups]
         jsonio.write(path, state)
     return {c: [{**v, "published": datetime.fromisoformat(v["published"])} for v in vids] for c, vids in state["videos"].items()}
 

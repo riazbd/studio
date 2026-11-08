@@ -7,6 +7,7 @@ numbers come free from places YouTube serves to everyone:
   its uploads the RSS feed of its long-form playlist (UULF + the channel id), which leaves out Shorts and live streams
 The API key is now spent only when the website's search fails."""
 import base64
+import re
 import time
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
@@ -191,6 +192,30 @@ def recent_uploads(playlist: str) -> list[dict]:
             out.append({"id": vid, "title": title, "published": _when(published),
                         "views": int(stats.get("views", 0)) if stats is not None else 0, "seconds": None})
     return out
+
+
+_ISO = re.compile(r"PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?")
+
+
+def _length(iso: str) -> int:
+    m = _ISO.fullmatch(iso or "")
+    return int(m.group(1) or 0) * 3600 + int(m.group(2) or 0) * 60 + int(m.group(3) or 0) if m else 0
+
+
+def deep_uploads(channel_id: str) -> list[dict]:
+    """The newest 50 long videos with their lengths, for the topic census (2 API units a channel, about 600 a day).
+    When the API is out of quota or fails, the free feed's 15 will do."""
+    try:
+        items = _get("playlistItems", part="contentDetails", playlistId="UULF" + channel_id[2:], maxResults=BATCH).get("items", [])
+        ids = [i["contentDetails"]["videoId"] for i in items]
+        if not ids:
+            return []
+        d = _get("videos", part="snippet,statistics,contentDetails", id=",".join(ids), maxResults=BATCH)
+    except (QuotaExhausted, PublicDataError):
+        return recent_uploads("UULF" + channel_id[2:])
+    return [{"id": v["id"], "title": v["snippet"]["title"], "published": _when(v["snippet"]["publishedAt"]),
+             "views": int(v.get("statistics", {}).get("viewCount", 0)), "seconds": _length(v.get("contentDetails", {}).get("duration"))}
+            for v in d.get("items", [])]
 
 
 def is_long(video: dict, short_seconds: int) -> bool:

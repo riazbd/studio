@@ -137,3 +137,24 @@ def test_a_feed_that_stays_down_gives_up_with_a_clean_message(monkeypatch):
 
 def test_a_video_from_the_long_form_playlist_counts_as_long():
     assert yp.is_long({"seconds": None}, 180) and yp.is_long({"seconds": 600}, 180) and not yp.is_long({"seconds": 40}, 180)
+
+
+def test_the_census_reads_fifty_videos_with_lengths_from_the_long_form_playlist(monkeypatch):
+    seen = []
+
+    def get(url, params, headers, timeout):
+        seen.append((url.rsplit("/", 1)[-1], params))
+        if "playlistItems" in url:
+            return Reply({"items": [{"contentDetails": {"videoId": "v1"}}]})
+        return Reply({"items": [{"id": "v1", "snippet": {"title": "T", "publishedAt": "2026-10-01T00:00:00Z"}, "statistics": {},
+                                 "contentDetails": {"duration": "PT1H2M3S"}}]})
+    monkeypatch.setattr(yp.requests, "get", get)
+    v = yp.deep_uploads("UCabc")[0]
+    assert v["seconds"] == 3723 and v["views"] == 0 and seen[0][1]["playlistId"] == "UULFabc"
+
+
+def test_with_the_api_out_of_quota_the_census_takes_the_free_feed(monkeypatch):
+    def get(url, params, headers, timeout):
+        return Reply(status=403, content=b"quotaExceeded") if "googleapis" in url else Reply(content=UPLOADS)
+    monkeypatch.setattr(yp.requests, "get", get)
+    assert [v["id"] for v in yp.deep_uploads("UCabc")] == ["v1", "v2"]

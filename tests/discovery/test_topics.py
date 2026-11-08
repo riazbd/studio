@@ -78,6 +78,7 @@ def test_every_fifth_goes_exploring_when_there_is_somewhere_to_go():
 
 def test_with_nothing_left_it_makes_nothing_rather_than_inventing_a_topic():
     assert topics.pick([], made=[], explore=[]) is None
+    assert topics.pick([], made=[], explore=ranked("one channel"))["name"] == "one channel"  # better than making nothing
     assert topics.pick(ranked("a"), made=["a"], explore=[]) is None
 
 
@@ -87,7 +88,7 @@ def fake_world(monkeypatch, groups):
                "c3": [vid(f"z{i}", 100) for i in range(5)] + [vid("How a war began", 7000)]}
     monkeypatch.setattr(youtube_public, "search_channels", lambda q, after, order="date": {"c1", "c2", "c3"})
     monkeypatch.setattr(youtube_public, "channels", lambda ids: [{"id": i, "created": NOW - timedelta(days=999), "uploads": i} for i in ids])
-    monkeypatch.setattr(youtube_public, "recent_uploads", lambda pl: uploads[pl])
+    monkeypatch.setattr(youtube_public, "deep_uploads", lambda ch: uploads[ch])
     monkeypatch.setattr(wikipedia, "monthly_views", lambda title, now: 50_000)
     monkeypatch.setattr(llm, "complete", lambda *a, **k: groups)
 
