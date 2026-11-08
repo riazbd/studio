@@ -174,3 +174,17 @@ def test_with_every_allowance_used_up_the_film_waits_for_tomorrow_rather_than_fa
     monkeypatch.setattr(llm, "_cloudflare", lambda *a: (_ for _ in ()).throw(llm.QuotaExhausted("cloudflare daily free allocation used up")))
     with pytest.raises(llm.QuotaExhausted):
         llm.complete("x")
+
+
+def test_every_google_key_in_env_is_read_in_turn(rt, monkeypatch, tmp_path):
+    from studio.core.settings import load
+    env = tmp_path / ".env"
+    env.write_text("GEMINI_API_KEY=a\nGEMINI_API_KEY_2=b\nGEMINI_API_KEY_3=c\nGEMINI_API_KEY_5=e\n", encoding="utf-8")
+    rt.set(cfg=load(env), ledger=rt.ledger())
+    used = []
+
+    def post(url, headers, json, timeout):
+        used.append(headers["x-goog-api-key"])
+        return _R(429) if headers["x-goog-api-key"] != "e" else _gemini_reply("from e")
+    monkeypatch.setattr(llm.requests, "post", post)
+    assert llm.complete("x", models=["gemini-3.8-flash"]) == "from e" and used == ["a", "b", "c", "e"]

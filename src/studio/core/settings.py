@@ -14,6 +14,11 @@ class Settings:
     secrets_dir: Path = ROOT / "secrets"
     gemini_key: str = ""
     gemini_key2: str = ""  # a second Google project: read when the first key is out of quota
+    gemini_more: tuple[str, ...] = ()  # GEMINI_API_KEY_3 to _9: more projects, each with its own daily allowance
+
+    @property
+    def gemini_keys(self) -> list[str]:
+        return [k for k in (self.gemini_key, self.gemini_key2, *self.gemini_more) if k]
     youtube_key: str = ""
     groq_key: str = ""  # free text models outside Google: each is one more daily allowance, used when Gemini's runs out
     cerebras_key: str = ""
@@ -58,6 +63,7 @@ def load(path: str | Path | None = None) -> Settings:
         secrets_dir=Path(g("STUDIO_SECRETS", root / "secrets")),
         gemini_key=g("GEMINI_API_KEY", ""),
         gemini_key2=g("GEMINI_API_KEY_2", ""),
+        gemini_more=tuple(k for k in (g(f"GEMINI_API_KEY_{i}", "") for i in range(3, 10)) if k),
         youtube_key=g("YOUTUBE_API_KEY", ""),
         groq_key=g("GROQ_API_KEY", ""),
         cerebras_key=g("CEREBRAS_API_KEY", ""),

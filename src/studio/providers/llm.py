@@ -101,8 +101,7 @@ def _elsewhere(prompt, want_json, temperature, checker: bool):
 
 
 def _gemini(prompt, want_json, image_paths, temperature, model):
-    c = runtime.cfg()
-    keys = [k for k in (c.gemini_key, c.gemini_key2) if k]
+    keys = runtime.cfg().gemini_keys
     parts = [{"text": prompt}] + [{"inline_data": {"mime_type": "image/jpeg", "data": _jpeg_b64(p)}}
                                   for p in image_paths]
     gen = {"temperature": temperature}

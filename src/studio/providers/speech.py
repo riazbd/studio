@@ -42,7 +42,7 @@ def synth(text: str, voice: Voice, models=None) -> tuple[bytes, str]:
                                  "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice.name}}}}}
     quota, last = False, None
     c = runtime.cfg()
-    keys = [k for k in (c.gemini_key, c.gemini_key2) if k] or [""]
+    keys = c.gemini_keys or [""]
     for model in models or voice.models:  # every key tries a model before the next model: the voice stays the same
         for key in keys:
             for attempt in range(TRIES):
