@@ -99,3 +99,11 @@ def test_a_test_that_chooses_nothing_stops_new_films_and_says_so(world, store, m
     jsonio.write(runtime.cfg().data_dir / "discovery" / f"clone_test-{NOW:%Y-%m}.json", {"chosen": None, "rows": []})
     assert planner.plan(world["channel"], NOW) == "no niche passed the clone test"
     assert store.all() == []
+
+
+def test_a_saved_test_with_no_choice_is_judged_again_by_the_current_rule(world, store):
+    rows = [{"name": "geography", "control": False, "channels": 300, "escaped": 0.09},
+            {"name": "clones", "control": True, "channels": 300, "escaped": 0.01}]
+    jsonio.write(runtime.cfg().data_dir / "discovery" / f"clone_test-{NOW:%Y-%m}.json", {"chosen": None, "rows": rows})
+    assert planner.plan(world["channel"], NOW) == "started suez-canal"
+    assert world["clone"] == 0  # no searches spent again

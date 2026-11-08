@@ -35,17 +35,31 @@ def row(name, escaped, control=False, channels=100):
     return {"name": name, "escaped": escaped, "control": control, "channels": channels}
 
 
-def test_most_new_channels_everywhere_go_unwatched_so_a_niche_must_beat_the_ones_known_to_be_bad():
-    rows = [row("a", 0.05), row("b", 0.12), row("c", 0.20), row("clones", 0.08, control=True), row("more clones", 0.10, control=True)]
+NOVEMBER = [row("geography", 0.055, channels=200), row("economics", 0.09, channels=332), row("physics", 0.036, channels=221),
+            row("sleep (control)", 0.011, control=True, channels=272), row("listicles (control)", 0.111, control=True, channels=199)]
+
+
+def test_a_niche_must_clearly_beat_the_clone_filled_floor_not_the_best_of_the_rejected_niches():
+    """The first real run: listicles turned out to let 11% of new channels out, so beating every control chose nothing."""
+    assert clone_test.choose(NOVEMBER)["name"] == "economics"
+
+
+def test_the_highest_escape_rate_wins_among_those_that_pass():
+    rows = [row("a", 0.10, channels=300), row("b", 0.20, channels=300), row("clones", 0.01, control=True, channels=300)]
     assert clone_test.choose(rows)["name"] == "b"
 
 
-def test_the_order_of_preference_decides_among_those_that_pass():
-    assert clone_test.choose([row("a", 0.11), row("b", 0.30), row("clones", 0.10, control=True)])["name"] == "a"
+def test_a_lead_over_the_floor_within_noise_is_not_a_pass():
+    assert clone_test.choose([row("a", 0.03, channels=60), row("clones", 0.01, control=True, channels=60)]) is None
 
 
-def test_no_niche_beating_the_control_means_no_choice():
+def test_no_niche_above_the_floor_means_no_choice():
     assert clone_test.choose([row("a", 0.05), row("clones", 0.10, control=True)]) is None
+
+
+def test_a_saved_result_is_judged_again_by_the_current_rule():
+    assert clone_test.verdict({"chosen": None, "rows": NOVEMBER}) == "economics"
+    assert clone_test.verdict({"chosen": "geography"}) == "geography"  # an old file with no rows keeps its answer
 
 
 def test_without_a_control_there_is_no_verdict():
@@ -53,7 +67,7 @@ def test_without_a_control_there_is_no_verdict():
 
 
 def test_a_niche_with_too_few_channels_cannot_pass():
-    assert clone_test.choose([row("a", 0.50, channels=5), row("clones", 0.10, control=True)]) is None
+    assert clone_test.choose([row("a", 0.50, channels=5), row("clones", 0.01, control=True)]) is None
 
 
 def test_channels_in_another_language_are_left_out(monkeypatch):

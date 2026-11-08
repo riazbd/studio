@@ -20,7 +20,7 @@ def _clone_verdict(channel, now):
     """This month's test, run once. None when no niche passed; a niche may not be chosen by default after a real verdict."""
     path = runtime.cfg().data_dir / "discovery" / f"clone_test-{now:%Y-%m}.json"
     result = jsonio.read(path, None) or clone_test.run(channel.niches, now=now)
-    return next((n for n in channel.niches if n.name == result.get("chosen")), None)
+    return next((n for n in channel.niches if n.name == clone_test.verdict(result)), None)
 
 
 def _topics(channel, niche, now) -> dict:

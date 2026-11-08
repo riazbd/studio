@@ -4,8 +4,9 @@ Published figures describe channels that already made it, so this samples channe
 active in the last 90 days, found by date rather than by relevance.
 
 The first run on 7 November 2026 found 64-72% of new channels under 100 views in every niche, so that number says little
-about any one of them. A niche now has to beat control niches, ones the research already rejected as clone-filled: more of its
-new channels must reach a median of 1,000 views. Titles are measured for sameness. Thumbnails are not yet."""
+about any one of them. A niche now has to clearly beat the worst control niche, one the research rejected as a crowd of
+clones: more of its new channels must reach a median of 1,000 views. Titles are measured for sameness. Thumbnails are not yet."""
+import math
 import re
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
@@ -19,6 +20,7 @@ ACTIVE_DAYS = 90
 SHORT_SECONDS = 180
 MIN_LONG_VIDEOS = 3
 MIN_CHANNELS = 20  # fewer than this is no verdict
+Z_95 = 1.645
 UNDER = 100
 ESCAPED = 1000
 OPENING_WORDS = 2
@@ -74,12 +76,34 @@ def sample(ids: list[str], now: datetime) -> list[dict]:
     return out
 
 
+def _clearly_above(r: dict, floor: dict) -> bool:
+    """One-sided two-proportion test at 95%: the lead over the floor is not the luck of which channels the search found."""
+    p1, n1, p0, n0 = r["escaped"], r["channels"], floor["escaped"], floor["channels"]
+    se = math.sqrt(p1 * (1 - p1) / n1 + p0 * (1 - p0) / max(n0, 1))
+    return se > 0 and (p1 - p0) / se >= Z_95
+
+
 def choose(rows: list[dict]) -> dict | None:
-    """Candidates are in the research's order of preference; the first to beat every control wins. No control, no verdict."""
-    bars = [r["escaped"] for r in rows if r.get("control") and r["escaped"] is not None]
-    if not bars:
+    """A candidate passes when more of its new channels get out than in the worst control, clearly. The passing niche
+    where most new channels get out wins.
+
+    The first real run (November 2026) asked candidates to beat every control and chose nothing: the top-ten listicle
+    control let 11% of new channels out, more than any candidate. Rejected for other reasons is not the same as dead,
+    so the bar is the control that really is a crowd nobody watches."""
+    controls = [r for r in rows if r.get("control") and r["escaped"] is not None and r["channels"] >= MIN_CHANNELS]
+    if not controls:
         return None
-    return next((r for r in rows if not r.get("control") and r["channels"] >= MIN_CHANNELS and r["escaped"] > max(bars)), None)
+    floor = min(controls, key=lambda r: r["escaped"])
+    passing = [r for r in rows if not r.get("control") and r["escaped"] is not None and r["channels"] >= MIN_CHANNELS and _clearly_above(r, floor)]
+    return max(passing, key=lambda r: r["escaped"], default=None)  # max keeps the first on a tie: the research's order
+
+
+def verdict(result: dict) -> str | None:
+    """The niche a saved test points to, judged by the current rule when its numbers are there."""
+    if "rows" in result and result["rows"]:
+        chosen = choose(result["rows"])
+        return chosen["name"] if chosen else None
+    return result.get("chosen")
 
 
 def run(candidates, now: datetime | None = None) -> dict:
@@ -105,7 +129,7 @@ def run(candidates, now: datetime | None = None) -> dict:
 def current(candidates):
     """The niche to work in: the latest test's choice, or the research's first until a test has chosen."""
     rows = sorted(_folder().glob("clone_test-*.json"), key=lambda f: f.stat().st_mtime)
-    chosen = jsonio.read(rows[-1], {}).get("chosen") if rows else None
+    chosen = verdict(jsonio.read(rows[-1], {})) if rows else None
     usable = [n for n in candidates if not n.control]
     return next((n for n in usable if n.name == chosen), usable[0])
 
