@@ -23,6 +23,9 @@ def upload_private(store, p) -> dict:
         subs = wd / "captions.srt"
         if subs.exists():
             youtube.set_captions(store.channel, video_id, subs, store.channel.language)
+        series = p.steps["package"].get("series")
+        if series:
+            _playlist(store, series, video_id)
     return p.steps["upload"]
 
 
@@ -42,6 +45,18 @@ def wait_for_hd(store, p) -> dict:
     if _now_dt() - datetime.fromisoformat(up["at"]) > HD_PATIENCE:
         return {"hd": False, "at": _now()}
     raise BudgetWait(f"YouTube is still making the HD version ({st['upload']}, {st['definition']})")
+
+
+def _playlist(store, series: str, video_id: str) -> None:
+    """Best effort: a playlist that could not be made is no reason to stop the film."""
+    from studio.core import jsonio
+    path = store.channel.data / "playlists.json"
+    try:
+        known = youtube.add_to_playlist(store.channel, series, f"{store.channel.name}: {series}", video_id, jsonio.read(path, {}))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        jsonio.write(path, known)
+    except Exception as e:  # noqa: BLE001 - quota or a refusal
+        print("playlist not set:", e)
 
 
 def _waiting(p) -> str:

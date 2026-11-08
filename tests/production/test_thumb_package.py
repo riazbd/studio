@@ -94,3 +94,17 @@ def test_captions_follow_the_voice_and_split_long_sentences_for_phones():
     assert cues[0][1] == "00:00:00,000 --> 00:00:02,000" and cues[0][2] == "One ship stopped everything."
     assert len(cues) == 3 and all(len(c[2]) <= captions.MAX_CHARS for c in cues) and abs(len(cues[1][2]) - len(cues[2][2])) < 25
     assert cues[-1][1].endswith("00:00:14,000")
+
+
+def test_the_title_and_summary_are_translated_and_the_rest_of_the_description_stays(monkeypatch):
+    from studio.core.errors import LLMError
+    from studio.providers import llm
+    desc = "Summary here.\n\n0:00 One\n\nSources:\nA: https://a"
+    monkeypatch.setattr(llm, "complete", lambda *a, **k: {"es": {"title": "T es", "summary": "Resumen."}, "hi": {"title": "", "summary": "x"}})
+    got = package.localize("T", desc, "Summary here.")
+    assert list(got) == ["es"] and got["es"] == {"title": "T es", "description": "Resumen.\n\n0:00 One\n\nSources:\nA: https://a"}
+
+    def down(*a, **k):
+        raise LLMError("x")
+    monkeypatch.setattr(llm, "complete", down)
+    assert package.localize("T", desc, "Summary here.") == {}

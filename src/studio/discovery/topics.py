@@ -41,6 +41,8 @@ For each subject give:
 - angle: in your own words, the one surprising question these videos make people want answered
 - titles: the titles in the group, copied exactly
 - fit: 0 to 1, how well it can be told truthfully with maps, charts, public documents and archive pictures, with nobody on camera
+- pull: 0 to 1, how strongly the subject itself makes people click: a famous face or household brand, a country everyone knows,
+  one shocking number, a clear before and after, and a story with a shape (a rise and fall, a mystery, a turning point)
 - war: is it mainly about a war or armed conflict happening now or in living memory?
 - casualties: is it mainly about deaths or human suffering?
 - partisan: is it about party politics or a political side?
@@ -48,7 +50,7 @@ For each subject give:
 - crime: does it mainly make claims about a crime?
 - advice: is it personal financial advice, telling viewers what to buy, invest in, save or do with their own money?
 
-Return JSON: {{"subjects": [{{"name": "...", "wikipedia": "...", "angle": "...", "titles": ["..."], "fit": 0.8, "war": false, "casualties": false, "partisan": false, "living_person": false, "crime": false, "advice": false}}]}}
+Return JSON: {{"subjects": [{{"name": "...", "wikipedia": "...", "angle": "...", "titles": ["..."], "fit": 0.8, "pull": 0.7, "war": false, "casualties": false, "partisan": false, "living_person": false, "crime": false, "advice": false}}]}}
 
 Titles:
 {titles}"""
@@ -134,8 +136,10 @@ def _measure(found: dict, census: dict[str, list[dict]], now: datetime) -> dict 
     s = {"name": found["name"], "wikipedia": found["wikipedia"], "demand": wikipedia.monthly_views(found["wikipedia"], now),
          "broke_out": len({c for c, _ in hits}), "best_ratio": round(max(b["ratio"] for _, b in hits), 1),
          "days_since": (now - max(b["published"] for _, b in hits)).days,
-         "crowd": round(len(near) / len(recent), 3) if recent else 0.0, "fit": max(0.0, min(1.0, float(found["fit"])))}
-    return {**s, "angle": found.get("angle", ""), "score": gap(s), "why": reason(s)}
+         "crowd": round(len(near) / len(recent), 3) if recent else 0.0, "fit": max(0.0, min(1.0, float(found["fit"]))),
+         "pull": max(0.0, min(1.0, float(found.get("pull", 0.5))))}
+    # what the subject is, more than any design, is what wins the click (thumbnail research, Nov 2026)
+    return {**s, "angle": found.get("angle", ""), "score": round(gap(s) * (0.6 + 0.4 * s["pull"]), 3), "why": reason(s)}
 
 
 def run(slug: str, niche, now: datetime | None = None) -> dict:

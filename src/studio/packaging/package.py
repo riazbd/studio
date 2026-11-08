@@ -18,6 +18,7 @@ MAX_DESCRIPTION = 4800  # YouTube allows 5000
 MIN_CHAPTERS = 3  # YouTube ignores fewer
 MAX_LABEL = 60
 MAX_TAGS = 450  # characters; YouTube allows 500
+BREAK = "\n\n"
 CHECKED = "Every claim is checked against the sources below."
 SUBSCRIBE = "Subscribe for the real story behind the money: https://www.youtube.com/channel/{id}?sub_confirmation=1"
 MODELS = ("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite")  # one call a film; Lite only copied the narration back
@@ -30,7 +31,9 @@ PROMPT = """You prepare the YouTube description of a documentary, for viewers an
   Under 60 characters each, exactly {n}, in order.
 - hashtags: 3 single-word hashtags without spaces, most specific first.
 - tags: the search phrases below that are really about this film (leave out memes, songs, people with the same name).
-Return JSON: {{"summary": "...", "chapters": ["..."], "hashtags": ["#..."], "tags": ["..."]}}
+- series: the playlist this film belongs in, 2 to 4 words, like "Currency Crises" or "Company Stories". Reuse one of
+  these if it fits: {series}
+Return JSON: {{"summary": "...", "chapters": ["..."], "hashtags": ["#..."], "tags": ["..."], "series": "..."}}
 
 Title: {title}
 Chapters, with what each covers: {chapters}
@@ -38,6 +41,13 @@ Search phrases people type: {phrases}
 Narration: {opening}"""
 
 
+LANGUAGES = ("es", "pt", "hi", "id", "de", "fr")  # the largest YouTube audiences after English
+TRANSLATE = """Translate this YouTube title and summary into each language: {languages}. Keep names, numbers and the
+meaning exactly; natural, not word for word; the title stays short.
+Return JSON: {{"es": {{"title": "...", "summary": "..."}}}}
+
+Title: {title}
+Summary: {summary}"""
 TITLE_MIN, TITLE_MAX = 30, 70
 TITLES = """Write 6 YouTube titles for this documentary. What the research on 747 videos of economics and business channels
 found (November 2026):
@@ -116,6 +126,29 @@ def build(script: dict, chapters: list[dict], pack: list[dict], used: set[str], 
     return {"title": script["title"][:MAX_TITLE], "description": "\n\n".join(parts)[:MAX_DESCRIPTION], "tags": tags}
 
 
+def store_series(store) -> list[str]:
+    """The series playlists the channel already has."""
+    try:
+        return list(jsonio.read(store.channel.data / "playlists.json", {}))
+    except AttributeError:
+        return []
+
+
+def localize(title: str, description: str, summary: str) -> dict:
+    """The title, and the description with its summary translated, for viewers in other languages; nothing if it fails."""
+    try:
+        res = llm.complete(TRANSLATE.format(languages=", ".join(LANGUAGES), title=title, summary=summary), json_schema={}, temperature=0.2,
+                           models=("gemini-3.5-flash-lite", "gemini-3.6-flash"))
+    except LLMError:
+        return {}
+    out = {}
+    for lang in LANGUAGES:
+        got = res.get(lang) if isinstance(res, dict) else None
+        if isinstance(got, dict) and str(got.get("title", "")).strip() and str(got.get("summary", "")).strip():
+            out[lang] = {"title": str(got["title"]).strip()[:MAX_TITLE], "description": description.replace(summary, str(got["summary"]).strip(), 1)[:MAX_DESCRIPTION]}
+    return out
+
+
 def phrases_for(topic: dict) -> list[str]:
     seeds = list(dict.fromkeys(x for x in (topic.get("wikipedia"), topic.get("name")) if x))
     found = []
@@ -137,7 +170,7 @@ def run(store, p) -> dict:
     opening = " ".join(s["text"] for c in script["chapters"] for s in c["sentences"])[:3000]
     try:
         covers = [f'{c["title"]}: ' + " ".join(s["text"] for s in sc["sentences"][:3]) for c, sc in zip(chapters, script["chapters"])]
-        raw = llm.complete(PROMPT.format(n=len(chapters), title=script["title"], chapters=covers,
+        raw = llm.complete(PROMPT.format(n=len(chapters), title=script["title"], chapters=covers, series=", ".join(store_series(store)) or "(none yet)",
                                          phrases=phrases or "(none found)", opening=opening), json_schema={}, temperature=0.3, models=MODELS)
     except LLMError:
         raw = {}
@@ -152,5 +185,7 @@ def run(store, p) -> dict:
     voice = jsonio.read(wd / "audio" / "words.json", None)
     if voice and voice.get("words"):
         (wd / "captions.srt").write_text(captions.srt(script, voice["words"], voice["seconds"]), encoding="utf-8")
-    return {**build({**script, "title": named[0]}, chapters, pack, used, p.topic, extra, store.channel.youtube_id),
-            "titles": named, "keywords": phrases[:10]}
+    meta = build({**script, "title": named[0]}, chapters, pack, used, p.topic, extra, store.channel.youtube_id)
+    summary = meta["description"].split(BREAK, 1)[0]
+    series = " ".join(str(raw.get("series", "")).split())[:60] if isinstance(raw, dict) else ""
+    return {**meta, "titles": named, "keywords": phrases[:10], "series": series, "localizations": localize(meta["title"], meta["description"], summary)}

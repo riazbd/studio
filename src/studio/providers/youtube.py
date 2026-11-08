@@ -56,7 +56,9 @@ def upload(channel: Channel, path: Path, meta: dict, on_chunk=None) -> str:
     body = {"snippet": {"title": meta["title"], "description": meta.get("description", ""), "tags": meta.get("tags", []),
                         "categoryId": channel.category, "defaultLanguage": channel.language,
                         "defaultAudioLanguage": channel.language}, "status": _status(channel, "private")}
-    req = _service(channel).videos().insert(part="snippet,status", body=body,
+    if meta.get("localizations"):  # the title and description in other languages, shown to viewers who use them
+        body["localizations"] = meta["localizations"]
+    req = _service(channel).videos().insert(part="snippet,status,localizations" if meta.get("localizations") else "snippet,status", body=body,
                                             media_body=MediaFileUpload(str(path), chunksize=8 * 1024 * 1024, resumable=True, mimetype="video/mp4"))
     resp, tries = None, 0
     while resp is None:
@@ -168,4 +170,17 @@ def download_report(channel: Channel, url: str) -> bytes:
     r = AuthorizedSession(_credentials(channel)).get(url, timeout=120)
     r.raise_for_status()
     return r.content
+
+
+def add_to_playlist(channel: Channel, title: str, description: str, video_id: str, known: dict) -> dict:
+    """Puts the video in the series playlist called title, making the playlist the first time. known maps titles to
+    playlist ids and is returned updated. A private video in a public playlist shows once it goes public."""
+    yt = _service(channel)
+    pid = known.get(title)
+    if not pid:
+        made = yt.playlists().insert(part="snippet,status", body={"snippet": {"title": title, "description": description,
+                                     "defaultLanguage": channel.language}, "status": {"privacyStatus": "public"}}).execute()
+        pid = known[title] = made["id"]
+    yt.playlistItems().insert(part="snippet", body={"snippet": {"playlistId": pid, "resourceId": {"kind": "youtube#video", "videoId": video_id}}}).execute()
+    return known
 

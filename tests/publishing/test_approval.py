@@ -136,3 +136,24 @@ def test_after_twelve_hours_without_hd_the_owner_is_asked_anyway(store, sent, mo
     monkeypatch.setattr(approval, "_now_dt", lambda: datetime(2026, 11, 8, 13, tzinfo=timezone.utc))
     monkeypatch.setattr(youtube, "processing", lambda c, v: _state(definition="sd"))
     assert approval.wait_for_hd(store, p)["hd"] is False
+
+
+def test_an_uploaded_video_goes_into_its_series_playlist_which_is_made_only_once(store, sent, monkeypatch):
+    from studio.core import jsonio
+    made = []
+
+    def add(channel, title, description, video_id, known):
+        if title not in known:
+            made.append(title)
+            known = {**known, title: f"PL{len(made)}"}
+        return known
+    monkeypatch.setattr(youtube, "add_to_playlist", add)
+    monkeypatch.setattr(youtube, "set_thumbnail", lambda *a: None)
+    monkeypatch.setattr(youtube, "set_captions", lambda *a: None)
+    for n in ("one", "two"):
+        p = store.create(n, {**TOPIC, "name": n}, n)
+        (store.workdir(p) / "final.mp4").write_bytes(b"\0")
+        store.mark(p, "package", title=n, description="d", tags=[], series="Currency Crises")
+        monkeypatch.setattr(youtube, "upload", lambda *a, **k: f"VID-{n}")
+        approval.upload_private(store, p)
+    assert made == ["Currency Crises"] and jsonio.read(store.channel.data / "playlists.json", {}) == {"Currency Crises": "PL1"}

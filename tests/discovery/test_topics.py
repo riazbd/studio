@@ -136,3 +136,13 @@ def test_personal_financial_advice_is_never_a_topic():
     clean = {k: False for k in topics.SENSITIVE}
     assert topics.allowed(clean) and not topics.allowed({**clean, "advice": True})
     assert "advice" in topics.PROMPT
+
+
+def test_a_subject_that_pulls_clicks_by_itself_ranks_higher_than_the_same_subject_that_does_not(monkeypatch):
+    """The thumbnail research: a known face, brand or place is what wins the click, more than any design."""
+    strong = {**GROUPS["subjects"][0], "pull": 1.0}
+    fake_world(monkeypatch, {"subjects": [strong]})
+    high = topics.run("why-here", Niche, now=NOW)["topics"][0]["score"]
+    fake_world(monkeypatch, {"subjects": [{**strong, "pull": 0.0}]})
+    low = topics.run("why-here", Niche, now=NOW)["topics"][0]["score"]
+    assert high > low > 0 and abs(low / high - 0.6) < 0.01
