@@ -106,7 +106,8 @@ function number() {
 }
 
 ({ photo, split, map, chart, number })[D.family]();
-if (D.logo) { const g = el('img', 'logo ' + (D.side === 'tr' ? 'low' : 'right'));  // never on the words, the pin, or the timestamp g.src = D.logo; wait(g); }
+// The logo: never on the words, the pin, or the timestamp.
+if (D.logo) { const g = el('img', 'logo ' + (D.side === 'tr' ? 'low' : 'right')); g.src = D.logo; wait(g); }
 
 // The words: one box a line, the stressed word in red inside its line, as large as fits the space the layout leaves.
 const W = el('div', 'words ' + D.side);
