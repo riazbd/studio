@@ -39,7 +39,7 @@ REGISTRY: dict[str, Format] = {
         Step("shots", shots.run),
         Step("assets", assets.run),
         Step("render", render.run, heavy=True),
-        Step("thumb", thumb.run),
+        Step("thumb", thumb.run, heavy=True),  # draws in a browser, like the render
         Step("package", package.run),
         Step("check", check.run, heavy=True),
         Step("upload", approval.upload_private),

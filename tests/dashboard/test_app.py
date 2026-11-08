@@ -252,3 +252,15 @@ def test_the_studio_offers_a_retry_on_held_films(site):
     p.status, p.note = "held", "script: 64 problems"
     store.save(p)
     assert 'action="retry/test-channel/stuck"' in _call(url + "/studio/")[1].decode()
+
+
+def test_the_two_other_thumbnails_are_shown_and_served_for_test_and_compare(site):
+    store, url = site
+    p = _ready(store)
+    for n in ("thumb_2.jpg", "thumb_3.jpg"):
+        (store.workdir(p) / n).write_bytes(b"\xff\xd8alt")
+    code, body, _ = _call(url + "/studio/v/test-channel/a-film/thumb_2.jpg")
+    assert code == 200 and body == b"\xff\xd8alt"
+    assert _call(url + "/studio/v/test-channel/a-film/thumb_4.jpg")[0] == 404
+    from studio.dashboard import view
+    assert "v/test-channel/a-film/thumb_3.jpg" in view._alternates(store, p)

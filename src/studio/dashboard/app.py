@@ -13,7 +13,7 @@ from studio.publishing import approval
 PORT = 8742
 ROOT = "/studio/"
 _SLUG = r"[a-z0-9]+(?:-[a-z0-9]+)*"
-FILES = {"final.mp4": "video/mp4", "thumb.jpg": "image/jpeg"}
+FILES = {"final.mp4": "video/mp4", "thumb.jpg": "image/jpeg", "thumb_2.jpg": "image/jpeg", "thumb_3.jpg": "image/jpeg"}
 CHUNK = 1024 * 1024
 
 def _message(text: str) -> str:
@@ -72,7 +72,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(303, Location=ROOT)
         if url.path == ROOT:
             return self._send(200, view.page(query={k: v[0] for k, v in parse_qs(url.query).items()}).encode())
-        m = re.fullmatch(rf"{ROOT}v/({_SLUG})/({_SLUG})/(final\.mp4|thumb\.jpg)", url.path)
+        m = re.fullmatch(rf"{ROOT}v/({_SLUG})/({_SLUG})/(final\.mp4|thumb(?:_[23])?\.jpg)", url.path)
         store = self._store(m.group(1)) if m else None
         if not store:
             return self._send(404, _message("এই পাতা নেই।").encode())

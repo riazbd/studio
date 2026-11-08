@@ -191,6 +191,16 @@ def _thumb(store, p) -> str:
     return '<span class="thumb empty" aria-hidden="true"></span>'
 
 
+def _alternates(store, p) -> str:
+    """The two other thumbnails, in other layouts, to upload to YouTube's Test & Compare."""
+    key = f"{store.channel.slug}/{p.id}"
+    alts = [n for n in ("thumb_2.jpg", "thumb_3.jpg") if (store.workdir(p) / n).exists()]
+    if not alts:
+        return ""
+    imgs = "".join(f'<a href="v/{key}/{n}" download><img class="thumb" src="v/{key}/{n}" alt="বিকল্প থাম্বনেইল" loading="lazy"></a>' for n in alts)
+    return f'<p class="muted small">Test &amp; Compare-এর জন্য আরো দুটো (ক্লিক করে নামান):</p><div class="alts">{imgs}</div>'
+
+
 def _approval(store, p) -> str:
     key = f"{store.channel.slug}/{p.id}"
     wd = store.workdir(p)
@@ -202,7 +212,7 @@ def _approval(store, p) -> str:
     length = f'<span class="muted num">{_clock(secs)}</span>' if secs else ""
     why = f'<p class="sub">{esc(p.topic["why"])}</p>' if p.topic.get("why") else ""
     return f"""<div class="approve"><div class="screen">{player}</div><div class="decide">
-<p class="muted small">{esc(store.channel.name)} {length}</p><h3>{esc(_title(p))}</h3>{why}{error}
+<p class="muted small">{esc(store.channel.name)} {length}</p><h3>{esc(_title(p))}</h3>{why}{error}{_alternates(store, p)}
 <form method="post" action="approve/{key}" data-confirm="এই ভিডিও এখনই সবার জন্য প্রকাশ হবে।"><button class="btn primary wide">প্রকাশ করুন</button></form>
 <form class="reject" method="post" action="reject/{key}" data-confirm="এই ভিডিও বাদ দেবেন? YouTube থেকে মুছে যাবে।">
 <input name="reason" required placeholder="বাদ দেওয়ার কারণ" aria-label="বাদ দেওয়ার কারণ"><button class="btn">বাদ দিন</button></form></div></div>"""
@@ -455,6 +465,7 @@ a{color:var(--blue);text-decoration:none}a:hover{text-decoration:underline}
 .table .r{text-align:right}.score{font-weight:600;color:var(--ink)}
 .tcell{width:96px;padding-right:0}
 .thumb{display:block;width:96px;aspect-ratio:16/9;border-radius:6px;object-fit:cover;background:var(--grey-bg)}
+.alts{display:flex;gap:8px;margin:6px 0 12px}.alts .thumb{width:150px}
 .facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-bottom:20px}
 .facts>div{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 18px}
 .facts .label{display:block;color:var(--mute);font-size:12.5px}.facts b{font-size:16px;font-weight:600}
