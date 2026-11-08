@@ -56,6 +56,28 @@ def test_a_page_that_cannot_be_read_is_skipped(monkeypatch):
     assert sources.fetch("u") is None
 
 
+def test_a_site_that_turns_robots_away_is_read_from_the_web_archive_and_cited_at_its_own_address(monkeypatch):
+    """Britannica, Bloomberg and BlackRock all answered 403 on the first real film; their archived copies are the same words."""
+    def get(url, params=None, **kw):
+        if "britannica.com" in url and "web.archive.org" not in url:
+            return Reply(status=403)
+        if url.startswith("https://archive.org/wayback/available"):
+            assert params == {"url": "https://www.britannica.com/money/BlackRock-Inc"}
+            return Reply(data={"archived_snapshots": {"closest": {"available": True, "status": "200", "timestamp": "20261020120000"}}})
+        assert url == "https://web.archive.org/web/20261020120000id_/https://www.britannica.com/money/BlackRock-Inc"
+        return Reply(text=PAGE, url=url)
+    monkeypatch.setattr(requests, "get", get)
+    got = sources.fetch("https://www.britannica.com/money/BlackRock-Inc")
+    assert "fallen by 67%" in got["text"] and got["url"] == "https://www.britannica.com/money/BlackRock-Inc"
+
+
+def test_a_refused_page_with_no_archived_copy_is_skipped(monkeypatch):
+    def get(url, params=None, **kw):
+        return Reply(data={"archived_snapshots": {}}) if "wayback/available" in url else Reply(status=403)
+    monkeypatch.setattr(requests, "get", get)
+    assert sources.fetch("https://www.bloomberg.com/x") is None
+
+
 def test_facts_come_from_every_source_and_each_keeps_its_own_address(monkeypatch):
     monkeypatch.setattr(wikipedia, "article", lambda t: "The canal opened in 1869.")
     monkeypatch.setattr(sources, "search", lambda q: [{"url": "r1", "site": "unctad.org", "title": "UN report"}])
