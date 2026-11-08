@@ -24,7 +24,7 @@ html,body{margin:0;width:1920px;height:1080px;overflow:hidden;background:#0b1f3a
 .divider{position:absolute;top:-40px;bottom:-40px;left:50%;width:16px;background:#fff;transform:translateX(-50%) rotate(4deg);box-shadow:0 0 30px rgba(0,0,0,.6)}
 .axis{position:absolute;font-family:Barlow;font-weight:700;font-size:64px;color:#fff;text-shadow:0 3px 12px rgba(0,0,0,.8)}
 .logo{position:absolute;top:56px;width:170px;height:170px}
-.logo.right{right:56px}.logo.left{left:56px}
+.logo.right{right:56px}.logo.low{left:56px;top:auto;bottom:56px}
 </style></head>
 <body>
 <script>
@@ -106,7 +106,7 @@ function number() {
 }
 
 ({ photo, split, map, chart, number })[D.family]();
-if (D.logo) { const g = el('img', 'logo ' + (D.side === 'tr' ? 'left' : 'right')); g.src = D.logo; wait(g); }
+if (D.logo) { const g = el('img', 'logo ' + (D.side === 'tr' ? 'low' : 'right'));  // never on the words, the pin, or the timestamp g.src = D.logo; wait(g); }
 
 // The words: one box a line, the stressed word in red inside its line, as large as fits the space the layout leaves.
 const W = el('div', 'words ' + D.side);

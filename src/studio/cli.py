@@ -1,4 +1,4 @@
-"""python -m studio status | channels | run | produce | tick | dash | retry <channel> <film> | auth <channel> | reports <channel> | topics <channel> | clone-test <channel>"""
+"""python -m studio status | channels | run | produce | tick | dash | retry <channel> <film> | auth <channel> | reports <channel> | topics <channel> | clone-test <channel> | brand <channel>"""
 import json
 import sys
 import time
@@ -54,6 +54,15 @@ def main(argv: list[str] | None = None) -> int:
         from studio.providers import youtube
         made = youtube.ensure_report_jobs(channels.get(argv[1]))
         print(f"{len(made)} new reporting jobs:", ", ".join(made) or "none needed")
+        return 0
+    if cmd == "brand":  # channels/<slug>/brand/: about.txt, keywords.txt, banner.jpg
+        from studio.providers import youtube
+        ch = channels.get(argv[1])
+        folder = runtime.cfg().channels_dir / ch.slug / "brand"
+        banner = folder / "banner.jpg"
+        youtube.set_branding(ch, (folder / "about.txt").read_text(encoding="utf-8").strip(), (folder / "keywords.txt").read_text(encoding="utf-8").strip(),
+                             banner if banner.exists() else None)
+        print("about, keywords and banner set; the name, handle and picture are changed in YouTube Studio")
         return 0
     if cmd == "topics":
         from studio.discovery import clone_test, topics

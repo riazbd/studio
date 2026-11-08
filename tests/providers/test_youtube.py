@@ -138,3 +138,33 @@ def test_every_report_type_gets_one_job_and_none_twice(ch, monkeypatch):
     monkeypatch.setattr(youtube, "_reporting", lambda c: Reporting)
     assert youtube.ensure_report_jobs(ch) == ["channel_reach_basic_a1"]
     assert created == ["channel_reach_basic_a1"]
+
+
+def test_branding_changes_only_the_about_keywords_and_banner_and_keeps_the_rest(ch, tmp_path, monkeypatch):
+    calls = {}
+
+    class Branding:
+        def channels(self):
+            return self
+
+        def channelBanners(self):
+            return self
+
+        def list(self, **k):
+            return FakeRequest({"items": [{"id": "UC1", "brandingSettings": {"channel": {"title": "Kinako Station", "country": "BD"}}}]})
+
+        def insert(self, media_body):
+            calls["banner"] = True
+            return FakeRequest({"url": "https://yt3/banner"})
+
+        def update(self, part, body):
+            calls["update"] = body
+            return FakeRequest({})
+    monkeypatch.setattr(youtube, "_service", lambda c: Branding())
+    monkeypatch.setattr("googleapiclient.http.MediaFileUpload", lambda *a, **k: None)
+    banner = tmp_path / "b.jpg"
+    banner.write_bytes(b"\xff\xd8")
+    youtube.set_branding(ch, "About us", "economics, money", banner)
+    got = calls["update"]["brandingSettings"]
+    assert got["channel"] == {"title": "Kinako Station", "country": "BD", "description": "About us", "keywords": "economics, money"}
+    assert got["image"]["bannerExternalUrl"] == "https://yt3/banner" and calls["update"]["id"] == "UC1"

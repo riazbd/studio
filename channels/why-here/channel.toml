@@ -1,6 +1,6 @@
 [channel]
-# The name is provisional until the clone test settles the niche; see docs/PLAN.md.
-name = "Why Here"
+# Named for the economics niche the clone test chose in November 2026; the slug stays so its data keeps its place.
+name = "Mintmark"
 youtube_id = "UCV6vyhwchH-miOI5T5X3MJA"
 format = "explainer"
 language = "en"

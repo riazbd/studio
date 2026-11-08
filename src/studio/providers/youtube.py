@@ -102,6 +102,21 @@ def set_thumbnail(channel: Channel, video_id: str, thumbnail: Path) -> None:
         print("thumbnail not set:", e)
 
 
+def set_branding(channel: Channel, description: str, keywords: str, banner: Path | None = None) -> dict:
+    """The channel's About text, keywords and banner. The name, handle and picture can only be changed in YouTube Studio.
+    brandingSettings is replaced whole, so what is there is read first and only these fields change."""
+    from googleapiclient.http import MediaFileUpload
+    yt = _service(channel)
+    item = yt.channels().list(part="brandingSettings", mine=True).execute()["items"][0]
+    branding = item.get("brandingSettings", {})
+    branding.setdefault("channel", {}).update({"description": description, "keywords": keywords})
+    if banner:
+        url = yt.channelBanners().insert(media_body=MediaFileUpload(str(banner), mimetype="image/jpeg")).execute()["url"]
+        branding.setdefault("image", {})["bannerExternalUrl"] = url
+    yt.channels().update(part="brandingSettings", body={"id": item["id"], "brandingSettings": branding}).execute()
+    return branding
+
+
 def ensure_report_jobs(channel: Channel) -> list[str]:
     """One reporting job per report type. A new job only reaches 30 days back, so these must exist before the data matters."""
     yt = _reporting(channel)
