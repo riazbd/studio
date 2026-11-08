@@ -115,11 +115,48 @@ def test_heard_right_asks_a_second_ear(monkeypatch, rt):
     assert not speech.heard_right(b"RIFF", "Snow fell on the town.")
 
 
-def test_heard_right_is_false_when_no_one_can_listen(monkeypatch, rt):
+def test_when_no_one_can_listen_the_chunk_waits_rather_than_being_read_again(monkeypatch, rt):
+    """A deaf ear said "wrong" and every chunk was read again, spending the voice's daily allowance for nothing."""
+    import pytest
     def down(url, **kw):
         raise speech.requests.ConnectionError("down")
     monkeypatch.setattr(speech.requests, "post", down)
-    assert not speech.heard_right(b"RIFF", "Snow fell.")
+    with pytest.raises(speech.QuotaExhausted):
+        speech.heard_right(b"RIFF", "Snow fell.")
+
+
+class _Said:
+    def __init__(self, text, status=200):
+        self.t, self.status_code = text, status
+
+    def json(self):
+        return {"candidates": [{"content": {"parts": [{"text": self.t}]}}]}
+
+
+LINE = "On 8 October 1990, Thatcher entered the pound into the ERM at DM 2.95 to £1. Rates rose to 15% in a day."
+
+
+def test_a_reading_full_of_numbers_passes_when_it_is_right(monkeypatch, rt):
+    """The first economics film: 119 digits in its script, and every chunk failed while the ear wrote numbers in words."""
+    asked = []
+
+    def post(url, **kw):
+        asked.append(kw["json"]["contents"][0]["parts"][1]["text"])
+        return _Said("On 8 October 1990, Thatcher entered the pound into the ERM at 2.95 Deutschmarks to £1. Rates rose to 15% in a day.")
+    monkeypatch.setattr(speech.requests, "post", post)
+    assert speech.heard_right(b"RIFF", LINE) and "in digits" in asked[0] and "in words" not in asked[0]
+
+
+def test_the_ear_uses_the_next_google_key_when_one_is_out(monkeypatch, rt):
+    from dataclasses import replace
+    rt.set(cfg=replace(rt.cfg(), gemini_key="one", gemini_key2="two"), ledger=rt.ledger())
+    keys = []
+
+    def post(url, headers, **kw):
+        keys.append(headers["x-goog-api-key"])
+        return _Said("", 429) if headers["x-goog-api-key"] == "one" else _Said("Snow fell on the town.")
+    monkeypatch.setattr(speech.requests, "post", post)
+    assert speech.heard_right(b"RIFF", "Snow fell on the town.") and keys[:2] == ["one", "two"]
 
 
 def test_extras_catch_words_the_script_never_had():

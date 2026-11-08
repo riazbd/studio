@@ -19,7 +19,7 @@ RATE = 24000
 TRIES = 3  # per model, with a minute's wait after a per-minute 429 (the free tier allows a few requests a minute)
 MIN_COVERAGE = 0.8  # share of a chunk's words whisper must hear back, or the chunk is read again
 MAX_EXTRA = 8  # words heard that were never in the chunk (whisper slips, years heard as words), or read again
-EAR_COVERAGE, EAR_EXTRA = 0.95, 3  # the second ear (Gemini) hears far better than whisper base.en
+EAR_COVERAGE, EAR_EXTRA = 0.95, 4  # the second ear (Gemini) hears far better than whisper base.en; one more for a unit said beside its number (DM 2.95: 2.95 Deutschmarks)
 
 
 def _wav(pcm: bytes) -> bytes:
@@ -115,20 +115,24 @@ def extras(chunks: list[str], heard: list[dict]) -> list[int]:
 
 
 def heard_right(wav: bytes, text: str) -> bool:
-    """A second ear for a chunk whisper flagged: Gemini transcribes it alone. False when it can't listen."""
+    """A second ear for each chunk: Gemini transcribes it alone, writing numbers as the script does, in digits.
+    It wrote them in words until 8 November 2026, and every chunk of the first economics film (119 digits) failed.
+    QuotaExhausted when no key and no model can listen: a deaf ear must not send the chunk to be read again."""
     body = {"contents": [{"parts": [
         {"inline_data": {"mime_type": "audio/wav", "data": base64.b64encode(wav).decode()}},
-        {"text": "Transcribe this narration word for word, exactly as spoken, including any repeated or extra "
-                 "words. Write every number in words, as spoken, never in digits. Plain text only."}]}],
-                         "generationConfig": {"temperature": 0}}
+        {"text": "Transcribe this narration word for word, exactly as spoken, including any repeated or extra words. "
+                 "Write numbers in digits as a news article would (1992, 2.95, 15%, $10 billion, £1), and "
+                 "abbreviations spoken as letters in capitals (ERM, GDP). Plain text only."}]}],
+            "generationConfig": {"temperature": 0}}
     for model in GEMINI_MODELS:
-        try:
-            r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                              headers={"x-goog-api-key": runtime.cfg().gemini_key}, json=body, timeout=300)
-            said = r.json()["candidates"][0]["content"]["parts"][0]["text"] if r.status_code == 200 else None
-        except (requests.RequestException, KeyError, IndexError, ValueError):
-            said = None
-        if said:
-            words = [{"word": w} for w in said.split()]
-            return coverage([text], words)[0] >= EAR_COVERAGE and extras([text], words)[0] <= EAR_EXTRA
-    return False
+        for key in runtime.cfg().gemini_keys or [""]:
+            try:
+                r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                                  headers={"x-goog-api-key": key}, json=body, timeout=300)
+                said = r.json()["candidates"][0]["content"]["parts"][0]["text"] if r.status_code == 200 else None
+            except (requests.RequestException, KeyError, IndexError, ValueError):
+                said = None
+            if said:
+                words = [{"word": w} for w in said.split()]
+                return coverage([text], words)[0] >= EAR_COVERAGE and extras([text], words)[0] <= EAR_EXTRA
+    raise QuotaExhausted("no model could listen to the reading; trying later")
