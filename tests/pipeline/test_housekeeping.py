@@ -77,3 +77,25 @@ def test_channel_numbers_are_fetched_at_most_every_six_hours_and_a_failure_chang
     monkeypatch.setattr(youtube, "channel_stats", boom)
     housekeeping.stats(store.channel, SATURDAY + timedelta(hours=7))
     assert jsonio.read(store.channel.data / "stats.json", {})["subscribers"] == 120
+
+
+def test_branding_is_sent_once_when_it_changes_and_waits_out_a_day_without_quota(store, monkeypatch):
+    from studio.core import runtime
+    from studio.providers import youtube
+    folder = runtime.cfg().channels_dir / store.channel.slug / "brand"
+    folder.mkdir(parents=True)
+    (folder / "about.txt").write_text("About us\n", encoding="utf-8")
+    (folder / "keywords.txt").write_text("economics money", encoding="utf-8")
+    sent, quota = [], [True]
+
+    def set_branding(ch, about, keywords, banner):
+        if quota[0]:
+            raise RuntimeError("quota")
+        sent.append((about, keywords, banner))
+    monkeypatch.setattr(youtube, "set_branding", set_branding)
+    assert housekeeping.brand(store.channel, SATURDAY) == "waiting"
+    quota[0] = False
+    assert housekeeping.brand(store.channel, SATURDAY) == "sent now" and sent == [("About us", "economics money", None)]
+    assert housekeeping.brand(store.channel, SATURDAY) == "sent"
+    (folder / "about.txt").write_text("New words", encoding="utf-8")
+    assert housekeeping.brand(store.channel, SATURDAY) == "sent now" and len(sent) == 2

@@ -1,6 +1,7 @@
 """Runs every 10 minutes: sends the daily summary, clears the bulky files of old videos and old public data.
 
 A video's script, evidence and state are never cleared: they are the proof of how it was made if an appeal ever needs it."""
+import hashlib
 import shutil
 from datetime import datetime, timedelta, timezone
 
@@ -80,12 +81,35 @@ def stats(ch, now: datetime) -> None:
     jsonio.write(path, {**got, "at": now.isoformat(timespec="seconds")})
 
 
+def brand(ch, now: datetime) -> str:
+    """The channel's About text, keywords and banner reach YouTube by themselves: whenever channels/<slug>/brand/ changes,
+    the next tick sends it, and a tick without quota leaves it for the next."""
+    folder = runtime.cfg().channels_dir / ch.slug / "brand"
+    files = [folder / n for n in ("about.txt", "keywords.txt", "banner.jpg")]
+    if not files[0].exists() or not files[1].exists():
+        return "none"
+    digest = hashlib.sha256(b"".join(f.read_bytes() for f in files if f.exists())).hexdigest()
+    path = ch.data / "brand.json"
+    if jsonio.read(path, {}).get("sent") == digest:
+        return "sent"
+    try:
+        youtube.set_branding(ch, files[0].read_text(encoding="utf-8").strip(), files[1].read_text(encoding="utf-8").strip(),
+                             files[2] if files[2].exists() else None)
+    except Exception as e:  # noqa: BLE001 - quota or network: the next tick tries again
+        print(f"{ch.slug}: branding not sent: {e}"[:300])
+        return "waiting"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    jsonio.write(path, {"sent": digest, "at": now.isoformat(timespec="seconds")})
+    return "sent now"
+
+
 def run(now: datetime | None = None) -> dict:
     now = now or datetime.now(timezone.utc)
     chans = [c for c in channels.all_channels() if c.active]
     for ch in chans:
         cleanup(ch, now)
         stats(ch, now)
+        brand(ch, now)
     clone_test.purge(now)
     topics.purge(now)
     plans = {}
