@@ -43,6 +43,7 @@ REGISTRY: dict[str, Format] = {
         Step("package", package.run),
         Step("check", check.run, heavy=True),
         Step("upload", approval.upload_private),
+        Step("hd", approval.wait_for_hd),  # the owner is asked once YouTube has the HD version
     )),
 }
 

@@ -1,7 +1,10 @@
 """The owner's one gate: a finished video goes up privately, and only the owner's yes makes it public."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
+from studio.core.errors import BudgetWait, CheckFailed
 from studio.providers import notify, youtube
+
+HD_PATIENCE = timedelta(hours=12)  # YouTube's HD usually takes minutes to a few hours; past this the owner decides
 
 
 def _now() -> str:
@@ -18,6 +21,24 @@ def upload_private(store, p) -> dict:
         if thumb.exists():
             youtube.set_thumbnail(store.channel, video_id, thumb)
     return p.steps["upload"]
+
+
+def _now_dt() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def wait_for_hd(store, p) -> dict:
+    """The owner is asked only once YouTube has made the HD version: published earlier, the first viewers get a blurry
+    picture, and how the first hours go decides how far YouTube shows a video. The video stays private meanwhile."""
+    up = p.steps["upload"]
+    st = youtube.processing(store.channel, up["video_id"])
+    if st["upload"] in ("failed", "rejected", "deleted") or st["processing"] in ("failed", "terminated"):
+        raise CheckFailed(f"YouTube could not process the video ({st['upload']}, {st['processing']})")
+    if st["upload"] == "processed" and st["definition"] == "hd":
+        return {"hd": True, "at": _now()}
+    if _now_dt() - datetime.fromisoformat(up["at"]) > HD_PATIENCE:
+        return {"hd": False, "at": _now()}
+    raise BudgetWait(f"YouTube is still making the HD version ({st['upload']}, {st['definition']})")
 
 
 def _waiting(p) -> str:

@@ -89,6 +89,13 @@ def channel_stats(channel: Channel) -> dict:
             "videos": int(st.get("videoCount", 0)), "thumb": it["snippet"].get("thumbnails", {}).get("default", {}).get("url", "")}
 
 
+def processing(channel: Channel, video_id: str) -> dict:
+    """How far YouTube has got with an upload: upload status, processing status, and whether HD is out yet. One unit."""
+    it = _service(channel).videos().list(part="status,processingDetails,contentDetails", id=video_id).execute()["items"][0]
+    return {"upload": it["status"].get("uploadStatus", ""), "processing": it.get("processingDetails", {}).get("processingStatus", ""),
+            "definition": it.get("contentDetails", {}).get("definition", "")}
+
+
 def delete(channel: Channel, video_id: str) -> None:
     _service(channel).videos().delete(id=video_id).execute()
 

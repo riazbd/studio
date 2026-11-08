@@ -100,3 +100,39 @@ def test_reject_still_stands_if_youtube_cannot_delete(store, sent, monkeypatch):
     approval.reject(store, p, "no")
     again = store.get(p.id)
     assert again.status == "dropped" and "VID123" in sent[0]
+
+
+# Not offered for approval until YouTube has made the HD version: early viewers of a blurry first hour leave (8 November 2026).
+
+def _state(upload="processed", processing="succeeded", definition="hd"):
+    return {"upload": upload, "processing": processing, "definition": definition}
+
+
+def test_a_video_waits_until_youtube_has_its_hd_version_before_the_owner_is_asked(store, sent, monkeypatch):
+    from studio.core.errors import BudgetWait
+    p = packaged(store)
+    store.mark(p, "upload", video_id="VID123", at="2026-11-08T20:00:00+00:00")
+    monkeypatch.setattr(approval, "_now_dt", lambda: __import__("datetime").datetime(2026, 11, 8, 20, 30, tzinfo=__import__("datetime").timezone.utc))
+    monkeypatch.setattr(youtube, "processing", lambda c, v: _state(definition="sd"))
+    with pytest.raises(BudgetWait):
+        approval.wait_for_hd(store, p)
+    monkeypatch.setattr(youtube, "processing", lambda c, v: _state())
+    assert approval.wait_for_hd(store, p)["hd"] is True
+
+
+def test_a_processing_failure_holds_the_video_for_a_person(store, sent, monkeypatch):
+    from studio.core.errors import CheckFailed
+    p = packaged(store)
+    store.mark(p, "upload", video_id="VID123", at="2026-11-08T20:00:00+00:00")
+    monkeypatch.setattr(youtube, "processing", lambda c, v: _state(upload="failed", processing="failed"))
+    with pytest.raises(CheckFailed):
+        approval.wait_for_hd(store, p)
+
+
+def test_after_twelve_hours_without_hd_the_owner_is_asked_anyway(store, sent, monkeypatch):
+    from datetime import datetime, timezone
+    p = packaged(store)
+    store.mark(p, "upload", video_id="VID123", at="2026-11-08T00:00:00+00:00")
+    monkeypatch.setattr(approval, "_now_dt", lambda: datetime(2026, 11, 8, 13, tzinfo=timezone.utc))
+    monkeypatch.setattr(youtube, "processing", lambda c, v: _state(definition="sd"))
+    assert approval.wait_for_hd(store, p)["hd"] is False

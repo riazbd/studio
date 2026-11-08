@@ -24,7 +24,7 @@ PAGES = ("dashboard", "content", "production", "topics", "system")
 
 STEP_NAMES = {"evidence": "তথ্য সংগ্রহ", "script": "স্ক্রিপ্ট", "voice": "ভয়েস", "shots": "দৃশ্য পরিকল্পনা",
               "assets": "ম্যাপ, ছবি, ফুটেজ", "render": "রেন্ডার", "thumb": "থাম্বনেইল", "package": "টাইটেল ও বর্ণনা",
-              "check": "শেষ পরীক্ষা", "upload": "প্রাইভেট আপলোড"}
+              "check": "শেষ পরীক্ষা", "upload": "প্রাইভেট আপলোড", "hd": "YouTube-এ HD তৈরি"}
 STATUS = {"draft": ("তৈরি হচ্ছে", "blue"), "working": ("তৈরি হচ্ছে", "blue"), "ready": ("অনুমোদন বাকি", "amber"),
           "published": ("প্রকাশিত", "green"), "held": ("আটকে আছে", "red"), "dropped": ("বাদ", "grey")}
 
