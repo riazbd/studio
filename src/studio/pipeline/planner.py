@@ -18,6 +18,8 @@ def _busy(store) -> bool:
 
 def _clone_verdict(channel, now):
     """This month's test, run once. None when no niche passed; a niche may not be chosen by default after a real verdict."""
+    if channel.niche:  # a channel built for one niche stays in it; the monthly test only watches (housekeeping.watch)
+        return next(n for n in channel.niches if n.name == channel.niche)
     path = runtime.cfg().data_dir / "discovery" / f"clone_test-{now:%Y-%m}.json"
     result = jsonio.read(path, None) or clone_test.run(channel.niches, now=now)
     return next((n for n in channel.niches if n.name == clone_test.verdict(result)), None)

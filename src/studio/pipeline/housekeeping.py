@@ -103,6 +103,40 @@ def brand(ch, now: datetime) -> str:
     return "sent now"
 
 
+def watch(ch, now: datetime) -> str:
+    """For a channel fixed to its niche, the monthly clone test is a watchman: it never changes what the channel makes,
+    but the owner hears once a month when the niche no longer beats the clone-filled controls or another niche does
+    clearly better, which would be a case for a new channel."""
+    if not ch.niche:
+        return "none"
+    path = runtime.cfg().data_dir / "discovery" / f"clone_test-{now:%Y-%m}.json"
+    result = jsonio.read(path, None)
+    if result is None:
+        try:
+            result = clone_test.run(ch.niches, now=now)
+        except Exception as e:  # noqa: BLE001 - quota or network: the next tick runs it
+            print(f"{ch.slug}: niche check not run: {e}"[:300])
+            return "waiting"
+    chosen = clone_test.verdict(result)
+    if chosen == ch.niche:
+        return "fine"
+    state_path = runtime.cfg().data_dir / "summary.json"
+    st = jsonio.read(state_path, {})
+    if st.get(f"watch-{ch.slug}") == f"{now:%Y-%m}":
+        return "told"
+    rows = {r["name"]: r for r in result.get("rows", [])}
+    mine = rows.get(ch.niche, {})
+    line = f"{ch.name}: this month's niche check. {ch.niche}: {mine.get('escaped', 0):.1%} of new channels got out"
+    if chosen:
+        line += f"; {chosen} did clearly better ({rows[chosen]['escaped']:.1%}). The channel stays in its niche; a new channel could take the other."
+    else:
+        line += "; it no longer clearly beats the clone-filled controls. The channel keeps going; worth a look."
+    notify.send(line)
+    st[f"watch-{ch.slug}"] = f"{now:%Y-%m}"
+    jsonio.write(state_path, st)
+    return "told now"
+
+
 def run(now: datetime | None = None) -> dict:
     now = now or datetime.now(timezone.utc)
     chans = [c for c in channels.all_channels() if c.active]
@@ -116,6 +150,7 @@ def run(now: datetime | None = None) -> dict:
     for ch in chans:
         plans[ch.slug] = planner.plan(ch, now)
         _tell(ch, plans[ch.slug], now)
+        watch(ch, now)
     sent = summary(chans, now)
     path = runtime.cfg().data_dir / "tick.json"  # the dashboard says what the machine decided and when
     st = jsonio.read(path, {})

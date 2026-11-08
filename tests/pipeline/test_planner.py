@@ -107,3 +107,8 @@ def test_a_saved_test_with_no_choice_is_judged_again_by_the_current_rule(world, 
     jsonio.write(runtime.cfg().data_dir / "discovery" / f"clone_test-{NOW:%Y-%m}.json", {"chosen": None, "rows": rows})
     assert planner.plan(world["channel"], NOW) == "started suez-canal"
     assert world["clone"] == 0  # no searches spent again
+
+
+def test_a_channel_fixed_to_its_niche_starts_films_in_it_without_waiting_for_the_monthly_test(world, store):
+    ch = replace(world["channel"], niches=(Niche("geography"), Niche("economics"), Niche("clones", control=True)), niche="economics")
+    assert planner.plan(ch, NOW).startswith("started") and world["clone"] == 0

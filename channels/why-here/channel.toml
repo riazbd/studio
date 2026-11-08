@@ -6,6 +6,7 @@ format = "explainer"
 language = "en"
 active = true
 google_client = "studio"
+niche = "economics and business explainers"  # fixed: the channel is built for it; the monthly test only watches
 
 [voice]
 name = "Rasalgethi"

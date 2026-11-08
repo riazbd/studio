@@ -40,6 +40,7 @@ class Channel:
     synthetic_media: bool = True
     google_client: str = ""
     niches: tuple[Niche, ...] = ()  # in order of preference; the clone test picks from them
+    niche: str = ""  # the niche this channel is built for; the monthly clone test then only watches it (the owner, 8 November 2026)
 
     @property
     def folder(self) -> Path:
@@ -66,13 +67,18 @@ def _load(path: Path) -> Channel:
         d = tomllib.load(f)
     try:
         c, v, p = d["channel"], d["voice"], d.get("publish", {})
-        return Channel(slug=slug, name=c["name"], youtube_id=c["youtube_id"], format=c["format"], language=c.get("language", "en"),
+        out = Channel(slug=slug, name=c["name"], youtube_id=c["youtube_id"], format=c["format"], language=c.get("language", "en"),
                        active=c.get("active", True), google_client=c.get("google_client", ""),
                        voice=Voice(v["name"], " ".join(v["direction"].split()), tuple(v["models"])),
                        category=str(p.get("category", "27")), synthetic_media=p.get("synthetic_media", True),
-                       niches=tuple(Niche(n["name"], tuple(n["queries"]), n.get("control", False)) for n in d.get("niche", ())))
+                       niches=tuple(Niche(n["name"], tuple(n["queries"]), n.get("control", False)) for n in d.get("niche", ())),
+                       niche=c.get("niche", ""))
     except KeyError as e:
         raise ChannelError(f"{slug}/channel.toml is missing {e}") from e
+    ch = out
+    if ch.niche and ch.niche not in [n.name for n in ch.niches if not n.control]:
+        raise ChannelError(f"{slug}: niche {ch.niche!r} is not one of its candidate niches")
+    return ch
 
 
 def all_channels() -> list[Channel]:

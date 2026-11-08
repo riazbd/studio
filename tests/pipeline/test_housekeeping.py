@@ -99,3 +99,41 @@ def test_branding_is_sent_once_when_it_changes_and_waits_out_a_day_without_quota
     assert housekeeping.brand(store.channel, SATURDAY) == "sent"
     (folder / "about.txt").write_text("New words", encoding="utf-8")
     assert housekeeping.brand(store.channel, SATURDAY) == "sent now" and len(sent) == 2
+
+
+class _Niche:
+    def __init__(self, name, control=False):
+        self.name, self.control, self.queries = name, control, ("q",)
+
+
+def _rows(econ, geo):
+    return {"rows": [{"name": "economics", "control": False, "channels": 300, "escaped": econ},
+                     {"name": "geography", "control": False, "channels": 300, "escaped": geo},
+                     {"name": "clones", "control": True, "channels": 300, "escaped": 0.02}]}
+
+
+def test_the_monthly_niche_check_never_changes_the_channel_and_speaks_once_when_another_niche_wins(store, monkeypatch):
+    from dataclasses import replace
+
+    from studio.discovery import clone_test
+    ch = replace(store.channel, niches=(_Niche("economics"), _Niche("geography"), _Niche("clones", True)), niche="economics")
+    told = []
+    monkeypatch.setattr(notify, "send", told.append)
+    monkeypatch.setattr(clone_test, "run", lambda niches, now=None: _rows(0.088, 0.061))
+    assert housekeeping.watch(ch, SATURDAY) == "fine" and told == []
+    monkeypatch.setattr(clone_test, "run", lambda niches, now=None: _rows(0.05, 0.12))
+    december = SATURDAY + timedelta(days=30)
+    assert housekeeping.watch(ch, december) == "told now" and "geography did clearly better" in told[0] and "stays in its niche" in told[0]
+    assert housekeeping.watch(ch, december + timedelta(minutes=10)) == "told" and len(told) == 1
+
+
+def test_a_fixed_niche_must_be_one_of_the_channels_candidates(rt):
+    import pytest
+    from conftest import write_channel
+
+    from studio.core import channel as channels
+    d = write_channel(rt.cfg().channels_dir)
+    toml = (d / "channel.toml").read_text(encoding="utf-8").replace("[channel]\n", '[channel]\nniche = "cooking"\n', 1)
+    (d / "channel.toml").write_text(toml, encoding="utf-8")
+    with pytest.raises(channels.ChannelError):
+        channels.get("test-channel")
