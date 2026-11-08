@@ -87,6 +87,13 @@ class ProductionStore:
     def all(self) -> list[Production]:
         return sorted((Production(**jsonio.read(f, None)) for f in self.dir.glob("*/state.json")), key=lambda p: (p.created, p.id))
 
+    def retry(self, p: Production) -> None:
+        """A held film goes back to work from the step it stopped at; what it already made is kept."""
+        if p.status != "held":
+            raise ValueError(f"{p.id} is {p.status}, not held")
+        p.status, p.note, p.fails, p.retry_after = "working", "", 0, ""
+        self.save(p)
+
     def mark(self, p: Production, step: str, **result) -> None:
         p.steps[step] = result
         if p.status == "draft":

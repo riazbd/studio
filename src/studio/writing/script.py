@@ -106,14 +106,16 @@ def _last_resort(draft: dict, problems: list[str], pack: list[dict], topic: dict
     return draft, cut
 
 
-def write(topic: dict, pack: list[dict]) -> tuple[dict, int, int]:
-    """(the script, how many drafts it took, how many sentences were cut at the end)."""
+def write(topic: dict, pack: list[dict], log=None) -> tuple[dict, int, int]:
+    """(the script, how many drafts it took, how many sentences were cut at the end). log(attempt, draft, problems) hears every draft."""
     facts = "\n".join(f'{e["id"]}: {e["quote"]}' for e in pack)
     angle = topic.get("angle") or f"why {topic['name']} matters more than anyone thinks"
     fixes, draft, problems = "", None, []
     for attempt in range(1, TRIES + 1):
         draft = llm.complete(PROMPT.format(name=topic["name"], angle=angle, facts=facts, fixes=fixes), json_schema=SCHEMA, temperature=0.8, models=MODELS)
         problems = _review(draft, pack, topic)
+        if log:
+            log(attempt, draft, problems)
         if not problems:
             return draft, attempt, 0
         fixes = ("\nYour last draft is below. Keep every sentence that is not listed as wrong, word for word, and change only these:\n"
@@ -129,8 +131,13 @@ def run(store, p) -> dict:
     pack = jsonio.read(folder / "evidence.json", None)
     if not pack:
         raise CheckFailed("the proof pack is missing")
+    seen = []
+
+    def log(attempt, draft, problems):  # kept even when the film holds: the only way to tell a careless writer from a fussy checker
+        seen.append({"attempt": attempt, "draft": draft, "problems": problems})
+        jsonio.write(folder / "script_attempts.json", seen)
     try:
-        draft, attempts, cut = write(p.topic, pack)
+        draft, attempts, cut = write(p.topic, pack, log)
     except LLMError as e:
         raise CheckFailed(f"no writer available: {e}") from e
     for c in draft["chapters"]:

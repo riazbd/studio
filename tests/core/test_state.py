@@ -65,3 +65,22 @@ def test_productions_of_two_channels_stay_apart(rt):
     b.create("same-id", TOPIC, "B")
     assert a.get("same-id").title == "A" and b.get("same-id").title == "B"
     assert len(a.all()) == 1 and a.workdir("same-id") != b.workdir("same-id")
+
+
+def test_a_held_film_can_be_sent_back_to_work_from_the_step_it_stopped_at(store):
+    p = store.create("a-film", {"score": 1, "why": "w"})
+    store.mark(p, "evidence", facts=3)
+    p.status, p.note, p.fails, p.retry_after = "held", "script: 64 problems", 3, "2026-11-08T12:00:00+00:00"
+    store.save(p)
+    store.retry(p)
+    again = store.get("a-film")
+    assert (again.status, again.note, again.fails, again.retry_after) == ("working", "", 0, "") and "evidence" in again.steps
+
+
+def test_only_a_held_film_can_be_retried(store):
+    import pytest
+    p = store.create("a-film", {"score": 1, "why": "w"})
+    p.status = "published"
+    store.save(p)
+    with pytest.raises(ValueError):
+        store.retry(p)

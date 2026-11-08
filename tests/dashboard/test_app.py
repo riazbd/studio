@@ -234,3 +234,21 @@ def test_a_waiting_video_with_no_file_says_so(site):
     (store.workdir(p) / "final.mp4").unlink()
     text = _call(url + "/studio/")[1].decode()
     assert "<video" not in text and "নেই" in text
+
+
+def test_a_held_film_is_sent_back_to_work_from_the_studio(site):
+    store, url = site
+    p = store.create("stuck", TOPIC, "Stuck film")
+    p.status, p.note = "held", "script: 64 problems"
+    store.save(p)
+    assert _call(f"{url}/studio/retry/test-channel/stuck", {})[0] == 303
+    assert store.get("stuck").status == "working"
+    assert "retry/test-channel/stuck" not in _call(url + "/studio/")[1].decode()
+
+
+def test_the_studio_offers_a_retry_on_held_films(site):
+    store, url = site
+    p = store.create("stuck", TOPIC, "Stuck film")
+    p.status, p.note = "held", "script: 64 problems"
+    store.save(p)
+    assert 'action="retry/test-channel/stuck"' in _call(url + "/studio/")[1].decode()

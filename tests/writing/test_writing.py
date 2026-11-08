@@ -161,6 +161,16 @@ def test_a_writer_that_keeps_getting_it_wrong_stops_the_video(store, monkeypatch
     assert not (store.workdir(p) / "script.json").exists()
 
 
+def test_every_draft_and_what_was_wrong_with_it_stays_on_disk_even_when_the_film_holds(store, monkeypatch):
+    """The first real film held with 64 problems and nothing left to read: the drafts are the only way to tell a lying writer from a fussy checker."""
+    p, _ = written(store, monkeypatch, [BAD, BAD, BAD])
+    with pytest.raises(CheckFailed):
+        script.run(store, p)
+    log = jsonio.read(store.workdir(p) / "script_attempts.json", [])
+    assert [a["attempt"] for a in log] == [1, 2, 3]
+    assert log[0]["draft"] == BAD and "99" in log[0]["problems"][0]
+
+
 def test_the_other_models_doubt_sends_it_back_too(store, monkeypatch):
     doubted = {"unsupported": [{"sentence": "In 2023 the canal earned $10.25 billion.", "why": "the source says otherwise"}]}
     p, seen = written(store, monkeypatch, [GOOD, doubted, GOOD, SOUND])

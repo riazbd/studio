@@ -135,7 +135,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(303, Location=ROOT + "login", Set_Cookie=auth.cleared())
         if not self._guard():
             return
-        m = re.fullmatch(rf"{ROOT}(approve|reject)/({_SLUG})/({_SLUG})", urlsplit(self.path).path)
+        m = re.fullmatch(rf"{ROOT}(approve|reject|retry)/({_SLUG})/({_SLUG})", urlsplit(self.path).path)
         store = self._store(m.group(2)) if m else None
         if not store:
             return self._send(404, _message("এই পাতা নেই।").encode())
@@ -144,7 +144,9 @@ class Handler(BaseHTTPRequestHandler):
         except KeyError:
             return self._send(404, _message("এই ভিডিও নেই।").encode())
         try:
-            if m.group(1) == "approve":
+            if m.group(1) == "retry":
+                store.retry(v)
+            elif m.group(1) == "approve":
                 approval.approve(store, v)
             else:
                 approval.reject(store, v, parse_qs(raw).get("reason", [""])[0])

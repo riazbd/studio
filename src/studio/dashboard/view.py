@@ -279,10 +279,15 @@ def _dashboard(ch, store, films, plan, now) -> str:
     rows, found = _topic_rows(ch, films, 5)
     nxt = _next_table(rows, False) if rows else _empty("তালিকা এখনো তৈরি হয়নি" if not found else "সব বিষয় বানানো হয়ে গেছে")
     held = [p for p in films if p.status == "held"]
-    held_html = (_card("আটকে আছে", "".join(f'<div class="row"><b>{esc(_title(p))}</b><p class="alert">{esc(p.note)}</p></div>' for p in held), cls="warn")
-                 if held else "")
+    held_html = (_card("আটকে আছে", "".join(_held(store, p) for p in held), cls="warn") if held else "")
     return ('<div class="grid2">' + _card("প্রোডাকশন", prod, '<a class="more" href="?p=production">বিস্তারিত</a>')
             + _card("পরের বিষয়", nxt, '<a class="more" href="?p=topics">সব দেখুন</a>') + "</div>" + held_html)
+
+
+def _held(store, p) -> str:
+    key = f"{store.channel.slug}/{p.id}"
+    return (f'<div class="row held"><div><b>{esc(_title(p))}</b><p class="alert">{esc(p.note)}</p></div>'
+            f'<form method="post" action="retry/{key}"><button class="btn">আবার চেষ্টা</button></form></div>')
 
 
 def _approvals(chans) -> str:
@@ -439,6 +444,7 @@ a{color:var(--blue);text-decoration:none}a:hover{text-decoration:underline}
 .alert{margin:12px 0 0;padding:9px 12px;border-radius:8px;background:var(--red-bg);color:var(--red);font-size:13px;overflow-wrap:anywhere}
 .alert b{font-weight:600;margin-left:6px}
 .row{padding:12px 20px}.row+.row{border-top:1px solid var(--line2)}
+.row.held{display:flex;gap:16px;align-items:flex-start;justify-content:space-between}.row.held form{flex:none;margin-top:2px}
 .table-wrap{overflow-x:auto}
 .table{width:100%;border-collapse:collapse}
 .table th{font-size:12px;font-weight:600;color:var(--mute);text-align:left;padding:10px 20px;background:#fafbfc;border-bottom:1px solid var(--line2);white-space:nowrap}

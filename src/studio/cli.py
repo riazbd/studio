@@ -1,4 +1,4 @@
-"""python -m studio status | channels | run | produce | tick | dash | auth <channel> | reports <channel> | topics <channel> | clone-test <channel>"""
+"""python -m studio status | channels | run | produce | tick | dash | retry <channel> <film> | auth <channel> | reports <channel> | topics <channel> | clone-test <channel>"""
 import json
 import sys
 import time
@@ -40,6 +40,11 @@ def main(argv: list[str] | None = None) -> int:
     if cmd == "dash":
         from studio.dashboard import app
         app.serve()
+        return 0
+    if cmd == "retry":
+        store = ProductionStore(channels.get(argv[1]))
+        store.retry(store.get(argv[2]))
+        print(f"{argv[2]} is back at work")
         return 0
     if cmd == "auth":
         from studio.providers import youtube
