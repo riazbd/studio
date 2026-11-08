@@ -17,7 +17,7 @@ def test_the_description_opens_with_the_script_and_lists_only_sources_really_use
     assert d.startswith("One ship stopped everything. Nobody saw it coming.")
     assert "0:00 The Jam\n1:15 The Debt\n1:01:40 The Answer" in d
     assert "A report: https://a.org/1" in d and "B news: https://b.org/2" in d and "Unused" not in d
-    assert package.DISCLOSURE in d
+    assert package.CHECKED in d and "AI voice" not in d
     assert got["title"] == SCRIPT["title"] and got["tags"] == ["Suez Canal"]
 
 

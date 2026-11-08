@@ -21,7 +21,7 @@ lift of amazement on the reveal, and a real question at the end.
 
 [publish]
 category = "27"  # Education
-synthetic_media = false  # real data and photographs; the narrator's voice is disclosed in the description
+synthetic_media = false  # real data and photographs; YouTube asks for this label on realistic altered footage or people, not a narration voice
 
 # The research's order of preference. The monthly clone test picks the first that new channels are actually getting watched in.
 [[niche]]

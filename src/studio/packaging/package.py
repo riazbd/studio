@@ -5,7 +5,7 @@ from studio.core.errors import CheckFailed
 MAX_TITLE = 100
 MAX_DESCRIPTION = 4800  # YouTube allows 5000
 MIN_CHAPTERS = 3  # YouTube ignores fewer
-DISCLOSURE = "Narration is an AI voice. Every claim is checked against the sources below."
+CHECKED = "Every claim is checked against the sources below."
 
 
 def _stamp(seconds: float) -> str:
@@ -22,7 +22,7 @@ def build(script: dict, chapters: list[dict], pack: list[dict], used: set[str], 
     seen = dict.fromkeys((e["source"], e["url"]) for e in pack if e["id"] in used)
     if seen:
         parts.append("Sources:\n" + "\n".join(f"{name}: {url}" for name, url in seen))
-    parts.append(DISCLOSURE)
+    parts.append(CHECKED)
     return {"title": script["title"][:MAX_TITLE], "description": "\n\n".join(parts)[:MAX_DESCRIPTION], "tags": [topic["name"]] if topic.get("name") else []}
 
 
