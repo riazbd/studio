@@ -67,7 +67,7 @@ def sample(ids: list[str], now: datetime) -> list[dict]:
             uploads = youtube_public.recent_uploads(ch["uploads"])
         except youtube_public.PublicDataError:
             continue  # one channel the network lost is not worth the whole run
-        vids = [v for v in uploads if v["seconds"] >= SHORT_SECONDS]
+        vids = [v for v in uploads if youtube_public.is_long(v, SHORT_SECONDS)]
         if len(vids) < MIN_LONG_VIDEOS or now - max(v["published"] for v in vids) > timedelta(days=ACTIVE_DAYS):
             continue
         titles = [v["title"] for v in vids]

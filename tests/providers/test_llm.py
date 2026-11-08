@@ -1,3 +1,5 @@
+import pytest
+
 from studio.providers import llm
 
 
@@ -96,3 +98,79 @@ def test_gemini_overload_everywhere_waits_and_retries_rounds(rt, monkeypatch):
     monkeypatch.setattr(llm, "_gemini", gem)
     monkeypatch.setattr(llm, "_cloudflare", lambda *a: "cloudflare")
     assert llm.complete("TASK: x") == "second round" and slept
+
+
+# Running out of one free allowance is never a stop while another has room (the owner, 8 November 2026).
+
+def _keys(rt, **kw):
+    from studio.core.settings import Settings as Config
+    rt.set(cfg=Config(cf_account="a", cf_token="t", data_dir=rt.cfg().data_dir, **kw), ledger=rt.ledger())
+
+
+class _R:
+    def __init__(self, status, data=None):
+        self.status_code, self.data, self.text = status, data or {}, ""
+        self.headers = {"content-type": "application/json"}
+
+    def json(self):
+        return self.data
+
+
+def _gemini_reply(text):
+    return _R(200, {"candidates": [{"content": {"parts": [{"text": text}]}}]})
+
+
+def test_the_second_google_key_is_read_when_the_first_is_out(rt, monkeypatch):
+    _keys(rt, gemini_key="one", gemini_key2="two")
+    used = []
+
+    def post(url, headers, json, timeout):
+        used.append(headers["x-goog-api-key"])
+        return _R(429) if headers["x-goog-api-key"] == "one" else _gemini_reply("from two")
+    monkeypatch.setattr(llm.requests, "post", post)
+    assert llm.complete("x", models=["gemini-3.8-flash"]) == "from two" and used == ["one", "two"]
+
+
+def test_gemma_is_asked_without_json_mode_which_it_lacks(rt, monkeypatch):
+    _keys(rt, gemini_key="one")
+    bodies = []
+    monkeypatch.setattr(llm.requests, "post", lambda url, headers, json, timeout: bodies.append(json) or _gemini_reply('{"a": 1}'))
+    assert llm._gemini("x", True, [], 0.2, llm.GEMMA) == '{"a": 1}'
+    assert "responseMimeType" not in bodies[0]["generationConfig"]
+
+
+def test_with_gemini_out_for_the_day_writing_goes_to_gemma_then_the_free_tiers_then_cloudflare(rt, monkeypatch):
+    _keys(rt, gemini_key="g", groq_key="q")
+    monkeypatch.setattr(llm.time, "sleep", lambda s: pytest.fail("waited for a daily limit"))
+    order = []
+
+    def gem(prompt, want_json, images, temperature, model):
+        order.append(model)
+        raise llm._Retryable(f"gemini {model} 429")
+
+    def free(prompt, temperature, url, key, model):
+        order.append(model)
+        return "from groq" if model == "llama-3.3-70b-versatile" else (_ for _ in ()).throw(llm._Retryable(f"{model} 429"))
+    monkeypatch.setattr(llm, "_gemini", gem)
+    monkeypatch.setattr(llm, "_free", free)
+    monkeypatch.setattr(llm, "_cloudflare", lambda *a: pytest.fail("cloudflare is kept for checks"))
+    assert llm.complete("x", models=["gemini-3.8-flash"]) == "from groq"
+    assert order == ["gemini-3.8-flash", llm.GEMMA, "openai/gpt-oss-120b", "llama-3.3-70b-versatile"]
+
+
+def test_a_check_with_cloudflare_out_goes_to_the_same_checker_on_a_free_tier_never_to_gemini(rt, monkeypatch):
+    _keys(rt, gemini_key="g", cerebras_key="c")
+    asked = []
+    monkeypatch.setattr(llm, "_cloudflare", lambda *a: (_ for _ in ()).throw(llm.QuotaExhausted("cloudflare daily free allocation used up")))
+    monkeypatch.setattr(llm, "_gemini", lambda *a: pytest.fail("gemini checked its own work"))
+    monkeypatch.setattr(llm, "_free", lambda prompt, temperature, url, key, model: asked.append(model) or '{"unsupported": []}')
+    assert llm.complete("check", json_schema={}, other_family=True) == {"unsupported": []} and asked == ["gpt-oss-120b"]
+
+
+def test_with_every_allowance_used_up_the_film_waits_for_tomorrow_rather_than_failing(rt, monkeypatch):
+    _keys(rt, gemini_key="g")
+    monkeypatch.setattr(llm.time, "sleep", lambda s: None)
+    monkeypatch.setattr(llm, "_gemini", lambda *a: (_ for _ in ()).throw(llm._Retryable("gemini x 429")))
+    monkeypatch.setattr(llm, "_cloudflare", lambda *a: (_ for _ in ()).throw(llm.QuotaExhausted("cloudflare daily free allocation used up")))
+    with pytest.raises(llm.QuotaExhausted):
+        llm.complete("x")

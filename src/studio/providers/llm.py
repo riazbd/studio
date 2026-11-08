@@ -1,4 +1,7 @@
-"""Text and vision LLM: Gemini free tier first, Cloudflare Workers AI Llama 4 Scout as the fallback."""
+"""Text and vision LLM, all on free allowances, tried in this order until one answers:
+  Gemini (both Google projects' keys), then Gemma on the same keys (a far larger daily allowance),
+  then the free tiers of Groq, Cerebras, Mistral and OpenRouter (each only when its key is in .env),
+  then Cloudflare Workers AI. Running out of one is never a stop while another still has room."""
 import base64
 import io
 import json
@@ -16,6 +19,7 @@ from studio.core.errors import LLMError, QuotaExhausted
 # tried in order; an overloaded (503), rate-limited (429) or retired (404) model moves on to the next one
 GEMINI_ROUNDS = 3
 GEMINI_MODELS = os.environ.get("STUDIO_GEMINI_MODELS", "gemini-3.5-flash,gemini-3.8-flash,gemini-flash-latest,gemini-3.5-flash-lite,gemini-flash-lite-latest").split(",")
+GEMMA = "gemma-4-31b-it"  # free on the Gemini keys, with its own allowance; no JSON mode, so the prompt carries the shape
 CF_MODEL = "@cf/meta/llama-4-scout-17b-16e-instruct"
 # Workers AI pricing for Llama 4 Scout, in neurons per token ($0.27 / $0.85 per M tokens at $0.011 per 1k neurons)
 CF_CHECKER = "@cf/openai/gpt-oss-120b"  # on one hand-graded draft: caught 7 of 8 invented details with no false alarm; Llama 4 Scout raised 3 of 6
@@ -56,16 +60,60 @@ def keyed(res, key: str) -> dict:
     return res if isinstance(res, dict) else {key: []}
 
 
+def _models(name: str, default: str) -> list[str]:
+    return [m for m in os.environ.get(f"STUDIO_{name.upper()}_MODELS", default).split(",") if m]
+
+
+# (name, chat completions URL, settings field, models): OpenAI-shaped APIs with a free tier; text only
+FREE = (
+    ("groq", "https://api.groq.com/openai/v1/chat/completions", "groq_key", _models("groq", "openai/gpt-oss-120b,llama-3.3-70b-versatile")),
+    ("cerebras", "https://api.cerebras.ai/v1/chat/completions", "cerebras_key", _models("cerebras", "gpt-oss-120b,qwen-3-235b-a22b-instruct-2507")),
+    ("mistral", "https://api.mistral.ai/v1/chat/completions", "mistral_key", _models("mistral", "mistral-medium-latest,mistral-small-latest")),
+    ("openrouter", "https://openrouter.ai/api/v1/chat/completions", "openrouter_key", _models("openrouter", "openai/gpt-oss-120b:free,deepseek/deepseek-chat-v3.1:free")),
+)
+
+
+def _free(prompt, temperature, url, key, model) -> str:
+    r = requests.post(url, headers={"Authorization": f"Bearer {key}"}, timeout=240,
+                      json={"model": model, "messages": [{"role": "user", "content": prompt}], "temperature": temperature})
+    if r.status_code != 200:
+        raise _Retryable(f"{url.split('/')[2]} {model} {r.status_code}")
+    out = ((r.json().get("choices") or [{}])[0].get("message") or {}).get("content")
+    if not isinstance(out, str) or not out.strip():
+        raise _Retryable(f"{model} gave no text")
+    return out
+
+
+def _elsewhere(prompt, want_json, temperature, checker: bool):
+    """The free tiers outside Google, in order; for a check, models that are not Gemini's own family come first."""
+    c, last = runtime.cfg(), None
+    for name, url, field, models in FREE:
+        key = getattr(c, field, "")
+        for model in models if key else ():
+            if checker and "gpt-oss" not in model:
+                continue  # the checker is the model that proved it can check (gpt-oss-120b), wherever it is hosted
+            try:
+                text = _free(prompt, temperature, url, key, model)
+                return parse_json(text) if want_json else text.strip()
+            except (LLMError, json.JSONDecodeError, requests.RequestException, ValueError) as e:
+                last = e
+    raise _Retryable(f"no free tier answered: {last}")
+
+
 def _gemini(prompt, want_json, image_paths, temperature, model):
-    key = runtime.cfg().gemini_key
+    c = runtime.cfg()
+    keys = [k for k in (c.gemini_key, c.gemini_key2) if k]
     parts = [{"text": prompt}] + [{"inline_data": {"mime_type": "image/jpeg", "data": _jpeg_b64(p)}}
                                   for p in image_paths]
     gen = {"temperature": temperature}
-    if want_json:
+    if want_json and not model.startswith("gemma"):
         gen["responseMimeType"] = "application/json"
-    r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                      headers={"x-goog-api-key": key}, json={"contents": [{"parts": parts}], "generationConfig": gen},
-                      timeout=180)
+    for key in keys:  # each Google project has its own daily allowance: the second key is read when the first runs out
+        r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                          headers={"x-goog-api-key": key}, json={"contents": [{"parts": parts}], "generationConfig": gen},
+                          timeout=180)
+        if r.status_code != 429:
+            break
     if r.status_code in (404, 429) or r.status_code >= 500:
         raise _Retryable(f"gemini {model} {r.status_code}")
     if r.status_code != 200:
@@ -114,36 +162,64 @@ class _Retryable(LLMError):
     pass
 
 
+def _limited(e) -> bool:
+    return isinstance(e, QuotaExhausted) or " 429" in str(e)
+
+
 def complete(prompt: str, *, json_schema: dict | None = None, image_paths=(), temperature: float = 0.8, models=None, other_family: bool = False):
     """Returns text, or parsed JSON when json_schema is given (the schema is descriptive; prompts carry the shape).
-    models picks which Gemini models to spend: each has its own small daily limit, so routine work asks for the plentiful one."""
+    models picks which Gemini models to spend: each has its own small daily limit, so routine work asks for the plentiful one.
+    Writing: Gemini, Gemma, the free tiers, Cloudflare. A check (other_family): Cloudflare's gpt-oss, the same model on the
+    free tiers, then Gemma. Only when every one of them is out of its allowance does the caller wait for tomorrow."""
     want_json = json_schema is not None
     images = list(image_paths)
-    last = None
-    if runtime.cfg().gemini_key and not other_family:  # other_family: a check on Gemini's work must not come from Gemini
+    google = bool(runtime.cfg().gemini_key)
+    failures = []
+
+    def answer(text):
+        return parse_json(text) if want_json else text.strip()
+
+    if google and not other_family:  # other_family: a check on Gemini's work must not come from Gemini
         for rnd in range(GEMINI_ROUNDS):  # Gemini overload (503) is usually over in a minute or two
             busy = False
             for model in models or GEMINI_MODELS:  # one try per model, then the next
                 try:
-                    text = _gemini(prompt, want_json, images, temperature, model)
-                    return parse_json(text) if want_json else text.strip()
+                    return answer(_gemini(prompt, want_json, images, temperature, model))
                 except (_Retryable, requests.RequestException) as e:
-                    last, busy = e, True
+                    failures.append(e)
+                    busy = busy or not _limited(e)  # a daily limit is not over in a minute: no use waiting for it
                 except (LLMError, json.JSONDecodeError) as e:
-                    last = e
+                    failures.append(e)
             if not busy or rnd == GEMINI_ROUNDS - 1:
                 break
             time.sleep(30 * (rnd + 1))
-    for attempt in range(3):
+
+    def gemma():
+        return answer(_gemini(prompt, want_json, images, temperature, GEMMA))
+
+    def free():
+        if images:
+            raise LLMError("the free tiers read no images")
+        return _elsewhere(prompt, want_json, temperature, other_family)
+
+    def cloudflare():
+        for attempt in range(3):
+            try:
+                return answer(_cloudflare(prompt, want_json, images, temperature, CF_CHECKER) if other_family else _cloudflare(prompt, want_json, images, temperature))
+            except QuotaExhausted:
+                raise
+            except (LLMError, json.JSONDecodeError, requests.RequestException) as e:
+                if attempt == 2:
+                    raise LLMError(f"cloudflare: {e}") from e
+                time.sleep(min(60, 8 * (attempt + 1)))
+
+    stages = [cloudflare, free] + ([gemma] if google else []) if other_family else ([gemma] if google else []) + [free, cloudflare]
+    for stage in stages:
         try:
-            text = _cloudflare(prompt, want_json, images, temperature, CF_CHECKER) if other_family else _cloudflare(prompt, want_json, images, temperature)
-            return parse_json(text) if want_json else text.strip()
-        except QuotaExhausted as e:
-            last = e
-            break
-        except (LLMError, json.JSONDecodeError, requests.RequestException) as e:
-            last = e
-            time.sleep(min(60, 8 * (attempt + 1)))
-    if isinstance(last, QuotaExhausted):
-        raise QuotaExhausted(f"all providers out of quota: {last}")
+            return stage()
+        except (LLMError, json.JSONDecodeError, requests.RequestException, ValueError) as e:
+            failures.append(e)
+    last = failures[-1] if failures else None
+    if failures and any(_limited(e) for e in failures):
+        raise QuotaExhausted(f"every free allowance is used up for now: {last}")
     raise LLMError(f"all providers failed: {last}")

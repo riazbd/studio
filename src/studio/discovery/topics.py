@@ -60,7 +60,7 @@ def _folder():
 
 
 def _long(videos: list[dict]) -> list[dict]:
-    return [v for v in videos if v["seconds"] >= SHORT_SECONDS]
+    return [v for v in videos if youtube_public.is_long(v, SHORT_SECONDS)]
 
 
 def breakouts(videos: list[dict]) -> list[dict]:

@@ -10,7 +10,7 @@ google_client = "studio"
 [voice]
 name = "Rasalgethi"
 # The owner picked this voice by ear on 7 November 2026, over seven other Gemini voices, Orpheus and Breeze TTS 2.
-models = ["gemini-3.8-flash-tts"]
+models = ["gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts"]  # same voice; the second has its own daily allowance
 direction = """
 The host of a hit YouTube explainer channel, explaining something surprising to a friend who is hooked. Clear, confident
 and curious, with real energy and forward momentum. A natural conversational voice with lively pitch, never monotone, never a

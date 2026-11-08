@@ -15,6 +15,10 @@ class Settings:
     gemini_key: str = ""
     gemini_key2: str = ""  # a second Google project: read when the first key is out of quota
     youtube_key: str = ""
+    groq_key: str = ""  # free text models outside Google: each is one more daily allowance, used when Gemini's runs out
+    cerebras_key: str = ""
+    mistral_key: str = ""
+    openrouter_key: str = ""
     pixabay_key: str = ""
     cf_account: str = ""
     cf_token: str = ""
@@ -44,7 +48,7 @@ def _parse_env(path: Path) -> dict[str, str]:
 
 def load(path: str | Path | None = None) -> Settings:
     env = {**_parse_env(Path(path or os.environ.get("STUDIO_ENV", ROOT / ".env"))),
-           **{k: v for k, v in os.environ.items() if k.startswith(("STUDIO_", "CF_", "GEMINI_", "YOUTUBE_"))}}
+           **{k: v for k, v in os.environ.items() if k.startswith(("STUDIO_", "CF_", "GEMINI_", "YOUTUBE_", "GROQ_", "CEREBRAS_", "MISTRAL_", "OPENROUTER_"))}}
     g = env.get
     root = Path(g("STUDIO_ROOT", ROOT))
     return Settings(
@@ -55,6 +59,10 @@ def load(path: str | Path | None = None) -> Settings:
         gemini_key=g("GEMINI_API_KEY", ""),
         gemini_key2=g("GEMINI_API_KEY_2", ""),
         youtube_key=g("YOUTUBE_API_KEY", ""),
+        groq_key=g("GROQ_API_KEY", ""),
+        cerebras_key=g("CEREBRAS_API_KEY", ""),
+        mistral_key=g("MISTRAL_API_KEY", ""),
+        openrouter_key=g("OPENROUTER_API_KEY", ""),
         pixabay_key=g("PIXABAY_API_KEY", ""),
         cf_account=g("CF_ACCOUNT_ID", ""),
         cf_token=g("CF_API_TOKEN", ""),

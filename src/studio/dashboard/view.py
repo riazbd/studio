@@ -350,8 +350,8 @@ def _system(chans, last, now) -> str:
     quotas = ("<div class='table-wrap'><table class='table'><tr><th>সেবা</th><th class='r'>বাকি</th><th class='r'>নতুন হয়</th></tr>"
               f"<tr><td><b>Modal</b><span class='sub'>GPU ক্রেডিট, এই মাসে</span></td><td class='r num'>${modal}</td><td class='r muted'>মাসের ১ তারিখ</td></tr>"
               f"<tr><td><b>Cloudflare AI</b><span class='sub'>দৈনিক সীমা</span></td><td class='r num'>{bn(cf_pct)}%</td><td class='r muted num'>প্রতিদিন ০৬:০০</td></tr>"
-              "<tr><td><b>Gemini</b><span class='sub'>লেখা, বাছাই, ভয়েস</span></td><td class='r muted'>দৈনিক</td><td class='r muted num'>প্রতিদিন ১৪:০০</td></tr>"
-              "<tr><td><b>YouTube API</b><span class='sub'>খোঁজা, আপলোড</span></td><td class='r muted'>দৈনিক</td><td class='r muted num'>প্রতিদিন ১৪:০০</td></tr>"
+              "<tr><td><b>Gemini</b><span class='sub'>দুই key, শেষ হলে Gemma ও অন্য ফ্রি মডেল</span></td><td class='r muted'>দৈনিক</td><td class='r muted num'>প্রতিদিন ১৪:০০</td></tr>"
+              "<tr><td><b>YouTube API</b><span class='sub'>শুধু আপলোড; খোঁজা আর গোনা কোটা ছাড়া</span></td><td class='r muted'>দৈনিক</td><td class='r muted num'>প্রতিদিন ১৪:০০</td></tr>"
               "<tr><td><b>Kaggle GPU</b><span class='sub'>সপ্তাহে ৩০ ঘণ্টা</span></td><td class='r muted'>—</td><td class='r muted'>শনিবার ০৬:০০</td></tr></table></div>")
     plans = (last.get("plans") or {}) if last else {}
     decided = "".join(f"<tr><td><b>{esc(c.name)}</b></td><td class='mono small'>{esc(plans.get(c.slug, '—'))}</td></tr>" for c in chans)
