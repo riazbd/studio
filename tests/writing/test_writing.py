@@ -200,7 +200,7 @@ def test_the_writer_sees_its_own_last_draft_so_it_only_fixes_what_failed(store, 
 
 
 def test_the_other_model_is_asked_about_sentences_with_no_source_too(store, monkeypatch):
-    story = {"title": "T", "chapters": [{"title": "One", "sentences": [line("So nobody saw it coming.")]}]}
+    story = {"title": "T", "chapters": [{"title": "One", "sentences": [line("In 2023 the canal earned $10.25 billion.", "E1"), line("So nobody saw it coming.")]}]}
     p, seen = written(store, monkeypatch, [story])
     script.run(store, p)
     assert "So nobody saw it coming." in seen[1]
@@ -268,3 +268,32 @@ def test_names_may_come_from_any_fact_in_the_pack():
 
 def test_the_writer_is_told_never_to_give_financial_advice():
     assert "Never advise the viewer what to buy" in script.PROMPT
+
+
+def _said(*lines):
+    return {"chapters": [{"sentences": [{"text": t} for t in lines]}]}
+
+
+def test_phrases_two_earlier_films_both_used_are_named_as_habits_but_numbers_are_not():
+    films = [_said("But here is the thing about money.", "In 1992 the pound fell."),
+             _said("But here is the thing about trade.", "In 1992 the pound fell."),
+             _said("Something else entirely.")]
+    got = script.stock_phrases(films)
+    assert "but here is the" in got and "here is the thing" in got
+    assert not any("1992" in g for g in got) and script.stock_phrases(films[:1]) == []
+
+
+def test_the_writer_is_told_which_phrases_the_channel_keeps_reusing(store, monkeypatch):
+    for n in ("old-1", "old-2"):
+        q = store.create(n, {**TOPIC, "name": n}, n)
+        jsonio.write(store.workdir(q) / "script.json", _said("But here is the thing about it."))
+    p, seen = written(store, monkeypatch, [GOOD])
+    got = script.run(store, p)
+    assert '"here is the thing"' in seen[0] and got["avoided"] >= 1
+
+
+def test_the_film_opens_on_something_concrete_and_never_on_a_greeting():
+    vague = {"chapters": [{"sentences": [{"text": "money is a strange thing."}, {"text": "Welcome back to the channel."}]}]}
+    sharp = {"chapters": [{"sentences": [{"text": "On 16 September 1992, Britain lost a fight with the markets."}]}]}
+    named = {"chapters": [{"sentences": [{"text": "The Bank of England ran out of options."}]}]}
+    assert len(script.opening(vague)) == 2 and script.opening(sharp) == [] and script.opening(named) == []

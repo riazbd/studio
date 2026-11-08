@@ -137,3 +137,30 @@ def test_a_fixed_niche_must_be_one_of_the_channels_candidates(rt):
     (d / "channel.toml").write_text(toml, encoding="utf-8")
     with pytest.raises(channels.ChannelError):
         channels.get("test-channel")
+
+
+def test_youtubes_report_files_are_kept_before_youtube_deletes_them_and_never_fetched_twice(store, monkeypatch):
+    from studio.core import jsonio
+    from studio.providers import youtube
+    files = [{"type": "channel_reach_basic_a1", "created": "2026-11-09T10:00:00Z", "start": "2026-11-07T07:00:00Z", "url": "u1"},
+             {"type": "channel_basic_a3", "created": "2026-11-09T11:00:00Z", "start": "2026-11-07T07:00:00Z", "url": "u2"}]
+    asked = []
+    monkeypatch.setattr(youtube, "new_reports", lambda ch, since: asked.append(dict(since)) or [f for f in files if f["created"] > since.get(f["type"], "")])
+    monkeypatch.setattr(youtube, "download_report", lambda ch, url: f"date,views\n{url}".encode())
+    assert housekeeping.reports(store.channel, SATURDAY) == 2
+    kept = store.channel.data / "reports" / "channel_reach_basic_a1" / "2026-11-07--2026-11-09T100000.csv"
+    assert kept.read_bytes().endswith(b"u1")
+    assert housekeeping.reports(store.channel, SATURDAY + timedelta(hours=1)) == 0 and len(asked) == 1  # twice a day at most
+    assert housekeeping.reports(store.channel, SATURDAY + timedelta(hours=13)) == 0
+    assert asked[1] == {"channel_reach_basic_a1": "2026-11-09T10:00:00Z", "channel_basic_a3": "2026-11-09T11:00:00Z"}
+
+
+def test_a_failed_report_fetch_changes_nothing_and_tries_again_next_tick(store, monkeypatch):
+    from studio.providers import youtube
+
+    def boom(ch, since):
+        raise RuntimeError("quota")
+    monkeypatch.setattr(youtube, "new_reports", boom)
+    assert housekeeping.reports(store.channel, SATURDAY) == 0
+    monkeypatch.setattr(youtube, "new_reports", lambda ch, since: [])
+    assert housekeeping.reports(store.channel, SATURDAY + timedelta(minutes=10)) == 0

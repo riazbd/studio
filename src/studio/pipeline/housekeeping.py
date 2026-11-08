@@ -137,6 +137,35 @@ def watch(ch, now: datetime) -> str:
     return "told now"
 
 
+REPORTS_EVERY = timedelta(hours=12)
+
+
+def reports(ch, now: datetime) -> int:
+    """YouTube's daily report files (impressions and CTR live only here) are kept on disk: YouTube deletes them after 60
+    days, and the learning loop needs all of them. Twice a day; a failure just waits for the next tick."""
+    folder = ch.data / "reports"
+    state_path = folder / "state.json"
+    st = jsonio.read(state_path, {"at": "", "since": {}})
+    if st["at"] and now - datetime.fromisoformat(st["at"]) < REPORTS_EVERY:
+        return 0
+    try:
+        found = youtube.new_reports(ch, st["since"])
+        kept = 0
+        for r in sorted(found, key=lambda r: r["created"]):
+            path = folder / r["type"] / f'{r["start"][:10]}--{r["created"][:19].replace(":", "")}.csv'
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(youtube.download_report(ch, r["url"]))
+            st["since"][r["type"]] = max(st["since"].get(r["type"], ""), r["created"])
+            kept += 1
+            jsonio.write(state_path, st)
+    except Exception as e:  # noqa: BLE001 - quota, network, a missing token: the next tick tries again
+        print(f"{ch.slug}: reports not fetched: {e}"[:300])
+        return 0
+    st["at"] = now.isoformat(timespec="seconds")
+    jsonio.write(state_path, st)
+    return kept
+
+
 def run(now: datetime | None = None) -> dict:
     now = now or datetime.now(timezone.utc)
     chans = [c for c in channels.all_channels() if c.active]
@@ -144,6 +173,7 @@ def run(now: datetime | None = None) -> dict:
         cleanup(ch, now)
         stats(ch, now)
         brand(ch, now)
+        reports(ch, now)
     clone_test.purge(now)
     topics.purge(now)
     plans = {}

@@ -144,3 +144,28 @@ def ensure_report_jobs(channel: Channel) -> list[str]:
             yt.jobs().create(body={"reportTypeId": kind["id"], "name": kind["id"]}).execute()
             made.append(kind["id"])
     return made
+
+
+def new_reports(channel: Channel, since: dict[str, str]) -> list[dict]:
+    """Report files YouTube made since the last fetch, per job: [{"type", "created", "start", "url"}]. since maps a
+    report type to the createTime of the newest file already kept."""
+    yt = _reporting(channel)
+    out = []
+    for job in yt.jobs().list().execute().get("jobs", []):
+        kind, token = job["reportTypeId"], None
+        while True:
+            args = {"jobId": job["id"], **({"createdAfter": since[kind]} if since.get(kind) else {}), **({"pageToken": token} if token else {})}
+            page = yt.jobs().reports().list(**args).execute()
+            out += [{"type": kind, "created": r["createTime"], "start": r["startTime"], "url": r["downloadUrl"]} for r in page.get("reports", [])]
+            token = page.get("nextPageToken")
+            if not token:
+                break
+    return out
+
+
+def download_report(channel: Channel, url: str) -> bytes:
+    from google.auth.transport.requests import AuthorizedSession
+    r = AuthorizedSession(_credentials(channel)).get(url, timeout=120)
+    r.raise_for_status()
+    return r.content
+

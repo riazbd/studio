@@ -2,6 +2,7 @@
 falsehoods, and whatever fails goes back to the writer in plain words. The film never stops here and never comes out short:
 the owner approves every film, so after the last try wrong sentences are rewritten, and a short film is lengthened."""
 import json
+import re
 
 from studio.core import jsonio
 from studio.core.errors import CheckFailed, LLMError
@@ -10,7 +11,7 @@ from studio.writing import verify
 
 MODELS = ("gemini-3.8-flash", "gemini-3.6-flash")  # 20 requests a day each
 TRIES = 3
-MIN_WORDS = 1300  # about 8 minutes spoken; under this the film has not earned a mid-roll
+MIN_WORDS = 1800  # about 11.5 minutes spoken: the research (Nov 2026) puts explainers at 12-20 minutes, top channels at 17-19
 SCHEMA = {"type": "object", "properties": {"title": {"type": "string"}, "chapters": {"type": "array", "items": {"type": "object", "properties": {
     "title": {"type": "string"}, "sentences": {"type": "array", "items": {"type": "object", "properties": {
         "text": {"type": "string"}, "sources": {"type": "array", "items": {"type": "string"}}}, "required": ["text", "sources"]}}},
@@ -30,7 +31,7 @@ You are a sharp friend telling a story you can't wait to tell, not an encycloped
 - Short spoken sentences, about 15 words. Everyday words. No technical classes, exact clock times, unit conversions or lists of names, unless one is the point.
 - No filler: never "in this video", "let's dive in", or "buckle up".
 - Explain what happened and why. Never advise the viewer what to buy, sell, invest in or do with their money, and never speak as a financial expert or adviser.
-Length: 1,500 to 1,900 words in 5 to 7 chapters.
+Length: 1,900 to 2,400 words in 6 to 8 chapters. Never pad: every sentence must earn its place.
 
 Rules that a program will check:
 - Every sentence stating a fact lists the ids of the facts behind it in "sources". Use only the facts below; add nothing from memory.
@@ -106,6 +107,25 @@ def _hard(draft: dict, pack: list[dict], topic: dict) -> list[str]:
     problems = verify.check(draft, pack, subject=topic["name"])
     if _words(draft) < MIN_WORDS:
         problems.append(f"the film is {_words(draft)} words and must be at least {MIN_WORDS}: add explanation, not facts")
+    problems += opening(draft)
+    return problems
+
+
+GREETINGS = re.compile(r"\b(welcome|hello|hi everyone|in this video|today we|today, we|let's dive|let us dive|subscribe)\b", re.I)
+
+
+def opening(draft: dict) -> list[str]:
+    """The five breakout openings the research transcribed all start on a concrete date, number or named thing, with no
+    greeting; most viewers who leave, leave in the first 30 seconds."""
+    lines = _sentences(draft)
+    if not lines:
+        return []
+    first, problems = lines[0]["text"], []
+    if not re.search(r"\d", first) and not re.search(r"\s[A-Z][a-z]", first):
+        problems.append(f'"{first}" opens the film: open on a concrete date, number, place or name from the facts')
+    for s in lines[:3]:
+        if GREETINGS.search(s["text"]):
+            problems.append(f'"{s["text"]}": no greeting or channel talk in the opening, go straight into the story')
     return problems
 
 
@@ -197,14 +217,33 @@ def _finish(draft: dict, doubts: list[dict] | None, pack: list[dict], topic: dic
     return draft, cut, kept
 
 
-def write(topic: dict, pack: list[dict], log=None) -> tuple[dict, int, int, list[dict]]:
+STOCK_N = 4  # words in a phrase
+STOCK_FILMS = 2  # a phrase in this many earlier films is a habit
+RECENT_FILMS = 12
+MAX_STOCK = 25
+
+
+def stock_phrases(scripts: list[dict]) -> list[str]:
+    """Phrases the channel's earlier films keep reusing. One template with small differences is what YouTube's
+    inauthentic-content rule describes, and in narration a template shows as the same turns of phrase, film after film."""
+    counts = {}
+    for sc in scripts:
+        words = re.sub(r"[^a-z0-9' ]", " ", " ".join(s["text"] for c in sc.get("chapters", []) for s in c.get("sentences", [])).lower()).split()
+        for g in {" ".join(words[i:i + STOCK_N]) for i in range(len(words) - STOCK_N + 1)}:
+            counts[g] = counts.get(g, 0) + 1
+    common = [g for g, n in sorted(counts.items(), key=lambda kv: -kv[1]) if n >= STOCK_FILMS and not any(w.isdigit() for w in g.split())]
+    return common[:MAX_STOCK]
+
+
+def write(topic: dict, pack: list[dict], log=None, avoid: list[str] = ()) -> tuple[dict, int, int, list[dict]]:
     """(the script, how many drafts it took, how many sentences were cut, doubts left for the owner).
     log(attempt, draft, problems) hears every draft."""
     facts = "\n".join(f'{e["id"]}: {e["quote"]}' for e in pack)
     angle = topic.get("angle") or f"why {topic['name']} matters more than anyone thinks"
     fixes, draft, hard, doubts = "", None, [], []
+    habit = ("\nEarlier films on this channel already used these phrases; say it differently this time: " + "; ".join(f'"{x}"' for x in avoid) + "\n") if avoid else ""
     for attempt in range(1, TRIES + 1):
-        draft = llm.complete(PROMPT.format(name=topic["name"], angle=angle, facts=facts, fixes=fixes), json_schema=SCHEMA, temperature=0.8, models=MODELS)
+        draft = llm.complete(PROMPT.format(name=topic["name"], angle=angle, facts=facts, fixes=habit + fixes), json_schema=SCHEMA, temperature=0.8, models=MODELS)
         hard, doubts = _review(draft, pack, topic)
         problems = hard or [f'"{d["sentence"]}": {d.get("why", "")}' for d in doubts]
         if log:
@@ -228,8 +267,10 @@ def run(store, p) -> dict:
     def log(attempt, draft, problems):  # the only way to tell a careless writer from a fussy checker
         seen.append({"attempt": attempt, "draft": draft, "problems": problems})
         jsonio.write(folder / "script_attempts.json", seen)
-    draft, attempts, cut, doubted = write(p.topic, pack, log)
+    earlier = [jsonio.read(store.workdir(q) / "script.json", {}) for q in store.all() if q.id != p.id][-RECENT_FILMS:]
+    avoid = stock_phrases(earlier)
+    draft, attempts, cut, doubted = write(p.topic, pack, log, avoid)
     for c in draft["chapters"]:
         c["text"] = " ".join(s["text"] for s in c["sentences"])
     jsonio.write(folder / "script.json", draft)
-    return {"attempts": attempts, "cut": cut, "doubted": doubted, "words": _words(draft), "title": draft["title"]}
+    return {"attempts": attempts, "cut": cut, "doubted": doubted, "words": _words(draft), "title": draft["title"], "avoided": len(avoid)}
