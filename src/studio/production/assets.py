@@ -8,7 +8,7 @@ from PIL import Image
 
 from studio.core import jsonio
 from studio.core.errors import CheckFailed
-from studio.providers import commons, earth, geo, llm, pixabay
+from studio.providers import commons, earth, geo, llm, pixabay, wikipedia
 
 W, H = 1920, 1080
 FIT_W, FIT_H = 1500, 800  # room on screen for places, leaving space for their labels
@@ -201,6 +201,25 @@ def _archive_pick(shot: dict, i: int, folder, portrait: bool, name: str, wanted:
     return False
 
 
+def _portrait(shot: dict, i: int, folder, faces: dict) -> bool:
+    """A person is a picture editors chose for them (their article's free lead image, else their Wikidata image), freely
+    licensed, or nobody's picture at all (visuals v3, 10 Nov 2026):
+    eight pilots of Commons search hits brought strangers, branches and event days. The same person again reuses the
+    file already fetched."""
+    who = shot.get("entity", "")
+    if who not in faces:
+        found, name = {}, f"portrait_{i:03d}.jpg"
+        for title in wikipedia.portraits(who) if who else []:
+            info = commons.file_info(title)
+            free = commons.choose([info], portrait=True) if info else []
+            if free and commons.download(title, folder / name):
+                found = {"image": f"assets/{name}", "credit": free[0]["credit"], "name": who, "source_title": title}
+                break
+        faces[who] = found
+    shot.update(faces[who])
+    return bool(faces[who])
+
+
 def instead(shot: dict, home: str = "") -> dict:
     """What a shot with no picture of its subject becomes: a map of its place, or its name set large. Never someone
     else's stock. A person never becomes a map: Soros became New York in the first pilot, a place the story never visits."""
@@ -281,11 +300,11 @@ def _second_photos(shots: list[dict], folder, seen: set) -> list[dict]:
     eighth pilot) is cut in two, and the second half shows another photo of the same subject when one exists."""
     out = []
     for s in shots:
-        if s.get("kind") in ("archive", "portrait") and s["end"] - s["start"] > LONG_PHOTO:
+        if s.get("kind") == "archive" and s["end"] - s["start"] > LONG_PHOTO:
             cut = round((s["start"] + s["end"]) / 2, 3)
             second = {k: v for k, v in s.items() if k not in ("image", "credit", "source_title")}
             second.update(start=cut, dissolve=False, pan=-s.get("pan", 1), overlays=[o for o in s.get("overlays") or [] if o.get("at", 0) >= cut])
-            if _archive(second, len(out) + 900, folder, portrait=s["kind"] == "portrait", seen=seen):
+            if _archive(second, len(out) + 900, folder, seen=seen):
                 out += [{**s, "end": cut, "overlays": [o for o in s.get("overlays") or [] if o.get("at", 0) < cut]}, second]
                 continue
         out.append(s)
@@ -343,6 +362,7 @@ def run(store, p) -> dict:
     used = {s["clip_id"] for s in plan["shots"] if s.get("clip_id")}
     seen = {s["source_title"] for s in plan["shots"] if s.get("source_title")}
     maps_shown = {}
+    faces = {s["entity"]: {k: s[k] for k in ("image", "credit", "name", "source_title") if k in s} for s in plan["shots"] if s.get("kind") == "portrait" and s.get("image")}
     others = list(dict.fromkeys(s["search"] for s in plan["shots"] if s["kind"] == "footage"))
     for i, shot in enumerate(plan["shots"]):
         if shot.get("gone"):
@@ -359,8 +379,11 @@ def run(store, p) -> dict:
         elif kind == "footage":
             ok = bool(shot.get("clip")) or _footage(shot, i, folder, used, others)
             done["footage"] += ok
-        elif kind in ("archive", "portrait"):
-            ok = bool(shot.get("image")) or _archive(shot, i, folder, portrait=kind == "portrait", seen=seen)
+        elif kind == "portrait":
+            ok = bool(shot.get("image")) or _portrait(shot, i, folder, faces)
+            done["photos"] += ok
+        elif kind == "archive":
+            ok = bool(shot.get("image")) or _archive(shot, i, folder, seen=seen)
             done["photos"] += ok
         else:
             ok = True

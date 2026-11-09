@@ -10,6 +10,7 @@ from PIL import Image
 API = "https://commons.wikimedia.org/w/api.php"
 HEADERS = {"User-Agent": "Studio/2.0 (documentary research; https://story.riaznur.com) python-requests"}  # Commons refuses plain clients with 429
 MIN_WIDTH = 1200
+MIN_PORTRAIT = 1000  # a portrait is drawn at most 880 px tall; Thatcher's lead image is 1099 px
 WIDTH = 2200
 FREE = ("public domain", "pd", "cc0", "cc by", "cc-by", "attribution", "no restrictions", "ogl", "copyrighted free use")
 # share-alike carries its licence over to the film that uses the picture, so it is left out (research, 9 Nov 2026)
@@ -31,7 +32,7 @@ def choose(pages: list[dict], portrait: bool = False) -> list[dict]:
         if not any(f in low for f in FREE) or any(b in low for b in BAD):
             continue
         w, h = info.get("width", 0), info.get("height", 0)
-        if (portrait and max(w, h) < MIN_WIDTH) or (not portrait and (w < MIN_WIDTH or w <= h)):
+        if (portrait and max(w, h) < MIN_PORTRAIT) or (not portrait and (w < MIN_WIDTH or w <= h)):
             continue
         artist = _plain((meta.get("Artist") or {}).get("value", ""))[:80]
         out.append({"title": p["title"], "credit": f"{artist or 'Wikimedia Commons'} / {licence}"})
@@ -60,3 +61,17 @@ def download(title: str, path) -> bool:
         return True
     except (requests.RequestException, OSError):
         return False
+
+
+def file_info(title: str) -> dict | None:
+    """One file's size and licence, in the shape choose() reads; None when Commons does not hold it (a non-free image
+    kept on Wikipedia itself) or cannot be reached."""
+    try:
+        r = requests.get(API, params={"action": "query", "format": "json", "titles": title, "prop": "imageinfo", "iiprop": "size|extmetadata"}, headers=HEADERS, timeout=45)
+    except requests.RequestException:
+        return None
+    if r.status_code != 200:
+        return None
+    pages = (r.json().get("query") or {}).get("pages") or {}
+    page = next(iter(pages.values()), None) if pages else None
+    return page if page and page.get("imageinfo") else None
