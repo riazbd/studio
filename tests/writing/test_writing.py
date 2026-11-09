@@ -6,7 +6,13 @@ from conftest import TOPIC
 from studio.core import jsonio
 from studio.core.errors import CheckFailed
 from studio.providers import llm, wikipedia
-from studio.writing import evidence, script, verify
+from studio.writing import evidence, gates, script, verify
+
+
+@pytest.fixture(autouse=True)
+def no_story_gates(monkeypatch):
+    """These tests are about facts and repairs; the story gates have their own tests (test_gates.py)."""
+    monkeypatch.setattr(gates, "all_problems", lambda draft: [])
 
 EV = [{"id": "E1", "quote": "In 2023 the Suez Canal earned a record US$10.25 billion.", "url": "u", "source": "s"},
       {"id": "E2", "quote": "The Ever Given blocked the canal for 6 days from 23 March 2021.", "url": "u", "source": "s"},

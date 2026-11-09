@@ -7,7 +7,7 @@ import re
 from studio.core import jsonio
 from studio.core.errors import CheckFailed, LLMError
 from studio.providers import llm
-from studio.writing import verify
+from studio.writing import gates, verify
 
 MODELS = ("gemini-3.8-flash", "gemini-3.6-flash")  # 20 requests a day each
 TRIES = 3
@@ -120,7 +120,7 @@ def _hard(draft: dict, pack: list[dict], topic: dict) -> list[str]:
     problems = verify.check(draft, pack, subject=topic["name"])
     if _words(draft) < MIN_WORDS:
         problems.append(f"the film is {_words(draft)} words and must be at least {MIN_WORDS}: add explanation, not facts")
-    problems += opening(draft)
+    problems += opening(draft) + gates.all_problems(draft)
     return problems
 
 
@@ -265,6 +265,9 @@ def write(topic: dict, pack: list[dict], log=None, avoid: list[str] = ()) -> tup
             return draft, attempt, 0, []
         fixes = ("\nYour last draft is below. Keep every sentence that is not listed as wrong, word for word, and change only these:\n"
                  + "\n".join(f"- {x}" for x in problems) + "\n\nLast draft:\n" + json.dumps(draft, ensure_ascii=False))
+    story = gates.all_problems(draft)
+    if story:  # facts can be repaired after the last try; a story with no hook, no people or a recap ending cannot
+        raise CheckFailed("the script failed the story gates after " + str(TRIES) + " drafts: " + "; ".join(story)[:500])
     draft, cut, left = _finish(draft, None if hard else doubts, pack, topic)
     return draft, TRIES, cut, left
 
