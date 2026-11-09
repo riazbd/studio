@@ -87,8 +87,13 @@ def _grade(im: Image.Image, z: int) -> Image.Image:
     return Image.fromarray((a.clip(0, 1) * 255).astype(np.uint8))
 
 
-FOOTAGE_JUDGE = """A documentary needs stock video to illustrate narration about: {wanted}
-Would this frame fit as general illustration? It does not have to match every word: a container ship fits "cargo ships waiting", a port fits "global trade". Answer false only if it is plainly about something else, shows protests, fighting, injured people or identifiable people in distress, or has big text or logos on it.
+FOOTAGE_JUDGE = """A documentary about {place} needs a video shot of: {wanted}
+Does this frame show that, in a place that could be {place}? Answer false if it shows another country's or city's
+landmarks or skyline, if it is a generic object or office scene that says nothing about the subject, if it shows protests,
+fighting, injured people or identifiable people in distress, or if it has big text or logos on it.
+Return JSON: {{"shows": true}} or {{"shows": false}}"""
+PORTRAIT_JUDGE = """A documentary needs a photograph of the person {wanted}. Is this a clear photograph of one person who
+could be them (not a crowd, a building, a document or someone else's portrait)?
 Return JSON: {{"shows": true}} or {{"shows": false}}"""
 
 
@@ -129,6 +134,27 @@ def _photo(shot: dict, i: int, folder) -> bool:
     return False
 
 
+def _archive(shot: dict, i: int, folder, portrait: bool = False) -> bool:
+    """A real photograph of this person, building or place, freely licensed, that a model has looked at."""
+    name = f"{'portrait' if portrait else 'archive'}_{i:03d}.jpg"
+    wanted = shot.get("entity") or shot.get("search", "")
+    for hit in commons.find_all(shot.get("search") or wanted, portrait=portrait)[:MAX_LOOKS]:
+        if commons.download(hit["title"], folder / name) and _shows(folder / name, wanted, PORTRAIT_JUDGE if portrait else None):
+            shot.update({"image": f"assets/{name}", "credit": hit["credit"], "name": shot.get("entity", "")})
+            return True
+    (folder / name).unlink(missing_ok=True)
+    return False
+
+
+def instead(shot: dict) -> dict:
+    """What a shot with no picture of its subject becomes: a map of its place, or a named card. Never someone else's stock."""
+    keep = {k: shot[k] for k in ("start", "end", "overlays", "words", "dissolve") if k in shot}
+    if shot.get("place"):
+        return {**keep, "kind": "map", "places": [shot["place"]]}
+    label = {"type": "label", "text": shot.get("entity") or shot.get("search", ""), "at": shot.get("start", 0) + 0.2, "style": "name", "place": "tl"}
+    return {**keep, "kind": "paper", "overlays": [label, *keep.get("overlays", [])]}
+
+
 def _fetch_image(url: str, path) -> bool:
     try:
         r = requests.get(url, headers=pixabay.HEADERS, timeout=45)
@@ -166,18 +192,18 @@ def _clips(search: str) -> list[dict]:
 
 
 def _footage(shot: dict, i: int, folder, used: set, others: list[str] = ()) -> bool:
-    """This shot's search first; if nothing fits, the film's other searches, so the screen keeps moving rather than holding one picture for a minute."""
+    """This shot's own search only. Borrowing the film's other searches put a coffee mug on screen for a minute in a
+    story about the pound (9 Nov 2026); a shot with nothing on its subject becomes a map or a named card instead."""
     look = folder / f"look_{i:03d}.jpg"
-    for search in [shot["search"], *[o for o in others if o != shot["search"]][:MAX_BORROW]]:
-        if _try_clips(shot, i, folder, used, look, search):
-            return True
+    if _try_clips(shot, i, folder, used, look, shot["search"]):
+        return True
     look.unlink(missing_ok=True)
     return False
 
 
 def _try_clips(shot: dict, i: int, folder, used: set, look, search: str) -> bool:
     for clip in [c for c in _clips(search) if c["width"] > c.get("height", 0) and c["id"] not in used][:MAX_LOOKS]:
-        if not _fetch_image(clip["thumb"], look) or not _shows(look, search, FOOTAGE_JUDGE):
+        if not _fetch_image(clip["thumb"], look) or not _shows(look, search, FOOTAGE_JUDGE.replace("{place}", shot.get("place") or "the story's country")):
             continue
         where = folder / f"clip_{i:03d}"
         try:
@@ -231,8 +257,18 @@ def run(store, p) -> dict:
         elif kind == "footage":
             ok = bool(shot.get("clip")) or _footage(shot, i, folder, used, others)
             done["footage"] += ok
+        elif kind in ("archive", "portrait"):
+            ok = bool(shot.get("image")) or _archive(shot, i, folder, portrait=kind == "portrait")
+            done["photos"] += ok
         else:
             ok = True
+        if not ok and kind in ("archive", "portrait", "footage"):
+            plan["shots"][i] = shot = instead(shot)
+            ok = shot["kind"] == "paper" or _map(shot, i, folder)
+            if not ok:
+                plan["shots"][i] = shot = instead({k: v for k, v in shot.items() if k != "place"})
+                ok = True
+            done["replaced"] += 1
         if not ok:
             shot["gone"] = True
             done["replaced"] += 1

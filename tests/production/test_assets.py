@@ -139,23 +139,14 @@ def test_portrait_clips_and_clips_used_before_are_not_taken(store, monkeypatch):
     assert got["footage"] == 1 and got["replaced"] == 1
 
 
-def test_stock_footage_is_judged_as_illustration_and_a_named_photo_as_evidence(store, monkeypatch):
-    p = film(store, [{"kind": "footage", "search": "cargo ships waiting", "start": 0, "end": 5, "words": []}], monkeypatch)
+def test_stock_footage_must_show_the_storys_place_not_just_illustrate_it(store, monkeypatch):
+    """9 Nov 2026: a lenient "general illustration" judge let Shanghai's skyline into a story about London."""
+    p = film(store, [{"kind": "footage", "search": "cargo ships waiting", "place": "Suez", "start": 0, "end": 5, "words": []}], monkeypatch)
     _clip_world(monkeypatch, [CLIP])
     asked = []
     monkeypatch.setattr(llm, "complete", lambda prompt, **k: asked.append(prompt) or {"shows": True})
     assets.run(store, p)
-    assert "illustrate" in asked[0] and "really show" not in asked[0]
-
-
-def test_a_search_with_nothing_fitting_borrows_from_the_films_other_searches(store, monkeypatch):
-    shots = [{"kind": "footage", "search": "ship", "start": 0, "end": 5, "words": []}, {"kind": "footage", "search": "unicorn factory", "start": 5, "end": 9, "words": []}]
-    p = film(store, shots, monkeypatch)
-    by_search = {"ship": [{**CLIP, "id": 1}, {**CLIP, "id": 2}], "unicorn factory": []}
-    _clip_world(monkeypatch, [])
-    monkeypatch.setattr(pixabay, "search", lambda q, per_page=10: by_search[q])
-    got = assets.run(store, p)
-    assert got["footage"] == 2 and got["replaced"] == 0
+    assert "Suez" in asked[0] and "another country" in asked[0] and "illustrat" not in asked[0]
 
 
 def test_a_photo_is_downloaded_with_its_credit(store, monkeypatch):

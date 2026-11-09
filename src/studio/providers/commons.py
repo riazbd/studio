@@ -11,16 +11,17 @@ API = "https://commons.wikimedia.org/w/api.php"
 HEADERS = {"User-Agent": "Studio/2.0 (documentary research; https://story.riaznur.com) python-requests"}  # Commons refuses plain clients with 429
 MIN_WIDTH = 1200
 WIDTH = 2200
-FREE = ("public domain", "pd", "cc0", "cc by", "cc-by", "attribution", "no restrictions")
-BAD = ("no derivatives", "-nd", "nc", "non-commercial")
+FREE = ("public domain", "pd", "cc0", "cc by", "cc-by", "attribution", "no restrictions", "ogl", "copyrighted free use")
+# share-alike carries its licence over to the film that uses the picture, so it is left out (research, 9 Nov 2026)
+BAD = ("no derivatives", "-nd", "nc", "non-commercial", "-sa", "share alike", "sharealike")
 
 
 def _plain(text: str) -> str:
     return html.unescape(re.sub(r"<[^>]+>", "", text or "")).strip()
 
 
-def choose(pages: list[dict]) -> list[dict]:
-    """The wide enough, landscape, freely licensed pictures, in the search's own order."""
+def choose(pages: list[dict], portrait: bool = False) -> list[dict]:
+    """The big enough, freely licensed pictures, in the search's own order: landscape, or any shape for a portrait."""
     out = []
     for p in pages:
         info = (p.get("imageinfo") or [{}])[0]
@@ -30,14 +31,14 @@ def choose(pages: list[dict]) -> list[dict]:
         if not any(f in low for f in FREE) or any(b in low for b in BAD):
             continue
         w, h = info.get("width", 0), info.get("height", 0)
-        if w < MIN_WIDTH or w <= h:
+        if (portrait and max(w, h) < MIN_WIDTH) or (not portrait and (w < MIN_WIDTH or w <= h)):
             continue
         artist = _plain((meta.get("Artist") or {}).get("value", ""))[:80]
         out.append({"title": p["title"], "credit": f"{artist or 'Wikimedia Commons'} / {licence}"})
     return out
 
 
-def find_all(search: str) -> list[dict]:
+def find_all(search: str, portrait: bool = False) -> list[dict]:
     """Candidates for a shot. A failed search means a different shot, never a stopped film."""
     try:
         r = requests.get(API, params={"action": "query", "format": "json", "generator": "search", "gsrsearch": f"filetype:bitmap {search}", "gsrnamespace": 6, "gsrlimit": 12,
@@ -46,7 +47,7 @@ def find_all(search: str) -> list[dict]:
         return []
     if r.status_code != 200:
         return []
-    return choose(sorted((r.json().get("query") or {}).get("pages", {}).values(), key=lambda p: p.get("index", 0)))
+    return choose(sorted((r.json().get("query") or {}).get("pages", {}).values(), key=lambda p: p.get("index", 0)), portrait)
 
 
 def download(title: str, path) -> bool:
