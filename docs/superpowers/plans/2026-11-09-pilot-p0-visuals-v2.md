@@ -27,6 +27,10 @@ Where they differ, the report wins: it is newer and measured.
   - Ruling: the band is 140–190 wpm (125–175 for chunks dense with numbers), widened to the measured range of the top channels.
   - Ruling: the style is "lively storyteller, brisk conversational pace", measured at 179 wpm.
   - Ruling: R24 text preparation (CAPS emphasis, `<short pause>`) is deferred.
+- Task 3 done (0768265).
+  - Ruling: the design tokens live in `reel.html`'s CSS rather than a separate `tokens.css`, because a single page is drawn.
+  - Ruling: the `icons` overlay is deferred, because no icon set is vendored yet.
+  - The `archive`, `portrait` and `paper` page kinds landed here, not in Task 4. Task 4 is now the asset side only.
 
 ## Global Constraints
 
