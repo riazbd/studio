@@ -39,7 +39,7 @@ def test_no_channel_is_named_in_the_engine(path):
         toml = d / "channel.toml"
         if toml.exists():
             assert d.name not in text, f"{path.name} names the channel {d.name}"
-            assert "UCV6vyhwchH" not in text
+            assert "UCdfXWMa4en8" not in text
 
 
 def test_only_settings_reads_secrets():
