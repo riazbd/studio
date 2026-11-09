@@ -202,7 +202,8 @@ def _footage(shot: dict, i: int, folder, used: set, others: list[str] = ()) -> b
 
 
 def _try_clips(shot: dict, i: int, folder, used: set, look, search: str) -> bool:
-    for clip in [c for c in _clips(search) if c["width"] > c.get("height", 0) and c["id"] not in used][:MAX_LOOKS]:
+    need = shot["end"] - shot["start"]  # a shorter clip would freeze on its last frame
+    for clip in [c for c in _clips(search) if c["width"] > c.get("height", 0) and c["id"] not in used and c.get("seconds", 0) >= need][:MAX_LOOKS]:
         if not _fetch_image(clip["thumb"], look) or not _shows(look, search, FOOTAGE_JUDGE.replace("{place}", shot.get("place") or "the story's country")):
             continue
         where = folder / f"clip_{i:03d}"

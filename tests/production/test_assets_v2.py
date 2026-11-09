@@ -54,3 +54,18 @@ def test_footage_never_borrows_another_shots_search(store, monkeypatch):
     monkeypatch.setattr(assets, "_map", lambda shot, i, folder: shot.update(plate="p") or True)
     assets.run(store, p)
     assert tried == ["London trading floor", "coffee mug"]
+
+
+def test_a_clip_shorter_than_its_state_is_never_used(tmp_path, monkeypatch):
+    """A short clip would freeze or, as in the first film, play backwards: the next clip is tried instead."""
+    from studio.providers import pixabay
+    clips = [{"id": 1, "width": 1920, "height": 1080, "seconds": 3, "thumb": "t", "url": "u", "author": "a"},
+             {"id": 2, "width": 1920, "height": 1080, "seconds": 12, "thumb": "t", "url": "u", "author": "b"}]
+    monkeypatch.setattr(pixabay, "search", lambda q, per_page=10: clips)
+    looked = []
+    monkeypatch.setattr(assets, "_fetch_image", lambda url, path: True)
+    monkeypatch.setattr(assets, "_shows", lambda path, wanted, prompt=None: True)
+    monkeypatch.setattr(assets, "_fetch_clip", lambda clip, where, seconds: looked.append(clip["id"]) or 150)
+    shot = {"kind": "footage", "search": "London street", "place": "London", "start": 0, "end": 5}
+    assert assets._footage(shot, 0, tmp_path, set())
+    assert looked == [2] and shot["clip_id"] == 2

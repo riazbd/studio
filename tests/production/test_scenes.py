@@ -1,0 +1,103 @@
+"""The v2 shot planner (research, 9 Nov 2026): 3-5 s states of an on-subject picture with information laid over it on
+the words it names. It replaces the planner that padded every long shot with generic stock (65% of the first film)."""
+import statistics
+
+from studio.production import scenes
+
+PACK = [{"id": "E1", "quote": "On 16 September 1992 the Bank of England raised its base rate from 10% to 12%, then promised 15%.", "source": "BBC", "url": "u"},
+        {"id": "E2", "quote": "George Soros made a profit of about $1 billion.", "source": "Economics Help", "url": "u"}]
+SCRIPT = {"title": "T", "chapters": [
+    {"title": "One", "sentences": [
+        {"text": "On 16 September 1992, Norman Lamont raised Britain's interest rate to 12% before lunch.", "sources": ["E1"]},
+        {"text": "But George Soros had already bet against the pound, and he was not alone in London that morning.", "sources": ["E2"]}]},
+    {"title": "Two", "sentences": [
+        {"text": "By evening the government gave up, and Soros walked away with about $1 billion in profit.", "sources": ["E2"]}]}]}
+
+
+def words_for(script, per=0.35):
+    out, t = [], 0.0
+    for c in script["chapters"]:
+        for s in c["sentences"]:
+            for w in s["text"].split():
+                out.append({"word": w, "start": round(t, 2), "end": round(t + per - 0.05, 2)})
+                t += per
+    return out, t
+
+
+WORDS, SECONDS = words_for(SCRIPT)
+
+
+def plan(beats, place="London"):
+    return scenes.build({"place": place, "beats": beats}, SCRIPT, PACK, WORDS, SECONDS)
+
+
+def test_a_beat_starts_on_the_first_of_its_own_words():
+    got = plan([{"sentence": 0, "from": "On 16 September", "base": {"kind": "archive", "entity": "Bank of England", "search": "Bank of England", "place": "London"}},
+                {"sentence": 1, "from": "George Soros had", "base": {"kind": "portrait", "entity": "George Soros", "place": "London"}}])
+    first = len(SCRIPT["chapters"][0]["sentences"][0]["text"].split())
+    assert got[0]["start"] == 0 and abs(got[1]["start"] - (first + 1) * 0.35) < 0.01
+
+
+def test_overlay_times_follow_the_words_they_name():
+    got = plan([{"sentence": 0, "from": "On", "base": {"kind": "archive", "entity": "Bank of England", "search": "Bank of England", "place": "London"},
+                 "overlays": [{"type": "label", "text": "16 September 1992", "on": "16 September 1992", "style": "date"}]}])
+    assert abs(got[0]["overlays"][0]["at"] - 1 * 0.35) < 0.01
+
+
+def test_no_generic_stock_padding_and_a_long_state_gets_labels_on_its_names_and_numbers():
+    got = plan([{"sentence": 0, "from": "On", "base": {"kind": "archive", "entity": "Bank of England", "search": "Bank of England", "place": "London"}}])
+    assert not any(s["kind"] == "footage" for s in got)
+    for s in got:
+        if s["end"] - s["start"] > 7:
+            times = [s["start"]] + sorted(o["at"] for o in s.get("overlays", [])) + [s["end"]]
+            assert max(b - a for a, b in zip(times, times[1:])) <= 5.0 + 1e-6
+
+
+def test_states_are_mostly_3_to_5_seconds():
+    beats = []
+    for i, c in enumerate([s for ch in SCRIPT["chapters"] for s in ch["sentences"]]):
+        w = c["text"].split()
+        for k in range(0, len(w), 9):
+            beats.append({"sentence": i, "from": " ".join(w[k:k + 2]), "base": {"kind": "archive", "entity": "London", "search": "London", "place": "London"}})
+    got = plan(beats)
+    assert 3.0 <= statistics.median(s["end"] - s["start"] for s in got) <= 5.0
+
+
+def test_a_tiny_beat_merges_into_the_one_before():
+    got = plan([{"sentence": 0, "from": "On", "base": {"kind": "archive", "entity": "A", "search": "A", "place": "London"}},
+                {"sentence": 0, "from": "16 September", "base": {"kind": "archive", "entity": "B", "search": "B", "place": "London"}}])
+    assert len(got) == 1 or got[0]["end"] - got[0]["start"] >= 2.5
+
+
+def test_footage_must_carry_the_storys_place():
+    got = plan([{"sentence": 1, "from": "But", "base": {"kind": "footage", "search": "Shanghai skyline"}}], place="")
+    assert all(s["kind"] != "footage" for s in got)
+    ok = plan([{"sentence": 1, "from": "But", "base": {"kind": "footage", "search": "London trading floor", "place": "London"}}])
+    assert any(s["kind"] == "footage" and s["place"] == "London" for s in ok)
+
+
+def test_a_chart_value_no_fact_holds_is_dropped_but_the_beat_stays():
+    got = plan([{"sentence": 0, "from": "On", "base": {"kind": "archive", "entity": "Bank of England", "search": "Bank of England", "place": "London"},
+                 "overlays": [{"type": "chart", "title": "Rates rose", "unit": "%", "on": "12%", "bars": [{"label": "Morning", "value": 10, "fact": "E1"}, {"label": "Noon", "value": 13, "fact": "E1"}]},
+                              {"type": "chart", "title": "Rate hit 15%", "unit": "%", "on": "12%", "bars": [{"label": "Morning", "value": 10, "fact": "E1"}, {"label": "Later", "value": 15, "fact": "E1"}]}]}])
+    charts = [o for s in got for o in s.get("overlays", []) if o["type"] == "chart"]
+    assert [c["title"] for c in charts] == ["Rate hit 15%"]
+
+
+def test_a_headline_quotes_its_fact_and_names_its_source():
+    got = plan([{"sentence": 2, "from": "By evening", "base": {"kind": "paper"},
+                 "overlays": [{"type": "headline", "fact": "E2", "mark": "a profit of about $1 billion", "on": "Soros walked"}]}])
+    h = [o for s in got for o in s.get("overlays", []) if o["type"] == "headline"][0]
+    assert h["source"] == "Economics Help" and "a profit of about $1 billion" in h["title"] and h["mark"] == "a profit of about $1 billion"
+
+
+def test_a_new_chapter_dissolves_in():
+    got = plan([{"sentence": 0, "from": "On", "base": {"kind": "map", "places": ["London"]}},
+                {"sentence": 2, "from": "By evening", "base": {"kind": "map", "places": ["London"]}}])
+    assert not got[0].get("dissolve") and got[-1].get("dissolve")
+
+
+def test_every_moment_is_covered_once_in_order():
+    got = plan([{"sentence": 1, "from": "But", "base": {"kind": "map", "places": ["London"]}}])
+    assert got[0]["start"] == 0 and got[-1]["end"] == SECONDS
+    assert all(a["end"] == b["start"] for a, b in zip(got, got[1:]))

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 from studio.packaging import package
-from studio.production import assets, check, render, shots, thumb, voice
+from studio.production import assets, check, render, scenes, thumb, voice
 from studio.publishing import approval
 from studio.writing import evidence, script
 
@@ -36,7 +36,7 @@ REGISTRY: dict[str, Format] = {
         Step("evidence", evidence.run),
         Step("script", script.run),
         Step("voice", voice.run),
-        Step("shots", shots.run),
+        Step("shots", scenes.run),  # v2 planner (research, 9 Nov 2026); shots.py keeps the shared helpers
         Step("assets", assets.run),
         Step("render", render.run, heavy=True),
         Step("thumb", thumb.run, heavy=True),  # draws in a browser, like the render

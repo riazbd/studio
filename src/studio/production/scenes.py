@@ -1,0 +1,279 @@
+"""What the screen shows, v2 (research, 9 Nov 2026). The measured top channels change the picture every 4-5 s, show the
+subject itself (this country, this person, this building) and lay the information over it as the narrator names it.
+
+A model proposes beats: a base picture of the subject plus overlays pinned to the words they name. Code times every beat
+and overlay from the voice's own word timings, refuses any number a cited fact does not hold, never pads with stock, and
+fills a long hold with labels of the names and numbers being spoken."""
+import re
+from difflib import SequenceMatcher
+
+from studio.core import jsonio
+from studio.core.errors import CheckFailed
+from studio.core.timing import ROUND, _flat, _tokens
+from studio.production import assets
+from studio.production.shots import _backed, _fact_id, chapter_starts
+from studio.core.timing import sentence_times
+from studio.providers import llm
+
+MODELS = ("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite")
+BASES = ("archive", "portrait", "map", "footage", "paper")
+OVERLAYS = ("label", "chart", "counter", "headline")
+MIN_STATE, LONG_STATE, MAX_GAP = 2.5, 7.0, 5.0
+MAX_LABEL = 40
+LEAD = 0.3  # an overlay with no word to land on arrives this long after its picture
+SCALE = re.compile(r"^(billion|million|trillion|percent|per)$", re.I)
+
+PROMPT = """You are the picture editor of a documentary YouTube channel about money and economics. The rules, measured from
+the best channels: the picture shows the subject itself (this person, this building, this city, this country), never a
+generic stand-in; something new arrives every 3 to 5 seconds; numbers, dates and names appear on screen as the narrator says them.
+
+Plan "beats" for the narration below. A beat starts at a word of a sentence and lasts until the next beat, so give a new
+beat about every 8 to 14 words. Each beat has:
+- "sentence": the sentence number; "from": the first 2 to 4 words of the beat, copied exactly from that sentence.
+- "base", one of:
+  {{"kind":"portrait","entity":"full name of a real person named in the narration","place":"their city"}}
+  {{"kind":"archive","entity":"a named building, institution, place or object","search":"words to find a real photograph of it","place":"its city or country"}}
+  {{"kind":"map","places":["named places"],"route":["from","to"]}}  (route optional; for where things are or move)
+  {{"kind":"footage","search":"2 to 4 words for real video of this place or activity","place":"the city or country it must show"}}
+  {{"kind":"paper"}}  (a plain ground, only under a headline or a chart)
+  Prefer portrait and archive. Footage only of the story's own place (a story in London shows London, never another city).
+- "overlays": 0 to 2 of:
+  {{"type":"label","text":"a date, name or amount, under 40 characters","on":"the exact words it names","style":"date|name|money"}}
+  {{"type":"chart","title":"the finding in words, e.g. Rates hit 15% in one day","unit":"%","on":"exact words","bars":[{{"label":"Morning","value":10,"fact":"E1"}}]}}  (2 to 5 bars, every value from its fact)
+  {{"type":"counter","number":"$1 billion","label":"a few words","fact":"E2","on":"exact words"}}
+  {{"type":"headline","fact":"E3","mark":"words copied exactly from that fact","on":"exact words"}}  (the source itself, for a claim that needs proof)
+Also give "place": the story's main city or country.
+Return JSON: {{"place":"...","beats":[{{"sentence":0,"from":"...","base":{{...}},"overlays":[...]}}]}}
+
+Facts:
+{facts}
+
+Sentences (number: text [fact ids]):
+{lines}"""
+
+
+def _token_times(script: dict, words: list[dict], seconds: float) -> tuple[list[list[str]], list[list[float]]]:
+    """Every script word's start time, aligned to what the voice was heard to say; unmatched words are interpolated."""
+    per = [_tokens(s["text"]) or ["x"] for s in _flat(script)]
+    flat = [t for p in per for t in p]
+    heard = [ROUND.sub("", w["word"].lower()) for w in words]
+    anchors = []
+    for a, b, n in SequenceMatcher(None, flat, heard, autojunk=False).get_matching_blocks():
+        anchors += [(a + k, words[b + k]["start"]) for k in range(n)]
+    anchors = anchors or [(0, 0.0)]
+
+    def at(i: int) -> float:
+        lo = max((x for x in anchors if x[0] <= i), default=(0, 0.0))
+        hi = min((x for x in anchors if x[0] >= i), default=(len(flat), seconds))
+        return lo[1] if hi[0] == lo[0] else lo[1] + (hi[1] - lo[1]) * (i - lo[0]) / (hi[0] - lo[0])
+    times, k = [], 0
+    for p in per:
+        times.append([round(at(k + j), 3) for j in range(len(p))])
+        k += len(p)
+    times[0][0] = 0.0
+    return per, times
+
+
+def _find(phrase: str, tokens: list[str]) -> int | None:
+    want = _tokens(str(phrase or ""))
+    if not want:
+        return None
+    for i in range(len(tokens) - len(want) + 1):
+        if tokens[i:i + len(want)] == want:
+            return i
+    for i, t in enumerate(tokens):
+        if t == want[0]:
+            return i
+    return None
+
+
+def _base(raw, place: str) -> dict | None:
+    if not isinstance(raw, dict) or raw.get("kind") not in BASES:
+        return None
+    b = {k: v for k, v in raw.items() if k in ("kind", "entity", "search", "place", "places", "route")}
+    if b["kind"] == "footage":
+        b["place"] = b.get("place") or place
+        if not b.get("search") or not b["place"]:
+            return None
+    if b["kind"] == "portrait" and not b.get("entity"):
+        return None
+    if b["kind"] == "archive":
+        b["search"] = b.get("search") or b.get("entity")
+        if not b["search"]:
+            return None
+    if b["kind"] == "map" and not b.get("places"):
+        return None
+    return b
+
+
+def _in_words(text: str, pack: list[dict], sentence: str) -> bool:
+    """A number on screen must be said in the sentence or held by a fact."""
+    held = sentence + " " + " ".join(e["quote"] for e in pack)
+    return _backed(text, {"quote": held})
+
+
+def _overlay(raw, pack: list[dict], sentence: str) -> dict | None:
+    facts = {e["id"]: e for e in pack}
+    if not isinstance(raw, dict) or raw.get("type") not in OVERLAYS:
+        return None
+    kind = raw["type"]
+    if kind == "label":
+        text = " ".join(str(raw.get("text", "")).split())
+        if not text or len(text) > MAX_LABEL or not _in_words(text, pack, sentence):
+            return None
+        return {"type": "label", "text": text, "style": raw.get("style") if raw.get("style") in ("date", "name", "money") else "name", "on": raw.get("on")}
+    if kind == "chart":
+        bars = raw.get("bars") or []
+        if not 1 <= len(bars) <= 5:
+            return None
+        for b in bars:
+            fact = facts.get(_fact_id(b.get("fact"), pack))
+            if not isinstance(b.get("value"), (int, float)) or not _backed(b["value"], fact):
+                return None
+        return {"type": "chart", "title": str(raw.get("title", ""))[:60], "unit": str(raw.get("unit", "")), "on": raw.get("on"),
+                "bars": [{"label": str(b.get("label", ""))[:16], "value": b["value"]} for b in bars]}
+    if kind == "counter":
+        fact = facts.get(_fact_id(raw.get("fact"), pack))
+        number = str(raw.get("number", ""))
+        if not number or not _backed(number, fact):
+            return None
+        m = re.search(r"\d[\d,.]*", number)
+        value = float(m.group().replace(",", "")) if m else None
+        unit = number.replace(m.group(), "", 1).strip() if m else ""
+        unit = (unit[0] + unit[1:].strip()) if unit[:1] in "$£€" else unit
+        return {"type": "counter", "number": number, "value": value, "unit": unit, "label": str(raw.get("label", ""))[:40], "on": raw.get("on")}
+    fact = facts.get(_fact_id(raw.get("fact"), pack))
+    mark = str(raw.get("mark", ""))
+    if not fact or not mark or mark not in fact["quote"]:
+        return None
+    q, i = fact["quote"], fact["quote"].index(mark)
+    lo, hi = max(0, i - 60), min(len(q), i + len(mark) + 60)
+    lo = q.rfind(" ", 0, lo) + 1 if lo else 0
+    hi = q.find(" ", hi) if hi < len(q) and q.find(" ", hi) != -1 else len(q)
+    title = ("…" if lo else "") + q[lo:hi].strip() + ("…" if hi < len(q) else "")
+    return {"type": "headline", "source": fact.get("source", ""), "title": title, "mark": mark, "on": raw.get("on")}
+
+
+def _spoken(script: dict, per: list[list[str]], times: list[list[float]]) -> list[tuple[float, str, str]]:
+    """(time, text, style) of each name and number the narrator says: what a long hold can show as it is said."""
+    out = []
+    for si, s in enumerate(_flat(script)):
+        raw = s["text"].split()
+        if len(raw) != len(per[si]):
+            continue
+        for j, w in enumerate(raw):
+            word = w.strip(".,;:!?\"'()")
+            if re.search(r"\d", word):
+                text = word + (" " + raw[j + 1].strip(".,;:!?\"'()") if j + 1 < len(raw) and SCALE.match(raw[j + 1].strip(".,;:!?")) else "")
+                style = "money" if re.search(r"[$£€]|billion|million", text) else "date" if re.fullmatch(r"(1[5-9]|20)\d\d", word) else "name"
+                out.append((times[si][j], text, style))
+            elif j and word[:1].isupper() and len(word) > 2 and word.isalpha():
+                out.append((times[si][j], word, "name"))
+    return out
+
+
+def _fill(states: list[dict], spoken: list[tuple[float, str, str]]) -> list[dict]:
+    """A hold longer than the eye wants gets the names and numbers said during it; with none to show, it is cut in two."""
+    out = []
+    queue = list(states)
+    while queue:
+        s = queue.pop(0)
+        if s["end"] - s["start"] <= LONG_STATE:
+            out.append(s)
+            continue
+        marks = lambda: [s["start"]] + sorted(o["at"] for o in s["overlays"]) + [s["end"]]
+        while True:
+            m = marks()
+            gaps = [(b - a, a, b) for a, b in zip(m, m[1:])]
+            size, a, b = max(gaps)
+            if size <= MAX_GAP:
+                out.append(s)
+                break
+            shown = {o.get("text") for o in s["overlays"]}
+            cand = [x for x in spoken if a + 0.8 < x[0] < b - 0.8 and x[1] not in shown]
+            if cand:
+                t, text, style = min(cand, key=lambda x: abs(x[0] - (a + b) / 2))
+                s["overlays"].append({"type": "label", "text": text, "style": style, "at": t, "place": "bl"})
+                continue
+            cut = round((a + b) / 2, 3)
+            first = {**s, "end": cut, "overlays": [o for o in s["overlays"] if o["at"] < cut]}
+            second = {**s, "start": cut, "dissolve": False, "pan": -s.get("pan", 1), "overlays": [o for o in s["overlays"] if o["at"] >= cut]}
+            queue[:0] = [first, second]
+            break
+    return out
+
+
+def build(reply: dict, script: dict, pack: list[dict], words: list[dict], seconds: float) -> list[dict]:
+    sentences = _flat(script)
+    per, times = _token_times(script, words, seconds)
+    place = str((reply or {}).get("place") or "")
+    beats = []
+    for raw in (reply or {}).get("beats", []):
+        si = raw.get("sentence") if isinstance(raw, dict) else None
+        if not isinstance(si, int) or not 0 <= si < len(sentences):
+            continue
+        j = _find(raw.get("from"), per[si])
+        start = times[si][j if j is not None else 0]
+        base = _base(raw.get("base"), place) or assets.instead({"place": place, "entity": sentences[si]["text"][:40]})
+        overlays = []
+        for o in raw.get("overlays") or []:
+            ov = _overlay(o, pack, sentences[si]["text"])
+            if ov:
+                k = _find(ov.pop("on", None), per[si])
+                ov["at"] = times[si][k] if k is not None else start + LEAD
+                overlays.append(ov)
+        beats.append({**base, "start": start, "overlays": overlays + base.pop("overlays", [])})
+    beats.sort(key=lambda b: b["start"])
+    if not beats or beats[0]["start"] > 0:
+        beats.insert(0, {**assets.instead({"place": place, "entity": script.get("title", "")}), "start": 0.0, "overlays": []})
+    beats[0]["start"] = 0.0
+    states = []
+    for i, b in enumerate(beats):
+        end = beats[i + 1]["start"] if i + 1 < len(beats) else seconds
+        if end - b["start"] <= 0:
+            continue
+        states.append({**b, "end": end})
+    merged = []
+    for s in states:
+        if merged and s["end"] - s["start"] < MIN_STATE:
+            merged[-1]["end"] = s["end"]
+            merged[-1]["overlays"] += s["overlays"]
+        else:
+            merged.append(s)
+    if len(merged) > 1 and merged[0]["end"] - merged[0]["start"] < MIN_STATE:
+        merged[1]["start"] = 0.0
+        merged[1]["overlays"] = merged[0]["overlays"] + merged[1]["overlays"]
+        merged.pop(0)
+    for s in merged:
+        s["overlays"] = [o for o in s["overlays"] if s["start"] <= o["at"] < s["end"]]
+        s.setdefault("pan", 1)
+        s["words"] = []
+    out = _fill(merged, _spoken(script, per, times))
+    firsts, k = [], 0
+    for c in script["chapters"]:
+        firsts.append(times[k][0])
+        k += len(c["sentences"])
+    for s in out:
+        s["dissolve"] = any(abs(s["start"] - f) < 1e-6 or (s["start"] > f and not any(f < x["start"] < s["start"] for x in out)) for f in firsts[1:])
+    for a, b in zip(out, out[1:]):
+        b["pan"] = -a["pan"] if b.get("kind") == a.get("kind") else b["pan"]
+    return out
+
+
+def run(store, p) -> dict:
+    wd = store.workdir(p)
+    script = jsonio.read(wd / "script.json", None)
+    pack = jsonio.read(wd / "evidence.json", None)
+    voice = jsonio.read(wd / "audio" / "words.json", None)
+    if not script or not pack or not voice:
+        raise CheckFailed("the script, evidence or word timing is missing")
+    lines = "\n".join(f'{i}: {s["text"]} [{",".join(s.get("sources", []))}]' for i, s in enumerate(_flat(script)))
+    facts = "\n".join(f'{e["id"]}: {e["quote"]}' for e in pack)
+    reply = llm.complete(PROMPT.format(facts=facts, lines=lines), json_schema={}, temperature=0.4, models=MODELS)
+    planned = build(reply if isinstance(reply, dict) else {}, script, pack, voice["words"], voice["seconds"])
+    times = sentence_times(script, voice["words"], voice["seconds"])
+    jsonio.write(wd / "shots.json", {"seconds": voice["seconds"], "chapters": chapter_starts(script, times), "shots": planned})
+    kinds = {}
+    for s in planned:
+        kinds[s["kind"]] = kinds.get(s["kind"], 0) + 1
+    return {"shots": len(planned), "kinds": kinds}
