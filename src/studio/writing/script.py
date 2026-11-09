@@ -12,10 +12,12 @@ from studio.writing import verify
 MODELS = ("gemini-3.8-flash", "gemini-3.6-flash")  # 20 requests a day each
 TRIES = 3
 MIN_WORDS = 1800  # about 11.5 minutes spoken: the research (Nov 2026) puts explainers at 12-20 minutes, top channels at 17-19
-SCHEMA = {"type": "object", "properties": {"title": {"type": "string"}, "chapters": {"type": "array", "items": {"type": "object", "properties": {
+BEATS = {"type": "object", "properties": {k: {"type": "string"} for k in ("people", "moment", "question", "turn", "ordinary_people", "ledger")},
+         "required": ["people", "moment", "question", "turn", "ordinary_people", "ledger"]}
+SCHEMA = {"type": "object", "propertyOrdering": ["beats", "title", "chapters"], "properties": {"beats": BEATS, "title": {"type": "string"}, "chapters": {"type": "array", "items": {"type": "object", "properties": {
     "title": {"type": "string"}, "sentences": {"type": "array", "items": {"type": "object", "properties": {
         "text": {"type": "string"}, "sources": {"type": "array", "items": {"type": "string"}}}, "required": ["text", "sources"]}}},
-    "required": ["title", "sentences"]}}}, "required": ["title", "chapters"]}
+    "required": ["title", "sentences"]}}}, "required": ["beats", "title", "chapters"]}
 DOUBT = {"type": "object", "properties": {"unsupported": {"type": "array", "items": {"type": "object", "properties": {
     "sentence": {"type": "string"}, "why": {"type": "string"}}, "required": ["sentence", "why"]}}}, "required": ["unsupported"]}
 
@@ -31,6 +33,17 @@ You are a sharp friend telling a story you can't wait to tell, not an encycloped
 - Short spoken sentences, about 15 words. Everyday words. No technical classes, exact clock times, unit conversions or lists of names, unless one is the point.
 - No filler: never "in this video", "let's dive in", or "buckle up".
 - Explain what happened and why. Never advise the viewer what to buy, sell, invest in or do with their money, and never speak as a financial expert or adviser.
+Before writing a sentence, settle the story in "beats" (9 November 2026: a film that skipped this read like an encyclopedia):
+- people: the 2 to 4 people at the centre, from the facts. Name them in the first 90 seconds and keep them in the story; the
+  person who did the most must never wait until the last chapter.
+- moment: the single moment with the highest stakes. The film opens there, on a person and a number.
+- question: the one question the film answers, asked within the first 30 seconds.
+- turn: what the viewer will not expect, revealed late.
+- ordinary_people: what it meant for ordinary people (prices, mortgages, jobs, savings), if the facts say so. Explain it; never advise.
+- ledger: who won and who lost, with figures from the facts.
+Then write. After every general statement, the next sentence gives the number, event or person that proves it. The last
+chapter answers the question, shows the turn and settles the ledger of who won and who lost. End on that, never on a summary
+of what was already said.
 Length: 1,900 to 2,400 words in 6 to 8 chapters. Never pad: every sentence must earn its place.
 
 Rules that a program will check:
@@ -40,7 +53,7 @@ Rules that a program will check:
 - Tell it in your own spoken words: never paste a fact's sentence as it stands. No brackets.
 - A sentence with no source may only tell the story, explain, or ask a question, with no new facts or numbers in it.
 
-Return JSON: {{"title": "...", "chapters": [{{"title": "...", "sentences": [{{"text": "...", "sources": ["E1"]}}]}}]}}
+Return JSON: {{"beats": {{"people": "...", "moment": "...", "question": "...", "turn": "...", "ordinary_people": "...", "ledger": "..."}}, "title": "...", "chapters": [{{"title": "...", "sentences": [{{"text": "...", "sources": ["E1"]}}]}}]}}
 
 Facts:
 {facts}
