@@ -165,7 +165,8 @@ def _limited(e) -> bool:
     return isinstance(e, QuotaExhausted) or " 429" in str(e)
 
 
-def complete(prompt: str, *, json_schema: dict | None = None, image_paths=(), temperature: float = 0.8, models=None, other_family: bool = False):
+def complete(prompt: str, *, json_schema: dict | None = None, image_paths=(), temperature: float = 0.8, models=None, other_family: bool = False,
+             fallback: bool = True):
     """Returns text, or parsed JSON when json_schema is given (the schema is descriptive; prompts carry the shape).
     models picks which Gemini models to spend: each has its own small daily limit, so routine work asks for the plentiful one.
     Writing: Gemini, Gemma, the free tiers, Cloudflare. A check (other_family): Cloudflare's gpt-oss, the same model on the
@@ -212,6 +213,10 @@ def complete(prompt: str, *, json_schema: dict | None = None, image_paths=(), te
                     raise LLMError(f"cloudflare: {e}") from e
                 time.sleep(min(60, 8 * (attempt + 1)))
 
+    if not fallback:  # the writer: a lesser model wrote a 256-word film (9 Nov 2026); like the voice, it waits for Gemini
+        if any(_limited(e) for e in failures) or not failures:
+            raise QuotaExhausted(f"the writer's Gemini models are out of allowance or busy: {failures[-1] if failures else 'no key'}")
+        raise LLMError(f"the writer's Gemini models failed: {failures[-1]}")
     stages = [cloudflare, free] + ([gemma] if google else []) if other_family else ([gemma] if google else []) + [free, cloudflare]
     for stage in stages:
         try:

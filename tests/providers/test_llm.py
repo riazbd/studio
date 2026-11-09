@@ -188,3 +188,24 @@ def test_every_google_key_in_env_is_read_in_turn(rt, monkeypatch, tmp_path):
         return _R(429) if headers["x-goog-api-key"] != "e" else _gemini_reply("from e")
     monkeypatch.setattr(llm.requests, "post", post)
     assert llm.complete("x", models=["gemini-3.8-flash"]) == "from e" and used == ["a", "b", "c", "e"]
+
+
+def test_the_writer_never_falls_below_gemini_it_waits(rt, monkeypatch):
+    """9 Nov 2026: with Gemini busy, a lesser model wrote a 256-word film. Like the voice, the writer waits instead."""
+    from studio.core.errors import QuotaExhausted
+    from studio.core.settings import Settings as Config
+    rt.set(cfg=Config(gemini_key="g", cf_account="a", cf_token="t", data_dir=rt.cfg().data_dir), ledger=rt.ledger())
+    monkeypatch.setattr(llm.time, "sleep", lambda s: None)
+
+    def gem(*a):
+        raise llm._Retryable("gemini 429 per day")
+    monkeypatch.setattr(llm, "_gemini", gem)
+    monkeypatch.setattr(llm, "_cloudflare", lambda *a: (_ for _ in ()).throw(AssertionError("no lesser writer")))
+    with pytest.raises(QuotaExhausted):
+        llm.complete("TASK: x", fallback=False)
+
+
+def test_the_writer_asks_the_model_that_writes_full_length_first():
+    """Measured 9 Nov 2026 on the same prompt: gemini-3.6-flash wrote 2,050 words, gemini-3.8-flash 231."""
+    from studio.writing import script
+    assert script.MODELS[0] == "gemini-3.6-flash"

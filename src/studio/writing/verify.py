@@ -26,7 +26,7 @@ def _names(text: str) -> list[str]:
         while words and words[0] in COMMON:
             words = words[1:]
         if words:
-            out.append(" ".join(words))
+            out.append(re.sub(r"['’]s$", "", " ".join(words)))  # "Soros's" is Soros
     return out
 
 

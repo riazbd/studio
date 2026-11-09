@@ -9,7 +9,7 @@ from studio.core.errors import CheckFailed, LLMError
 from studio.providers import llm
 from studio.writing import gates, verify
 
-MODELS = ("gemini-3.8-flash", "gemini-3.6-flash")  # 20 requests a day each
+MODELS = ("gemini-3.6-flash", "gemini-3.8-flash")  # same prompt, 9 Nov 2026: 3.6 wrote 2,050 words, 3.8 wrote 231
 TRIES = 3
 MIN_WORDS = 1800  # about 11.5 minutes spoken: the research (Nov 2026) puts explainers at 12-20 minutes, top channels at 17-19
 BEATS = {"type": "object", "properties": {k: {"type": "string"} for k in ("people", "moment", "question", "turn", "ordinary_people", "ledger")},
@@ -256,7 +256,7 @@ def write(topic: dict, pack: list[dict], log=None, avoid: list[str] = ()) -> tup
     fixes, draft, hard, doubts = "", None, [], []
     habit = ("\nEarlier films on this channel already used these phrases; say it differently this time: " + "; ".join(f'"{x}"' for x in avoid) + "\n") if avoid else ""
     for attempt in range(1, TRIES + 1):
-        draft = llm.complete(PROMPT.format(name=topic["name"], angle=angle, facts=facts, fixes=habit + fixes), json_schema=SCHEMA, temperature=0.8, models=MODELS)
+        draft = llm.complete(PROMPT.format(name=topic["name"], angle=angle, facts=facts, fixes=habit + fixes), json_schema=SCHEMA, temperature=0.8, models=MODELS, fallback=False)
         hard, doubts = _review(draft, pack, topic)
         problems = hard or [f'"{d["sentence"]}": {d.get("why", "")}' for d in doubts]
         if log:

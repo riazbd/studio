@@ -303,3 +303,10 @@ def test_the_film_opens_on_something_concrete_and_never_on_a_greeting():
     sharp = {"chapters": [{"sentences": [{"text": "On 16 September 1992, Britain lost a fight with the markets."}]}]}
     named = {"chapters": [{"sentences": [{"text": "The Bank of England ran out of options."}]}]}
     assert len(script.opening(vague)) == 2 and script.opening(sharp) == [] and script.opening(named) == []
+
+
+def test_a_possessive_is_the_same_name():
+    """9 Nov 2026: "Soros's bet" was flagged as a name in no fact, though Soros was in the facts; drafts were rewritten for nothing."""
+    ev = EV + [{"id": "E9", "quote": "George Soros made a profit of about $1 billion.", "url": "u", "source": "s"}]
+    assert verify.check(doc(line("Soros's bet paid off.", "E9")), ev) == []
+    assert verify.check(doc(line("George Soros’s bet paid off.", "E9")), ev) == []
