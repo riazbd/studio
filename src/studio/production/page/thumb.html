@@ -22,9 +22,9 @@ html,body{margin:0;width:1920px;height:1080px;overflow:hidden;background:#0b1f3a
 .num{position:absolute;font-family:Barlow;font-weight:800;color:#f2a31c;-webkit-text-stroke:14px #111;paint-order:stroke fill;line-height:.9;white-space:nowrap;text-shadow:0 .05em .15em rgba(0,0,0,.5)}
 .tag{position:absolute;top:36px;font-family:Barlow;font-weight:800;font-size:120px;line-height:1;background:#111;color:#fff;padding:.02em .18em;box-shadow:0 .08em .25em rgba(0,0,0,.45)}
 .divider{position:absolute;top:-40px;bottom:-40px;left:50%;width:16px;background:#fff;transform:translateX(-50%) rotate(4deg);box-shadow:0 0 30px rgba(0,0,0,.6)}
-.axis{position:absolute;font-family:Barlow;font-weight:700;font-size:64px;color:#fff;text-shadow:0 3px 12px rgba(0,0,0,.8)}
+.axis{position:absolute;font-family:Barlow;font-weight:700;font-size:64px;color:#fff;white-space:nowrap;text-shadow:0 3px 12px rgba(0,0,0,.8)}
 .logo{position:absolute;top:56px;width:170px;height:170px}
-.logo.right{right:56px}.logo.low{left:56px;top:auto;bottom:56px}
+.logo.right{right:56px}.logo.left{left:56px}.logo.low{left:56px;top:auto;bottom:56px}
 </style></head>
 <body>
 <script>
@@ -78,7 +78,7 @@ function chart() {
   if (D.bg) { const i = img(D.bg, L, 'cover'); i.style.filter = 'blur(14px) brightness(.45) saturate(.8)'; i.style.transform = 'scale(1.08)'; wait(i); }
   else L.style.background = 'radial-gradient(ellipse at 70% 60%,#17345e 0%,#0b1f3a 70%)';
   const vals = D.chart.bars.map(b => b.value), lo = Math.min(...vals), hi = Math.max(...vals), span = (hi - lo) || 1;
-  const box = D.side === 'tr' ? [140, 1000, 300, 940] : [1000, 1780, 300, 940];  // beside the words, never under them
+  const box = D.side === 'tr' ? [140, 1000, 300, 860] : [1000, 1700, 300, 860];  // beside the words, never under them, clear of the timestamp
   const pts = vals.map((v, k) => [box[0] + (box[1] - box[0]) * k / (vals.length - 1), box[3] - (box[3] - box[2]) * (v - lo) / span]);
   const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg');
   svg.setAttribute('width', 1920); svg.setAttribute('height', 1080); svg.style.cssText = 'position:absolute;left:0;top:0'; L.appendChild(svg);
@@ -93,21 +93,21 @@ function chart() {
   const end = pts[pts.length - 1], dot = document.createElementNS(ns, 'circle');
   Object.entries({ cx: end[0], cy: end[1], r: 34, fill: colour, stroke: '#fff', 'stroke-width': 10 }).forEach(([a, b]) => dot.setAttribute(a, b)); svg.appendChild(dot);
   const first = el('div', 'axis', L, D.chart.bars[0].label), last = el('div', 'axis', L, D.chart.bars[vals.length - 1].label);
-  first.style.left = (box[0] - 20) + 'px'; first.style.top = '985px'; last.style.left = (box[1] - 120) + 'px'; last.style.top = '985px';
+  first.style.left = (box[0] - 20) + 'px'; first.style.top = '895px'; last.style.right = (1920 - box[1] - 60) + 'px'; last.style.top = '895px';
   if (D.chart.end) { const t = el('div', 'num', L, D.chart.end); t.style.fontSize = '170px'; t.style.webkitTextStrokeWidth = '10px';
     t.style.right = (1920 - end[0] + 70) + 'px'; t.style.top = Math.min(Math.max(end[1] - 120, 40), 820) + 'px'; t.style.color = falls ? '#fff' : '#f2a31c'; }
 }
 
 function number() {
   const L = layer();
-  if (D.bg) { const i = img(D.bg, L, 'cover'); i.style.filter = 'brightness(.72) saturate(.9) contrast(1.1)'; wait(i); }
+  if (D.bg) { const i = img(D.bg, L, 'cover'); i.style.filter = D.plate ? 'brightness(1.6) contrast(1.05) saturate(1.3)' : 'brightness(.72) saturate(.9) contrast(1.1)'; wait(i); }
   else L.style.background = '#0b1f3a';
   const n = el('div', 'num', L, D.number); n.style.fontSize = '400px'; n.style.right = '90px'; n.style.top = D.side === 'tr' ? '470px' : '120px';
 }
 
 ({ photo, split, map, chart, number })[D.family]();
-// The logo: never on the words, the pin, or the timestamp.
-if (D.logo) { const g = el('img', 'logo ' + (D.side === 'tr' ? 'low' : 'right')); g.src = D.logo; wait(g); }
+// The logo: never on the words, the pin, the big number, or the timestamp.
+if (D.logo) { const g = el('img', 'logo ' + (D.side === 'tr' ? 'low' : D.family === 'number' && D.number ? 'left' : 'right')); g.src = D.logo; wait(g); }
 
 // The words: one box a line, the stressed word in red inside its line, as large as fits the space the layout leaves.
 const W = el('div', 'words ' + D.side);

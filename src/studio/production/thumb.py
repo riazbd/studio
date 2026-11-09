@@ -137,7 +137,11 @@ def design(raw: dict, mats: dict, pack: list[dict], title: str) -> dict | None:
         c = use[kinds.index("chart")]
         d.update(chart={"bars": c["bars"], "end": fmt(c["bars"][-1]["value"], c["unit"])}, bg=photos[0]["path"] if photos else None)
     elif d["family"] == "number" and "stat" in kinds:
-        d.update(number=use[kinds.index("stat")]["number"], bg=photos[0]["path"] if photos else None)
+        # a number on a flat colour looks unfinished: behind it a photo, else the film's own map, else no such design
+        plate = next((m for m in mats.values() if m["kind"] == "map"), None)
+        if not photos and not plate:
+            return None
+        d.update(number=use[kinds.index("stat")]["number"], bg=photos[0]["path"] if photos else plate["path"], plate=not photos)
     else:
         return None
     return d

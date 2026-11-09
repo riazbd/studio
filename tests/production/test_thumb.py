@@ -143,3 +143,20 @@ def test_a_missing_script_stops_the_step(store):
     p = store.create("a-film", TOPIC, "T")
     with pytest.raises(Exception):
         thumb.run(store, p)
+
+
+def test_a_big_number_without_a_photo_stands_on_the_films_map_not_on_an_empty_colour(store):
+    """The first film had no photos: its number thumbnail was a flat colour, and the judge still ranked it first."""
+    _, wd = film(store)
+    Image.new("RGB", (1920, 1080), "#224466").save(wd / "assets" / "m0.jpg")
+    shots = [{"kind": "map", "plate": "assets/m0.jpg", "view": {"z": 5, "x0": 1, "y0": 1, "cx": 2, "cy": 2, "s0": 1, "s1": 1},
+              "labels": [{"name": "London", "lon": 0, "lat": 51}]}, {"kind": "stat", "number": "15%", "label": "rates"}]
+    m = {x["id"]: x for x in thumb.material({"shots": shots}, wd)}
+    d = thumb.design({"layout": "number", "use": ["S1"], "words": "RATES HIT"}, m, PACK, "T")
+    assert d["bg"] == "assets/m0.jpg" and d["plate"]
+
+
+def test_a_big_number_with_no_picture_at_all_is_not_a_design(store):
+    _, wd = film(store)
+    m = {x["id"]: x for x in thumb.material({"shots": [{"kind": "stat", "number": "15%", "label": "rates"}]}, wd)}
+    assert thumb.design({"layout": "number", "use": ["S1"], "words": "RATES HIT"}, m, PACK, "T") is None
