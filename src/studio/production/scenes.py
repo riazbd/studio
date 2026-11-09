@@ -1,54 +1,57 @@
-"""What the screen shows, v2 (research, 9 Nov 2026). The measured top channels change the picture every 4-5 s, show the
-subject itself (this country, this person, this building) and lay the information over it as the narrator names it.
+"""What the screen shows (visuals v3, 10 Nov 2026). The measured top channels change the picture every 4-5 s and put
+numbers, dates and names on screen as the narrator says them. Eight pilots of searched pictures went wrong in eight new
+ways, so the picture is now drawn from the film's own facts (kinds.py), except people, who are their editors' choice.
 
-A model proposes beats: a base picture of the subject plus overlays pinned to the words they name. Code times every beat
-and overlay from the voice's own word timings, refuses any number a cited fact does not hold, never pads with stock, and
-fills a long hold with labels of the names and numbers being spoken."""
+A model proposes beats: a scene plus overlays pinned to the words they name. Code checks every scene against the facts,
+times every beat, overlay and timed part from the voice's own word timings, and applies the rules the pilots taught."""
 import re
 from difflib import SequenceMatcher
 
 from studio.core import jsonio
 from studio.core.errors import CheckFailed
 from studio.core.timing import ROUND, _flat, _tokens
-from studio.production import assets
+from studio.production import assets, icons, kinds
 from studio.production.shots import _backed, _fact_id, chapter_starts
 from studio.core.timing import people as timing_people
 from studio.core.timing import sentence_times
 from studio.providers import llm
 
 MODELS = ("gemini-3.6-flash", "gemini-3.8-flash", "gemini-3.5-flash-lite")  # 3.6 first: 3.8 is often 503 and writes less
-BASES = ("archive", "portrait", "map", "footage", "paper")
 OVERLAYS = ("label", "chart", "counter", "headline")
 MIN_STATE, LONG_STATE, MAX_GAP = 2.5, 5.0, 4.0  # the pilots changed 7.7 and 10.5 times a minute; the measured channels 13-15
-PHOTOS = ("archive", "portrait", "footage")  # kinds where a cut brings a new picture (a second photo of the same subject)
+PHOTOS = ("portrait",)  # a long portrait is cut in two; drawn scenes animate through their length
 MAX_LABEL = 40
 HEADLINE_EVERY = 15.0  # seconds between two headlines at least: the fourth pilot showed six in a minute, a wall of reading
 LEAD = 0.3  # an overlay with no word to land on arrives this long after its picture
 SCALE = re.compile(r"^(billion|million|trillion|percent|per)$", re.I)
 
-PROMPT = """You are the picture editor of a documentary YouTube channel about money and economics. The rules, measured from
-the best channels: the picture shows the subject itself (this person, this building, this city, this country), never a
-generic stand-in; something new arrives every 3 to 5 seconds; numbers, dates and names appear on screen as the narrator says them.
+PROMPT = """You are the motion designer of a documentary YouTube channel about money and economics. The picture is a
+drawing of the idea being said, made from the facts: a map, a chart, a counter, a timeline, money flowing, a quote from
+the source. Real photographs only of people the narration names. Something new arrives every 3 to 4 seconds, and every
+number, date and name appears as the narrator says it.
 
-Plan "beats" for the narration below. A beat starts at a word of a sentence and lasts until the next beat, so give a new
-beat about every 7 to 11 words (3 to 4 seconds of speech). Never the same base twice in a row. Each beat has:
+Plan "beats" for the narration below. A beat starts at a word of a sentence and lasts until the next beat: a new beat
+about every 7 to 11 words. Never the same kind twice in a row; use many kinds. Each beat has:
 - "sentence": the sentence number; "from": the first 2 to 4 words of the beat, copied exactly from that sentence.
-- "base", one of:
-  {{"kind":"portrait","entity":"full name of a real person named in the narration","place":"their city"}}
-  {{"kind":"archive","entity":"a named building, institution, place or object","search":"words to find a real photograph of it","place":"its city or country"}}
-  {{"kind":"map","places":["named places"],"route":["from","to"]}}  (route optional; the places' countries light up by themselves; only places the story is about)
-  {{"kind":"paper"}}  (a plain ground, only under a headline or a chart)
-  Prefer portrait and archive: real photographs and engravings of the subject itself, of its time when the story is historical.
-- "overlays": 0 to 2 of:
-  {{"type":"label","text":"a date, name or amount, under 40 characters","on":"the exact words it names","style":"date|name|money"}}
-  {{"type":"chart","title":"the finding in words, e.g. Rates hit 15% in one day","unit":"%","on":"exact words","bars":[{{"label":"Morning","value":10,"fact":"E1"}}]}}  (2 to 5 bars, every value from its fact)
-  {{"type":"counter","number":"$1 billion","label":"a few words","fact":"E2","on":"exact words"}}
-  {{"type":"headline","fact":"E3","mark":"words copied exactly from that fact","on":"exact words"}}  (the source itself, for a claim that needs proof)
-Put the numbers on screen: every amount, rate or date the narrator says that a fact holds becomes a counter, a chart
-(when two or more values compare: before and after, one country against another) or a label. Most beats carry an overlay.
-A headline for each claim a viewer might doubt.
+- "scene", one of:
+  {{"kind":"portrait","entity":"full name of a person the narration names"}}
+  {{"kind":"map","places":["places the story is about"],"route":["from","to"]}}  (route optional; their countries light up)
+  {{"kind":"counter","number":"$24 billion","label":"what it counts","fact":"E2"}}
+  {{"kind":"bars","title":"the finding, e.g. Rates jumped in a day","unit":"%","bars":[{{"label":"Morning","value":10,"fact":"E1"}}]}}  (2 to 5 bars)
+  {{"kind":"ranking","title":"...","unit":"...","items":[{{"label":"...","value":0,"fact":"E1"}}]}}  (3 to 6 items, biggest first)
+  {{"kind":"line","title":"...","unit":"...","points":[{{"label":"1990","value":0,"fact":"E1"}}],"mark":2}}  (3 to 12 points over time; mark = the turning point's index)
+  {{"kind":"versus","title":"Who won, who lost","left":{{"name":"...","number":"...","fact":"E2","note":"..."}},"right":{{...}}}}  (two sides; numbers optional)
+  {{"kind":"timeline","events":[{{"date":"October 1990","text":"Britain joins the ERM","on":"exact words naming it"}}]}}  (2 to 6 dated events)
+  {{"kind":"flow","source":{{"name":"Bank of England","icon":"building-bank"}},"target":{{"name":"Traders","icon":"users"}},"amount":"$24 billion","fact":"E2","label":"reserves sold"}}
+  {{"kind":"icons","actors":[{{"name":"Traders","icon":"users"}},{{"name":"The pound","icon":"currency-pound"}}],"action":"sell"}}  (2 to 4 actors; action: {actions})
+  {{"kind":"document","fact":"E3","mark":"words copied exactly from that fact"}}  (the source itself, for a claim a viewer might doubt)
+  {{"kind":"title","text":"a short question or statement"}}  (only to open a chapter)
+  Icons: {icons}
+  Every number must be in its fact, exactly. Lengths: titles under 60 characters, names under 30, notes and labels under
+  40 (bar and point labels under 20), dates under 24, event texts under 50, title scenes under 90. Longer text is dropped, not cut.
+- "overlays": 0 to 2 labels laid over the scene: {{"type":"label","text":"a date, name or amount, under 40 characters","on":"the exact words it names","style":"date|name|money"}}
 Also give "place": the story's main city or country.
-Return JSON: {{"place":"...","beats":[{{"sentence":0,"from":"...","base":{{...}},"overlays":[...]}}]}}
+Return JSON: {{"place":"...","beats":[{{"sentence":0,"from":"...","scene":{{...}},"overlays":[...]}}]}}
 
 Facts:
 {facts}
@@ -92,23 +95,14 @@ def _find(phrase: str, tokens: list[str]) -> int | None:
     return None
 
 
-def _base(raw, place: str) -> dict | None:
-    if not isinstance(raw, dict) or raw.get("kind") not in BASES:
-        return None
-    b = {k: v for k, v in raw.items() if k in ("kind", "entity", "search", "place", "places", "route")}
-    if b["kind"] == "footage":  # no stock video (the owner, 9 Nov; the eighth pilot still drew a man cheering at a laptop): a photograph of the subject
-        b["kind"], b["place"] = "archive", b.get("place") or place
-        if not b.get("search"):
-            return None
-    if b["kind"] == "portrait" and not b.get("entity"):
-        return None
-    if b["kind"] == "archive":
-        b["search"] = b.get("search") or b.get("entity")
-        if not b["search"]:
-            return None
-    if b["kind"] == "map" and not b.get("places"):
-        return None
-    return b
+def _when(phrase, si: int, per: list[list[str]], times: list[list[float]], default: float) -> float:
+    """When the words a timed part names are said: in its own sentence or one of the next three; else default."""
+    want = _tokens(str(phrase or ""))
+    for i in range(si, min(si + 4, len(per))):
+        for j in range(len(per[i]) - len(want) + 1 if want else 0):
+            if per[i][j:j + len(want)] == want:  # the whole phrase: a first-word match found an earlier "Soros"
+                return times[i][j]
+    return default
 
 
 def _in_words(text: str, pack: list[dict], sentence: str) -> bool:
@@ -135,28 +129,23 @@ def _overlay(raw, pack: list[dict], sentence: str) -> dict | None:
             fact = facts.get(_fact_id(b.get("fact"), pack))
             if not isinstance(b.get("value"), (int, float)) or not _backed(b["value"], fact):
                 return None
-        return {"type": "chart", "title": str(raw.get("title", ""))[:60], "unit": str(raw.get("unit", "")), "on": raw.get("on"),
-                "bars": [{"label": str(b.get("label", ""))[:16], "value": b["value"]} for b in bars]}
+        labels = [kinds._short(b.get("label"), kinds.LABEL) for b in bars]
+        if not all(labels):  # never cut text: a cut label can change its meaning
+            return None
+        return {"type": "chart", "title": kinds._short(raw.get("title"), kinds.TITLE), "unit": kinds._short(raw.get("unit"), kinds.UNIT), "on": raw.get("on"),
+                "bars": [{"label": label, "value": b["value"]} for label, b in zip(labels, bars)]}
     if kind == "counter":
         fact = facts.get(_fact_id(raw.get("fact"), pack))
         number = str(raw.get("number", ""))
         if not re.search(r"\d", number) or not _backed(number, fact):  # "Billions" showed as 0 in the second pilot
             return None
-        m = re.search(r"\d[\d,.]*", number)
-        value = float(m.group().replace(",", "")) if m else None
-        unit = number.replace(m.group(), "", 1).strip() if m else ""
-        unit = (unit[0] + unit[1:].strip()) if unit and unit[0] in "$£€" else unit  # "" is in every string
-        return {"type": "counter", "number": number, "value": value, "unit": unit, "label": str(raw.get("label", ""))[:40], "on": raw.get("on")}
+        value, unit = kinds.number(number)
+        return {"type": "counter", "number": number, "value": value, "unit": unit, "label": kinds._short(raw.get("label"), kinds.NOTE), "on": raw.get("on")}
     fact = facts.get(_fact_id(raw.get("fact"), pack))
     mark = str(raw.get("mark", ""))
     if not fact or not mark or mark not in fact["quote"]:
         return None
-    q, i = fact["quote"], fact["quote"].index(mark)
-    lo, hi = max(0, i - 60), min(len(q), i + len(mark) + 60)
-    lo = q.rfind(" ", 0, lo) + 1 if lo else 0
-    hi = q.find(" ", hi) if hi < len(q) and q.find(" ", hi) != -1 else len(q)
-    title = ("…" if lo else "") + q[lo:hi].strip() + ("…" if hi < len(q) else "")
-    return {"type": "headline", "source": fact.get("source", ""), "title": title, "mark": mark, "on": raw.get("on")}
+    return {"type": "headline", "source": fact.get("source", ""), "title": kinds.quote_window(fact["quote"], mark), "mark": mark, "on": raw.get("on")}
 
 
 def _faces(states: list[dict], people: list[str], per: list[list[str]], times: list[list[float]], place: str) -> list[dict]:
@@ -313,7 +302,12 @@ def build(reply: dict, script: dict, pack: list[dict], words: list[dict], second
             continue
         j = _find(raw.get("from"), per[si])
         start = times[si][j if j is not None else 0]
-        base = _base(raw.get("base"), place) or assets.instead({"place": place, "entity": sentences[si]["text"][:40]})
+        said = " ".join(x["text"] for x in sentences)
+        base = kinds.scene(raw.get("scene") or raw.get("base"), pack, sentences[si]["text"], said, place)
+        if base is None:
+            continue  # a scene that failed its check: the scene before carries on (a card of a cut sentence said nothing)
+        for k, e in enumerate(base.get("events") or []):
+            e["at"] = _when(e.pop("on", None), si, per, times, start + .6 + k * .9)
         overlays = []
         for o in raw.get("overlays") or []:
             ov = _overlay(o, pack, sentences[si]["text"])
@@ -373,7 +367,7 @@ def run(store, p) -> dict:
         raise CheckFailed("the script, evidence or word timing is missing")
     lines = "\n".join(f'{i}: {s["text"]} [{",".join(s.get("sources", []))}]' for i, s in enumerate(_flat(script)))
     facts = "\n".join(f'{e["id"]}: {e["quote"]}' for e in pack)
-    reply = llm.complete(PROMPT.format(facts=facts, lines=lines), json_schema={}, temperature=0.4, models=MODELS)
+    reply = llm.complete(PROMPT.format(facts=facts, lines=lines, actions=", ".join(kinds.ACTIONS), icons=", ".join(icons.NAMES)), json_schema={}, temperature=0.4, models=MODELS)
     planned = build(reply if isinstance(reply, dict) else {}, script, pack, voice["words"], voice["seconds"])
     times = sentence_times(script, voice["words"], voice["seconds"])
     jsonio.write(wd / "shots.json", {"seconds": voice["seconds"], "chapters": chapter_starts(script, times), "place": str(reply.get("place") or "") if isinstance(reply, dict) else "", "shots": planned})
