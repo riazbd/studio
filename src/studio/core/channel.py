@@ -16,7 +16,7 @@ class ChannelError(ValueError):
 @dataclass(frozen=True)
 class Voice:
     name: str
-    direction: str
+    style: str  # one short constant delivery line (Gemini 3.8); empty is allowed
     models: tuple[str, ...]
 
 
@@ -69,7 +69,7 @@ def _load(path: Path) -> Channel:
         c, v, p = d["channel"], d["voice"], d.get("publish", {})
         out = Channel(slug=slug, name=c["name"], youtube_id=c["youtube_id"], format=c["format"], language=c.get("language", "en"),
                        active=c.get("active", True), google_client=c.get("google_client", ""),
-                       voice=Voice(v["name"], " ".join(v["direction"].split()), tuple(v["models"])),
+                       voice=Voice(v["name"], " ".join(v.get("style", "").split()), tuple(v["models"])),
                        category=str(p.get("category", "27")), synthetic_media=p.get("synthetic_media", True),
                        niches=tuple(Niche(n["name"], tuple(n["queries"]), n.get("control", False)) for n in d.get("niche", ())),
                        niche=c.get("niche", ""))

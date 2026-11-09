@@ -7,7 +7,7 @@ import pytest
 from studio.core.channel import Voice
 from studio.providers import speech
 
-VOICE = Voice("Puck", "Clear and warm.", ("m-one", "m-two"))
+VOICE = Voice("Puck", "curious, engaged storyteller", ("m-one", "m-two"))
 
 
 class Resp:
@@ -16,9 +16,12 @@ class Resp:
         self.text = "Generate content requests per day limit exceeded" if status == 429 else ""
         self._pcm = pcm
 
-    def json(self):
-        return {"candidates": [{"content": {"parts": [{"inlineData": {
-            "mimeType": "audio/L16;rate=24000", "data": base64.b64encode(self._pcm).decode()}}]}}]}
+    def json(self):  # the Interactions API's answer (Gemini 3.8 TTS, checked live on 9 November 2026)
+        return {"steps": [{"type": "model_output", "content": [{"type": "audio", "mime_type": "audio/wav", "data": base64.b64encode(self._pcm).decode()}]}]}
+
+
+def _model(kw):
+    return kw["json"]["model"]
 
 
 def test_coverage_finds_a_chunk_the_voice_skipped():
@@ -38,24 +41,25 @@ def test_synth_returns_a_24k_wav(monkeypatch, rt):
     w = wave.open(io.BytesIO(wav))
     assert w.getframerate() == 24000 and w.getnframes() == 2400 and model == "m-one"
     url, kw = seen[0]
-    assert "m-one" in url
-    text = kw["json"]["contents"][0]["parts"][0]["text"]
-    # the direction sits in a profile header, so the model never reads it aloud
-    assert text.endswith("#### TRANSCRIPT\nThe dog ran.") and VOICE.direction in text
-    assert kw["json"]["generationConfig"]["speechConfig"]["voiceConfig"]["prebuiltVoiceConfig"]["voiceName"] == "Puck"
+    assert url.endswith("/v1beta/interactions") and _model(kw) == "m-one"
+    item = kw["json"]["input"][0]["content"][0]
+    # Gemini 3.8 reads the text word for word; the delivery goes in a short style, never an "Audio Profile" header
+    assert item["text"] == "The dog ran." and "PROFILE" not in str(kw["json"])
+    assert item["annotations"] == [{"type": "speech_metadata", "style": VOICE.style}]
+    assert kw["json"]["generation_config"]["speech_config"] == [{"voice": "Puck"}]
 
 
 def test_synth_out_of_quota_everywhere_waits_for_tomorrow(monkeypatch, rt):
     calls = []
-    monkeypatch.setattr(speech.requests, "post", lambda url, **kw: calls.append(url) or Resp(429))
+    monkeypatch.setattr(speech.requests, "post", lambda url, **kw: calls.append(_model(kw)) or Resp(429))
     monkeypatch.setattr(speech.time, "sleep", lambda s: None)
     with pytest.raises(speech.QuotaExhausted):
         speech.synth("The dog ran.", VOICE)
-    assert {m for m in VOICE.models if any(m in u for u in calls)} == set(VOICE.models)
+    assert set(calls) == set(VOICE.models)
 
 
 def test_synth_falls_back_to_the_next_model(monkeypatch, rt):
-    monkeypatch.setattr(speech.requests, "post", lambda url, **kw: Resp(404) if "m-one" in url else Resp(200, b"\0\0" * 10))
+    monkeypatch.setattr(speech.requests, "post", lambda url, **kw: Resp(404) if _model(kw) == "m-one" else Resp(200, b"\0\0" * 10))
     monkeypatch.setattr(speech.time, "sleep", lambda s: None)
     wav, model = speech.synth("Hi.", VOICE)
     assert wav[:4] == b"RIFF" and model == "m-two"
@@ -79,10 +83,10 @@ def test_a_second_key_reads_when_the_first_is_out_of_quota(monkeypatch, rt):
 
 def test_a_pinned_model_waits_for_its_own_quota(monkeypatch, rt):
     calls = []
-    monkeypatch.setattr(speech.requests, "post", lambda url, **kw: calls.append(url) or Resp(429))
+    monkeypatch.setattr(speech.requests, "post", lambda url, **kw: calls.append(_model(kw)) or Resp(429))
     with pytest.raises(speech.QuotaExhausted):
         speech.synth("Hi.", VOICE, models=("m-one",))
-    assert len(calls) == 1 and "m-one" in calls[0]  # a daily limit is not retried
+    assert calls == ["m-one"]  # a daily limit is not retried
 
 
 def test_whisper_spelling_is_not_a_reading_error():
@@ -162,3 +166,19 @@ def test_the_ear_uses_the_next_google_key_when_one_is_out(monkeypatch, rt):
 def test_extras_catch_words_the_script_never_had():
     heard = [{"word": w} for w in "the dog ran you are a narrator snow fell".split()]
     assert speech.extras(["The dog ran.", "Snow fell."], heard) == [0, 4]
+
+
+def _tone(hz: float, seconds: float = 2.0) -> bytes:
+    import math
+    import struct
+    rate = 24000
+    pcm = b"".join(struct.pack("<h", int(8000 * math.sin(2 * math.pi * hz * i / rate))) for i in range(int(rate * seconds)))
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1), w.setsampwidth(2), w.setframerate(rate), w.writeframes(pcm)
+    return buf.getvalue()
+
+
+def test_the_voice_print_hears_pitch_and_pace():
+    vp = speech.voice_print(_tone(120.0, 2.0), words=5)
+    assert abs(vp["f0"] - 120) < 6 and abs(vp["wpm"] - 150) < 1

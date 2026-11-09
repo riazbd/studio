@@ -34,12 +34,27 @@ def _wav(pcm: bytes) -> bytes:
     return buf.getvalue()
 
 
+INTERACTIONS = "https://generativelanguage.googleapis.com/v1beta/interactions"
+
+
+def _body(text: str, voice: Voice, model: str) -> dict:
+    """Gemini 3.8 TTS reads the text word for word and takes the delivery as one short style (AI Studio docs, Nov 2026).
+    The long "Audio Profile / Director's Notes" prompts of earlier models are, in Google's words, the most common cause
+    of the voice drifting into another one."""
+    item = {"type": "text", "text": text}
+    if voice.style:
+        item["annotations"] = [{"type": "speech_metadata", "style": voice.style}]
+    return {"model": model, "input": [{"type": "user_input", "content": [item]}], "response_format": {"type": "audio"},
+            "generation_config": {"speech_config": [{"voice": voice.name}]}}
+
+
+def _audio(answer: dict) -> bytes:
+    parts = [c for s in answer.get("steps", []) if s.get("type") == "model_output" for c in s.get("content", []) if c.get("type") == "audio"]
+    return base64.b64decode(parts[-1]["data"])
+
+
 def synth(text: str, voice: Voice, models=None) -> tuple[bytes, str]:
-    """One chunk read aloud: (wav bytes, the model that read it). QuotaExhausted when every model is out of quota.
-    Plain instructions in front of the text get read aloud; under a profile header they never are."""
-    body = {"contents": [{"parts": [{"text": f"# AUDIO PROFILE\n{voice.direction}\n\n#### TRANSCRIPT\n{text}"}]}],
-            "generationConfig": {"responseModalities": ["AUDIO"],
-                                 "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice.name}}}}}
+    """One chunk read aloud: (wav bytes, the model that read it). QuotaExhausted when every model is out of quota."""
     quota, last = False, None
     c = runtime.cfg()
     keys = c.gemini_keys or [""]
@@ -47,15 +62,13 @@ def synth(text: str, voice: Voice, models=None) -> tuple[bytes, str]:
         for key in keys:
             for attempt in range(TRIES):
                 try:
-                    r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                                      headers={"x-goog-api-key": key}, json=body, timeout=300)
+                    r = requests.post(INTERACTIONS, headers={"x-goog-api-key": key}, json=_body(text, voice, model), timeout=300)
                 except requests.RequestException as e:
                     last = e
                     continue
                 if r.status_code == 200:
                     try:
-                        data = r.json()["candidates"][0]["content"]["parts"][0]["inlineData"]["data"]
-                        return _wav(base64.b64decode(data)), model
+                        return _wav(_audio(r.json())), model
                     except (KeyError, IndexError, ValueError) as e:
                         last = e  # an empty or blocked answer; ask again
                         continue
@@ -142,3 +155,29 @@ def heard_right(wav: bytes, text: str) -> bool:
     """A second ear for each chunk: is the chunk's text all there, with nothing added?"""
     words = [{"word": w} for w in transcribe(wav).split()]
     return coverage([text], words)[0] >= EAR_COVERAGE and extras([text], words)[0] <= EAR_EXTRA
+
+
+def voice_print(wav: bytes, words: int) -> dict:
+    """The median pitch of the voiced frames and the pace, to catch a take that drifted into another voice or speed.
+    A plain autocorrelation pitch tracker: enough for a median over a minute of one narrator, with no extra packages."""
+    import numpy as np
+    with wave.open(io.BytesIO(wav)) as w:
+        rate, n = w.getframerate(), w.getnframes()
+        x = np.frombuffer(w.readframes(n), dtype=np.int16).astype(np.float32)
+    seconds = n / rate if rate else 0.0
+    frame, hop = int(0.04 * rate), int(0.01 * rate)
+    lo, hi = int(rate / 300), int(rate / 60)
+    frames = [x[i:i + frame] for i in range(0, len(x) - frame, hop)]
+    loud = [f for f in frames if f.std() > 0]
+    if loud:
+        floor = 0.3 * np.percentile([f.std() for f in loud], 90)
+        loud = [f - f.mean() for f in loud if f.std() >= floor]
+    pitches = []
+    for f in loud:
+        ac = np.correlate(f, f, mode="full")[frame - 1:]
+        if ac[0] <= 0:
+            continue
+        lag = lo + int(np.argmax(ac[lo:hi]))
+        if ac[lag] / ac[0] > 0.3:
+            pitches.append(rate / lag)
+    return {"f0": float(np.median(pitches)) if pitches else 0.0, "wpm": words / seconds * 60 if seconds else 0.0}

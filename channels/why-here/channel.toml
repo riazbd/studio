@@ -12,12 +12,9 @@ niche = "economics and business explainers"  # fixed: the channel is built for i
 name = "Rasalgethi"
 # The owner picked this voice by ear on 7 November 2026, over seven other Gemini voices, Orpheus and Breeze TTS 2.
 models = ["gemini-3.8-flash-tts"]  # no lesser voice model as a fallback: the voice waits for its allowance instead (the owner, 8 November 2026)
-direction = """
-The host of a hit YouTube explainer channel, explaining something surprising to a friend who is hooked. Clear, confident
-and curious, with real energy and forward momentum. A natural conversational voice with lively pitch, never monotone, never a
-newsreader and never dramatic. Quicker through the set-up, then slow right down and lean in on the surprising number. A small
-lift of amazement on the reveal, and a real question at the end.
-"""
+# Gemini 3.8 takes one short constant style line; the long direction block it replaced is, per Google's docs, the most
+# common cause of the voice drifting (research, 9 Nov 2026). Measured on 9 Nov: 179 words a minute, inside the band.
+style = "lively storyteller, brisk conversational pace"
 
 [publish]
 category = "27"  # Education
