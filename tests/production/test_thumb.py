@@ -159,3 +159,12 @@ def test_a_big_number_with_no_picture_at_all_is_not_a_design(store):
     _, wd = film(store)
     m = {x["id"]: x for x in thumb.material({"shots": [{"kind": "stat", "number": "15%", "label": "rates"}]}, wd)}
     assert thumb.design({"layout": "number", "use": ["S1"], "words": "RATES HIT"}, m, PACK, "T") is None
+
+
+def test_drawn_scenes_are_thumbnail_material(store):
+    _, wd = film(store)
+    shots = [{"kind": "bars", "title": "Rates jumped", "unit": "%", "bars": [{"label": "a", "value": 10}, {"label": "b", "value": 15}]},
+             {"kind": "ranking", "title": "Losers", "unit": "$bn", "items": [{"label": "a", "value": 3}, {"label": "b", "value": 2}, {"label": "c", "value": 1}]},
+             {"kind": "counter", "number": "$24 billion", "value": 24, "unit": "$billion", "label": "reserves"}]
+    got = {m["id"]: m for m in thumb.material({"shots": shots}, wd)}
+    assert sorted(got) == ["C1", "C2", "S1"] and got["S1"]["number"] == "$24 billion" and got["C2"]["bars"][0]["value"] == 3
