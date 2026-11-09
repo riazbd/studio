@@ -106,3 +106,16 @@ def test_one_name_card_twice_in_a_row_becomes_one(store, monkeypatch):
     assets.run(store, p)
     shots = jsonio.read(wd / "shots.json", {})["shots"]
     assert len(shots) == 1 and shots[0]["card"] == "Helmut Schlesinger" and (shots[0]["start"], shots[0]["end"]) == (0, 6) and len(shots[0]["overlays"]) == 1
+
+
+def test_a_photo_is_never_shown_twice_in_one_film(store, monkeypatch):
+    """The fourth pilot showed one aerial photo three times."""
+    monkeypatch.setattr(commons, "find_all", lambda search, portrait=False: [{"title": "File:Square.jpg", "credit": "a"}])
+    monkeypatch.setattr(commons, "download", lambda title, path: True)
+    monkeypatch.setattr(assets, "_shows", lambda path, wanted, prompt=None: True)
+    monkeypatch.setattr(assets, "_map", lambda shot, i, folder: shot.update(map={}) or True)
+    p, wd = _film(store, [{"kind": "archive", "entity": "London Stock Exchange", "place": "London", "start": 0, "end": 4},
+                          {"kind": "archive", "entity": "London Stock Exchange", "place": "London", "start": 4, "end": 8}])
+    assets.run(store, p)
+    shots = jsonio.read(wd / "shots.json", {})["shots"]
+    assert shots[0].get("source_title") == "File:Square.jpg" and shots[1]["kind"] == "map"

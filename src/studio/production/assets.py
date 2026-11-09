@@ -182,7 +182,7 @@ def _archive(shot: dict, i: int, folder, portrait: bool = False, seen: set = Non
     name = f"{'portrait' if portrait else 'archive'}_{i:03d}.jpg"
     wanted = shot.get("entity") or shot.get("search", "")
     seen = seen if seen is not None else set()
-    if _archive_pick(shot, i, folder, portrait, name, wanted, set(seen)) or (seen and _archive_pick(shot, i, folder, portrait, name, wanted, set())):
+    if _archive_pick(shot, i, folder, portrait, name, wanted, set(seen)):  # never a photo twice: the fourth pilot showed one square three times
         seen.add(shot["source_title"])
         return True
     (folder / name).unlink(missing_ok=True)

@@ -155,3 +155,20 @@ def test_a_bare_page_shows_its_first_overlay_at_once():
                  "overlays": [{"type": "headline", "fact": "E2", "mark": "a profit of about $1 billion", "on": "profit"}]}])
     page = next(s for s in got if s["kind"] == "paper")
     assert min(o["at"] for o in page["overlays"]) <= page["start"] + .2 + 1e-6
+
+
+def test_a_person_is_shown_the_first_time_the_story_names_them():
+    """The fourth pilot named John Major and George Soros over pictures of buildings."""
+    script = {**SCRIPT, "beats": {"people": "Norman Lamont, and George Soros."}}
+    got = scenes.build({"place": "London", "beats": [{"sentence": 1, "from": "But George", "base": {"kind": "archive", "entity": "Bank of England", "search": "Bank of England", "place": "London"}}]},
+                       script, PACK, WORDS, SECONDS)
+    assert any(s["kind"] == "portrait" and s["entity"] == "George Soros" for s in got)
+
+
+def test_headlines_are_at_most_one_every_fifteen_seconds_and_never_beside_a_chart():
+    states = [{"start": 0, "end": 4, "overlays": [{"type": "headline", "at": 1}]},
+              {"start": 4, "end": 8, "overlays": [{"type": "headline", "at": 5}]},
+              {"start": 16, "end": 20, "overlays": [{"type": "headline", "at": 17}, {"type": "chart", "at": 17.5}]},
+              {"start": 20, "end": 24, "overlays": [{"type": "headline", "at": 21}]}]
+    got = scenes._few_headlines(states)
+    assert [o["at"] for s in got for o in s["overlays"] if o["type"] == "headline"] == [1, 21]

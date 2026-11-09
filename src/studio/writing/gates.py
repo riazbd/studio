@@ -3,6 +3,8 @@ sentence the writer can act on. The first film failed nearly all of them: it ope
 character for the last chapter and ended on a recap."""
 import re
 
+from studio.core.timing import people
+
 HOOK_WORDS = 85  # about 30 seconds at the measured median of ~171 words a minute
 QUESTION_WORDS = 210  # about 75 seconds
 CHARACTER_WORDS = 170  # about 60 seconds
@@ -40,8 +42,7 @@ def _proper(text: str) -> list[str]:
 
 
 def _people(draft: dict) -> list[str]:
-    raw = str((draft.get("beats") or {}).get("people", ""))
-    return [p.strip() for p in re.split(r"[;,\n]| and ", raw) if p.strip()]
+    return people(draft)
 
 
 def _surname(person: str) -> str:

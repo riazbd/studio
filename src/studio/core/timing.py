@@ -13,6 +13,12 @@ def _flat(script: dict) -> list[dict]:
     return [s for c in script["chapters"] for s in c["sentences"]]
 
 
+def people(script: dict) -> list[str]:
+    """The people the story is about, as the writer named them in its beats."""
+    raw = str((script.get("beats") or {}).get("people", ""))
+    return [p.strip(" .") for p in re.split(r"[;,\n]| and ", raw) if p.strip(" .")]  # "and Helmut Schlesinger." kept its full stop
+
+
 def sentence_times(script: dict, words: list[dict], seconds: float) -> list[tuple[float, float]]:
     """When each sentence is spoken. Whisper hears 2023 as three words, so script and speech are aligned, and anything unmatched is interpolated."""
     sentences = _flat(script)

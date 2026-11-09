@@ -12,6 +12,7 @@ from studio.core.errors import CheckFailed
 from studio.core.timing import ROUND, _flat, _tokens
 from studio.production import assets
 from studio.production.shots import _backed, _fact_id, chapter_starts
+from studio.core.timing import people as timing_people
 from studio.core.timing import sentence_times
 from studio.providers import llm
 
@@ -21,6 +22,7 @@ OVERLAYS = ("label", "chart", "counter", "headline")
 MIN_STATE, LONG_STATE, MAX_GAP = 2.5, 5.0, 4.0  # the pilots changed 7.7 and 10.5 times a minute; the measured channels 13-15
 PHOTOS = ("archive", "portrait", "footage")  # kinds where a cut brings a new picture (a second photo of the same subject)
 MAX_LABEL = 40
+HEADLINE_EVERY = 15.0  # seconds between two headlines at least: the fourth pilot showed six in a minute, a wall of reading
 LEAD = 0.3  # an overlay with no word to land on arrives this long after its picture
 SCALE = re.compile(r"^(billion|million|trillion|percent|per)$", re.I)
 
@@ -158,6 +160,34 @@ def _overlay(raw, pack: list[dict], sentence: str) -> dict | None:
     return {"type": "headline", "source": fact.get("source", ""), "title": title, "mark": mark, "on": raw.get("on")}
 
 
+def _face(base: dict, sentence: str, people: list[str], named: set, place: str) -> dict:
+    """The first time the story names one of its people, the screen shows them: the fourth pilot named John Major and
+    George Soros over pictures of buildings."""
+    if base.get("kind") == "portrait":
+        named.add(base.get("entity"))
+        return base
+    for person in people:
+        if person not in named and person.split()[-1] in sentence:
+            named.add(person)
+            return {"kind": "portrait", "entity": person, "place": place}
+    return base
+
+
+def _few_headlines(states: list[dict]) -> list[dict]:
+    """One headline at a time and never beside a chart, at most one every HEADLINE_EVERY seconds."""
+    last = -HEADLINE_EVERY
+    for s in states:
+        keep = []
+        for o in sorted(s["overlays"], key=lambda o: o["at"]):
+            if o["type"] == "headline":
+                if o["at"] - last < HEADLINE_EVERY or any(x["type"] == "chart" for x in s["overlays"]):
+                    continue
+                last = o["at"]
+            keep.append(o)
+        s["overlays"] = keep
+    return states
+
+
 def _named(state: dict, o: dict) -> bool:
     """A label repeating the name a portrait or name card already shows: the first pilot wrote Soros twice."""
     name = str(state.get("entity") if state.get("kind") == "portrait" else state.get("card") or "").lower()
@@ -220,7 +250,7 @@ def build(reply: dict, script: dict, pack: list[dict], words: list[dict], second
     sentences = _flat(script)
     per, times = _token_times(script, words, seconds)
     place = str((reply or {}).get("place") or "")
-    beats = []
+    beats, people, named = [], timing_people(script), set()
     for raw in (reply or {}).get("beats", []):
         si = raw.get("sentence") if isinstance(raw, dict) else None
         if not isinstance(si, int) or not 0 <= si < len(sentences):
@@ -235,6 +265,7 @@ def build(reply: dict, script: dict, pack: list[dict], words: list[dict], second
                 k = _find(ov.pop("on", None), per[si])
                 ov["at"] = times[si][k] if k is not None else start + LEAD
                 overlays.append(ov)
+        base = _face(base, sentences[si]["text"], people, named, place)
         beats.append({**base, "start": start, "overlays": overlays + base.pop("overlays", [])})
     beats.sort(key=lambda b: b["start"])
     if not beats or beats[0]["start"] > 0:
@@ -268,7 +299,7 @@ def build(reply: dict, script: dict, pack: list[dict], words: list[dict], second
         k += len(c["sentences"])
     for s in out:
         s["dissolve"] = any(abs(s["start"] - f) < 1e-6 or (s["start"] > f and not any(f < x["start"] < s["start"] for x in out)) for f in firsts[1:])
-    out = assets.join_same(out)  # never across a chapter: the dissolve is set first
+    out = _few_headlines(assets.join_same(out))  # never across a chapter: the dissolve is set first
     for s in out:
         if s.get("kind") == "paper" and s["overlays"] and min(o["at"] for o in s["overlays"]) > s["start"] + .5:
             first = min(s["overlays"], key=lambda o: o["at"])  # a bare page waited a second for its headline in the third pilot
