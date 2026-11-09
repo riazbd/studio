@@ -173,11 +173,27 @@ def _faces(states: list[dict], people: list[str], per: list[list[str]], times: l
             continue
         if any(x.get("kind") == "portrait" and x.get("entity") == person and x["end"] <= s["start"] for x in states):
             continue  # already shown
-        if s.get("kind") == "portrait":
-            continue  # someone else is on screen; never replace a face with a face
-        for k in ("search", "places", "route", "card"):
+        if s.get("kind") == "portrait" and at - s["start"] >= MIN_STATE and s["end"] - at >= MIN_STATE:
+            # someone else is on screen: cut on the name (the seventh pilot labelled John Major's photo "Norman Lamont")
+            k = states.index(s)
+            first = {**s, "end": at, "overlays": [o for o in s["overlays"] if o["at"] < at]}
+            s = {**s, "start": at, "dissolve": False, "overlays": [o for o in s["overlays"] if o["at"] >= at]}
+            states[k:k + 1] = [first, s]
+        elif s.get("kind") == "portrait" and s["end"] - at < MIN_STATE:
+            continue  # named at the very end of someone else's shot: the next shot carries on
+        for k in ("search", "places", "route", "card", "image"):
             s.pop(k, None)
         s.update(kind="portrait", entity=person, place=place)
+    return states
+
+
+def _no_wrong_names(states: list[dict], people: list[str]) -> list[dict]:
+    """A person's name never sits on someone else's face."""
+    for s in states:
+        if s.get("kind") != "portrait":
+            continue
+        others = [p.split()[-1].lower() for p in people if p != s.get("entity")]
+        s["overlays"] = [o for o in s["overlays"] if not (o["type"] == "label" and any(n in str(o.get("text", "")).lower() for n in others))]
     return states
 
 
@@ -193,19 +209,25 @@ def _no_blanks(states: list[dict]) -> list[dict]:
 
 
 def _maps_once(states: list[dict]) -> list[dict]:
-    """A map flies in once: the fifth pilot flew into London three times. Later beats on it keep their numbers and
-    headlines on a plain page."""
-    shown = set()
+    """A map flies in once and may be come back to once, already landed; the fifth pilot flew into London three times.
+    A third visit keeps its numbers and headlines on a plain page."""
+    shown = {}
     for s in states:
         if s.get("kind") != "map":
             continue
-        key = tuple(sorted(str(p).split(",")[0].strip().lower() for p in s.get("places") or []))
-        if key in shown:
+        key = map_key(s)
+        shown[key] = shown.get(key, 0) + 1
+        if shown[key] == 2:
+            s["again"] = True
+        elif shown[key] > 2:
             for k in ("places", "route"):
                 s.pop(k, None)
             s["kind"] = "paper"
-        shown.add(key)
     return states
+
+
+def map_key(s: dict) -> tuple:
+    return tuple(sorted(str(p).split(",")[0].strip().lower() for p in s.get("places") or []))
 
 
 def _few_headlines(states: list[dict]) -> list[dict]:
@@ -326,7 +348,7 @@ def build(reply: dict, script: dict, pack: list[dict], words: list[dict], second
         s["overlays"] = [o for o in s["overlays"] if s["start"] <= o["at"] < s["end"] and not _named(s, o)]
         s.setdefault("pan", 1)
         s["words"] = []
-    out = _fill(_faces(merged, timing_people(script), per, times, place), _spoken(script, per, times))
+    out = _no_wrong_names(_fill(_faces(merged, timing_people(script), per, times, place), _spoken(script, per, times)), timing_people(script))
     firsts, k = [], 0
     for c in script["chapters"]:
         firsts.append(times[k][0])

@@ -132,13 +132,15 @@ def test_footage_with_no_fitting_video_takes_a_photograph_of_its_subject(store, 
     assert jsonio.read(wd / "shots.json", {})["shots"][0]["kind"] == "archive"
 
 
-def test_a_fallback_never_flies_into_a_map_already_shown(store, monkeypatch):
+def test_a_fallback_map_is_shown_twice_at_most_and_lands_at_once_the_second_time(store, monkeypatch):
     """The sixth pilot flew into London five times: every failed footage shot became the same map."""
     monkeypatch.setattr(assets, "_try_clips", lambda *a: False)
     monkeypatch.setattr(commons, "find_all", lambda search, portrait=False: [])
     monkeypatch.setattr(assets, "_map", lambda shot, i, folder: shot.update(map={}) or True)
     p, wd = _film(store, [{"kind": "footage", "search": "a", "place": "London", "start": 0, "end": 4},
-                          {"kind": "footage", "search": "b", "place": "London", "start": 4, "end": 8}])
+                          {"kind": "paper", "card": "X", "start": 4, "end": 6},
+                          {"kind": "footage", "search": "b", "place": "London", "start": 6, "end": 8},
+                          {"kind": "footage", "search": "c", "place": "London", "start": 8, "end": 12}])
     assets.run(store, p)
     shots = jsonio.read(wd / "shots.json", {})["shots"]
-    assert [s["kind"] for s in shots] == ["map"] and shots[0]["end"] == 8
+    assert [s["kind"] for s in shots] == ["map", "paper", "map"] and shots[2]["again"] and shots[2]["end"] == 12

@@ -23,7 +23,7 @@ SEA, LAND, BORDER, LIT, LIT2, INK = "#24506e", "#e6dfcf", "#b4a98f", "#f2a31c", 
 MAX_LOOKS = 5
 MAX_BORROW = 3
 CLIPS_PER_SEARCH = 30
-JUDGE_MODELS = ("gemini-3.5-flash-lite",)
+JUDGE_MODELS = ("gemini-3.6-flash", "gemini-3.5-flash-lite")  # flash-lite alone let Canada House into a story about the pound
 JUDGE = """A documentary needs a picture of: {wanted}
 Does this image really show that? Answer false for anything merely related by name, for protests, fighting, injured people or identifiable people in distress, for images with big text or logos on them,
 and for the subject dressed up for some event (coloured floodlights, decorations, a festival, a campaign day): the documentary needs it as it ordinarily looks.
@@ -273,6 +273,10 @@ def _try_clips(shot: dict, i: int, folder, used: set, look, search: str) -> bool
     return False
 
 
+def _map_key(s: dict) -> tuple:
+    return tuple(sorted(str(p).split(",")[0].strip().lower() for p in s.get("places") or []))
+
+
 def same(a: dict, b: dict) -> bool:
     """Two shots that would look like one picture flown or shown twice: the same map, or the same name card."""
     if a.get("kind") != b.get("kind") or a.get("kind") not in ("map", "paper"):
@@ -319,7 +323,7 @@ def run(store, p) -> dict:
     done = {"maps": 0, "photos": 0, "footage": 0, "replaced": 0}
     used = {s["clip_id"] for s in plan["shots"] if s.get("clip_id")}
     seen = {s["source_title"] for s in plan["shots"] if s.get("source_title")}
-    maps_shown = set()
+    maps_shown = {}
     others = list(dict.fromkeys(s["search"] for s in plan["shots"] if s["kind"] == "footage"))
     for i, shot in enumerate(plan["shots"]):
         if shot.get("gone"):
@@ -327,7 +331,8 @@ def run(store, p) -> dict:
         kind = shot["kind"]
         if kind == "map":
             ok = bool(shot.get("map")) or _map(shot, i, folder)
-            maps_shown.add(tuple(sorted(shot.get("places") or [])))
+            key = _map_key(shot)
+            maps_shown[key] = maps_shown.get(key, 0) + 1
             done["maps"] += ok
         elif kind == "photo":
             ok = bool(shot.get("image")) or _photo(shot, i, folder)
@@ -345,15 +350,16 @@ def run(store, p) -> dict:
             done["photos"] += 1
         if not ok and kind in ("archive", "portrait", "footage"):
             plan["shots"][i] = shot = instead(shot, plan.get("place", ""))
-            key = tuple(sorted(shot.get("places") or []))
-            if shot["kind"] == "map" and key in maps_shown:
-                shot["gone"] = True  # a map flies in once: the sixth pilot flew into London five times
+            key = _map_key(shot)
+            if shot["kind"] == "map" and maps_shown.get(key, 0) >= 2:
+                shot["gone"] = True  # a map is shown twice at most: the sixth pilot flew into London five times
                 done["replaced"] += 1
                 jsonio.write(wd / "shots.json", plan)
                 continue
             ok = shot["kind"] == "paper" or _map(shot, i, folder)
             if ok and shot["kind"] == "map":
-                maps_shown.add(key)
+                shot["again"] = maps_shown.get(key, 0) >= 1
+                maps_shown[key] = maps_shown.get(key, 0) + 1
             if not ok:
                 plan["shots"][i] = shot = instead({k: v for k, v in shot.items() if k != "place"})
                 ok = True

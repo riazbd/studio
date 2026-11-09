@@ -104,7 +104,7 @@ const KINDS={
 // A drawn map (research, 9 Nov 2026): flat land and sea, the place's own country lit in the channel's amber, a camera
 // that flies in for most of the shot and then holds and drifts. Shapes stay sharp at every zoom because they are vectors.
 map(s,e){
-  const m=s.map,A=m.cam.a,B=m.cam.b,d=s.end-s.start,fly=Math.min(Math.max(d*.6,1.2),5);
+  const m=s.map,B=m.cam.b,A=s.again?B:m.cam.a,d=s.end-s.start,fly=s.again?.01:Math.min(Math.max(d*.6,1.2),5);  // a map come back to is already landed
   e.style.background='radial-gradient(ellipse at 50% 45%,#2c5d7f 0%,#24506e 55%,#1c4059 100%)';
   const svg=svgEl('svg',{width:1920,height:1080,viewBox:'0 0 1920 1080'},el('div','overlay',e)),g=svgEl('g',{},svg);
   const lit=[];m.shapes.forEach(x=>{svgEl('path',{d:x.d,'fill-rule':'evenodd',fill:'#e6dfcf',stroke:'#b4a98f','stroke-width':1.1,'vector-effect':'non-scaling-stroke','stroke-linejoin':'round'},g);
@@ -120,7 +120,7 @@ map(s,e){
     const p=EIN(clamp((t-s.start)/fly)),h=clamp((t-s.start-fly)/Math.max(d-fly,.1)),k=Math.exp(lerp(Math.log(A[2]),Math.log(B[2]),p))*lerp(1,1.025,h),
       cx=lerp(A[0],B[0],p),cy=lerp(A[1],B[1],p),sc=(x,y)=>[(x-cx)*k+960,(y-cy)*k+540];
     g.setAttribute('transform',`translate(960 540) scale(${k}) translate(${-cx} ${-cy})`);
-    const glow=EIN(clamp((t-s.start-.25)/.6));lit.forEach(x=>{x.setAttribute('fill-opacity',glow);x.setAttribute('stroke-opacity',glow)});
+    const glow=s.again?1:EIN(clamp((t-s.start-.25)/.6));lit.forEach(x=>{x.setAttribute('fill-opacity',glow);x.setAttribute('stroke-opacity',glow)});
     if(rp){const L=cum[cum.length-1]*ease(ramp(t,s.start+.3,d*.7));let dd=`M${rp[0][0]} ${rp[0][1]}`;for(let i=1;i<rp.length;i++){if(cum[i]<=L)dd+=`L${rp[i][0]} ${rp[i][1]}`;else{const f=(L-cum[i-1])/(cum[i]-cum[i-1]);dd+=`L${lerp(rp[i-1][0],rp[i][0],f).toFixed(1)} ${lerp(rp[i-1][1],rp[i][1],f).toFixed(1)}`;break}}paths.forEach(x=>x.setAttribute('d',dd))}
     names.forEach((o,i)=>{const[x,y]=sc(o.n.x,o.n.y);o.t.style.left=(x-o.t.offsetWidth/2)+'px';o.t.style.top=(y-18)+'px';o.t.style.opacity=EIN(clamp((t-s.start-fly*.5-i*.12)/.5))*(o.n.lit?1:.85)});
     cities.forEach((o,i)=>{const[x,y]=sc(o.c.x,o.c.y),at=s.start+Math.min(fly*.7,1.4)+i*.5,q=EIN(clamp((t-at)/.35));

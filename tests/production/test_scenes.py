@@ -174,12 +174,13 @@ def test_headlines_are_at_most_one_every_fifteen_seconds_and_never_beside_a_char
     assert [o["at"] for s in got for o in s["overlays"] if o["type"] == "headline"] == [1, 21]
 
 
-def test_a_map_flies_in_once_and_later_beats_on_it_stand_on_a_page():
+def test_a_map_flies_in_once_and_the_second_visit_is_already_landed():
     """The fifth pilot flew into London three times."""
     got = plan([{"sentence": 0, "from": "On", "base": {"kind": "map", "places": ["London, UK"]}},
                 {"sentence": 1, "from": "But George", "base": {"kind": "portrait", "entity": "George Soros", "place": "London"}},
                 {"sentence": 1, "from": "and he", "base": {"kind": "map", "places": ["London"]}}])
-    assert [s["kind"] for s in got].count("map") == 1 and got[-1]["kind"] == "paper"
+    maps = [s for s in got if s["kind"] == "map"]
+    assert len(maps) == 2 and not maps[0].get("again") and maps[1]["again"]
 
 
 def test_a_person_is_shown_when_first_named_even_with_no_beat_on_their_sentence():
@@ -194,3 +195,21 @@ def test_a_person_is_shown_when_first_named_even_with_no_beat_on_their_sentence(
 def test_a_blank_page_never_stands_alone():
     got = scenes._no_blanks([{"kind": "map", "start": 0, "end": 4, "overlays": []}, {"kind": "paper", "start": 4, "end": 8, "overlays": []}])
     assert len(got) == 1 and got[0]["end"] == 8
+
+
+def test_a_name_said_over_another_persons_face_cuts_to_its_own_face():
+    """The seventh pilot labelled John Major's photo "Norman Lamont"."""
+    script = {**SCRIPT, "beats": {"people": "Norman Lamont, George Soros"}}
+    got = scenes.build({"place": "London", "beats": [{"sentence": 0, "from": "On", "base": {"kind": "portrait", "entity": "Margaret Thatcher", "place": "London"},
+                        "overlays": [{"type": "label", "text": "Norman Lamont", "on": "Norman Lamont", "style": "name"}]}]}, script, PACK, WORDS, SECONDS)
+    at = WORDS[[w["word"] for w in WORDS].index("Lamont")]["start"]
+    on = next(s for s in got if s["start"] <= at < s["end"])
+    assert on["entity"] == "Norman Lamont"
+    assert not any(s.get("entity") == "Margaret Thatcher" and "lamont" in str(o.get("text", "")).lower() for s in got for o in s["overlays"])
+
+
+def test_a_map_come_back_to_is_already_landed_and_a_third_visit_is_a_page():
+    states = [{"kind": "map", "places": ["London"], "overlays": [{"type": "label", "at": 1}]}, {"kind": "map", "places": ["London, UK"], "overlays": [{"type": "label", "at": 5}]},
+              {"kind": "map", "places": ["London"], "overlays": [{"type": "label", "at": 9}]}]
+    got = scenes._maps_once(states)
+    assert [s["kind"] for s in got] == ["map", "map", "paper"] and got[1]["again"] and not got[0].get("again")
