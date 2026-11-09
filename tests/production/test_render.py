@@ -59,16 +59,20 @@ def test_every_kind_of_shot_draws_without_a_page_error(store, tmp_path):
     (wd / "assets" / "clip").mkdir()
     for n in (1, 2):
         Image.new("RGB", (1920, 1080), "#114455").save(wd / "assets" / "clip" / f"{n:05d}.jpg")
-    view = {"z": 5, "cx": 19.0, "cy": 13.0, "s0": .9, "s1": .96, "x0": 15, "y0": 9, "x1": 22, "y1": 16}
+    sq = "M37000 26000L39000 26000L39000 28000L37000 28000Z"
+    drawn = {"cam": {"a": [38000, 27000, .3], "b": [38000, 27000, .8]}, "shapes": [{"d": sq, "lit": 1}, {"d": sq, "lit": 0}],
+             "names": [{"text": "Egypt", "x": 38000, "y": 27000, "lit": True}], "cities": [{"name": "Suez", "x": 38100, "y": 27100}],
+             "route": [[38100, 27100], [38500, 27500]]}
     shots = [
-        {"kind": "map", "plate": "assets/plate.jpg", "view": view, "credit": "NASA", "chip": "Here", "labels": [{"name": "Suez", "lon": 32.5, "lat": 30.0}, {"name": "Aden", "lon": 45.0, "lat": 12.8}], "route_line": [[32.5, 30.0], [45.0, 12.8]], "start": 0, "end": .4},
+        {"kind": "map", "map": drawn, "credit": "Map: Natural Earth", "start": 0, "end": .4},
         {"kind": "chart", "title": "Revenue", "unit": "$B", "bars": [{"label": "2023", "value": 10.25, "fact": "E2"}, {"label": "2024", "value": 3.99, "fact": "E2"}], "start": .4, "end": .8},
         {"kind": "document", "fact": "E1", "mark": "fallen by 67%", "start": .8, "end": 1.2},
         {"kind": "stat", "number": "67%", "label": "fewer crossings", "fact": "E1", "start": 1.2, "end": 1.6},
         {"kind": "question", "text": "So what happened?", "start": 1.6, "end": 2.0},
         {"kind": "photo", "image": "assets/photo.jpg", "caption": "1869", "credit": "Someone / CC BY", "start": 2.0, "end": 2.2},
         {"kind": "title", "text": "A title", "start": 2.2, "end": 2.3},
-        {"kind": "footage", "clip": "assets/clip", "clip_frames": 2, "start": 2.3, "end": 2.4}]
+        {"kind": "footage", "clip": "assets/clip", "clip_frames": 2, "start": 2.3, "end": 2.35},
+        {"kind": "paper", "card": "Norman Lamont", "start": 2.35, "end": 2.4}]
     jsonio.write(wd / "shots.json", {"seconds": 2.4, "shots": shots})
     jsonio.write(wd / "evidence.json", PACK)
     (wd / "audio").mkdir()

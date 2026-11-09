@@ -41,7 +41,7 @@ def choose(pages: list[dict], portrait: bool = False) -> list[dict]:
 def find_all(search: str, portrait: bool = False) -> list[dict]:
     """Candidates for a shot. A failed search means a different shot, never a stopped film."""
     try:
-        r = requests.get(API, params={"action": "query", "format": "json", "generator": "search", "gsrsearch": f"filetype:bitmap {search}", "gsrnamespace": 6, "gsrlimit": 12,
+        r = requests.get(API, params={"action": "query", "format": "json", "generator": "search", "gsrsearch": f"filetype:bitmap {search}", "gsrnamespace": 6, "gsrlimit": 40,
                                       "prop": "imageinfo", "iiprop": "size|extmetadata"}, headers=HEADERS, timeout=45)
     except requests.RequestException:
         return []

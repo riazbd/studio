@@ -88,13 +88,12 @@ def material(plan: dict, wd: Path) -> list[dict]:
         if s.get("gone"):
             continue
         k = s.get("kind")
-        if k == "photo" and s.get("image") and (wd / s["image"]).exists():
+        if k in ("photo", "archive", "portrait") and s.get("image") and (wd / s["image"]).exists():
             n["photo"] += 1
-            out.append({"id": f"P{n['photo']}", "kind": "photo", "path": s["image"], "about": s.get("caption") or s.get("search", "")})
-        elif k == "map" and s.get("plate") and s.get("view") and s.get("labels") and (wd / s["plate"]).exists():
+            out.append({"id": f"P{n['photo']}", "kind": "photo", "path": s["image"], "about": s.get("caption") or s.get("entity") or s.get("search", "")})
+        elif k == "map" and s.get("still") and s.get("pins") and (wd / s["still"]).exists():
             n["map"] += 1
-            out.append({"id": f"M{n['map']}", "kind": "map", "path": s["plate"], "view": s["view"], "labels": s["labels"],
-                        "about": ", ".join(l["name"] for l in s["labels"])})
+            out.append({"id": f"M{n['map']}", "kind": "map", "path": s["still"], "pins": s["pins"], "about": ", ".join(x["name"] for x in s["pins"])})
         elif k == "chart" and len(s.get("bars") or []) >= 2 and all(isinstance(b.get("value"), (int, float)) for b in s["bars"]):
             n["chart"] += 1
             out.append({"id": f"C{n['chart']}", "kind": "chart", "bars": s["bars"], "unit": s.get("unit", ""),
@@ -132,7 +131,7 @@ def design(raw: dict, mats: dict, pack: list[dict], title: str) -> dict | None:
         d.update(bg=photos[0]["path"], bg2=photos[1]["path"], labels=labels)
     elif d["family"] == "map" and "map" in kinds:
         m = use[kinds.index("map")]
-        d.update(bg=m["path"], map={"view": m["view"], "labels": m["labels"]})
+        d.update(bg=m["path"], map={"pins": m["pins"]})
     elif d["family"] == "chart" and "chart" in kinds:
         c = use[kinds.index("chart")]
         d.update(chart={"bars": c["bars"], "end": fmt(c["bars"][-1]["value"], c["unit"])}, bg=photos[0]["path"] if photos else None)
@@ -162,18 +161,13 @@ def corner(d: dict, wd: Path) -> str:
     if d["family"] == "chart":
         return "tl"
     if d["family"] == "map":
-        return "tl" if d["map"]["labels"][0]["lon"] >= _lon(d["map"]["view"]) else "tr"
+        return "tl" if d["map"]["pins"][0]["x"] >= W / 2 else "tr"
     im = Image.open(wd / d["bg"]).convert("RGB")
     k = max(W / im.width, H / im.height)  # the same centre crop the page's object-fit makes
     im = im.resize((max(1, round(im.width * k / 8)), max(1, round(im.height * k / 8))))
     cw, ch = W // 8, H // 8
     im = im.crop(((im.width - cw) // 2, (im.height - ch) // 2, (im.width - cw) // 2 + cw, (im.height - ch) // 2 + ch))
     return min(CORNERS, key=lambda c: _busy(im, CORNERS[c]))
-
-
-def _lon(v: dict) -> float:
-    """The longitude at the centre of a map view."""
-    return v["cx"] / 2 ** v["z"] * 360 - 180
 
 
 def page(d: dict, wd: Path, logo: Path | None) -> str:

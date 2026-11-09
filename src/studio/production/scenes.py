@@ -15,10 +15,10 @@ from studio.production.shots import _backed, _fact_id, chapter_starts
 from studio.core.timing import sentence_times
 from studio.providers import llm
 
-MODELS = ("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite")
+MODELS = ("gemini-3.6-flash", "gemini-3.8-flash", "gemini-3.5-flash-lite")  # 3.6 first: 3.8 is often 503 and writes less
 BASES = ("archive", "portrait", "map", "footage", "paper")
 OVERLAYS = ("label", "chart", "counter", "headline")
-MIN_STATE, LONG_STATE, MAX_GAP = 2.5, 7.0, 5.0
+MIN_STATE, LONG_STATE, MAX_GAP = 2.5, 6.0, 4.0  # the first pilot changed 7.7 times a minute; the measured channels 13-15
 MAX_LABEL = 40
 LEAD = 0.3  # an overlay with no word to land on arrives this long after its picture
 SCALE = re.compile(r"^(billion|million|trillion|percent|per)$", re.I)
@@ -28,12 +28,12 @@ the best channels: the picture shows the subject itself (this person, this build
 generic stand-in; something new arrives every 3 to 5 seconds; numbers, dates and names appear on screen as the narrator says them.
 
 Plan "beats" for the narration below. A beat starts at a word of a sentence and lasts until the next beat, so give a new
-beat about every 8 to 14 words. Each beat has:
+beat about every 7 to 11 words (3 to 4 seconds of speech). Never the same base twice in a row. Each beat has:
 - "sentence": the sentence number; "from": the first 2 to 4 words of the beat, copied exactly from that sentence.
 - "base", one of:
   {{"kind":"portrait","entity":"full name of a real person named in the narration","place":"their city"}}
   {{"kind":"archive","entity":"a named building, institution, place or object","search":"words to find a real photograph of it","place":"its city or country"}}
-  {{"kind":"map","places":["named places"],"route":["from","to"]}}  (route optional; for where things are or move)
+  {{"kind":"map","places":["named places"],"route":["from","to"]}}  (route optional; the places' countries light up by themselves; only places the story is about)
   {{"kind":"footage","search":"2 to 4 words for real video of this place or activity","place":"the city or country it must show"}}
   {{"kind":"paper"}}  (a plain ground, only under a headline or a chart)
   Prefer portrait and archive. Footage only of the story's own place (a story in London shows London, never another city).
@@ -42,6 +42,9 @@ beat about every 8 to 14 words. Each beat has:
   {{"type":"chart","title":"the finding in words, e.g. Rates hit 15% in one day","unit":"%","on":"exact words","bars":[{{"label":"Morning","value":10,"fact":"E1"}}]}}  (2 to 5 bars, every value from its fact)
   {{"type":"counter","number":"$1 billion","label":"a few words","fact":"E2","on":"exact words"}}
   {{"type":"headline","fact":"E3","mark":"words copied exactly from that fact","on":"exact words"}}  (the source itself, for a claim that needs proof)
+Put the numbers on screen: every amount, rate or date the narrator says that a fact holds becomes a counter, a chart
+(when two or more values compare: before and after, one country against another) or a label. Most beats carry an overlay.
+A headline for each claim a viewer might doubt.
 Also give "place": the story's main city or country.
 Return JSON: {{"place":"...","beats":[{{"sentence":0,"from":"...","base":{{...}},"overlays":[...]}}]}}
 
@@ -154,6 +157,13 @@ def _overlay(raw, pack: list[dict], sentence: str) -> dict | None:
     return {"type": "headline", "source": fact.get("source", ""), "title": title, "mark": mark, "on": raw.get("on")}
 
 
+def _named(state: dict, o: dict) -> bool:
+    """A label repeating the name a portrait or name card already shows: the first pilot wrote Soros twice."""
+    name = str(state.get("entity") if state.get("kind") == "portrait" else state.get("card") or "").lower()
+    text = str(o.get("text", "")).lower()
+    return o.get("type") == "label" and bool(name) and bool(text) and (text in name or name in text)
+
+
 def _spoken(script: dict, per: list[list[str]], times: list[list[float]]) -> list[tuple[float, str, str]]:
     """(time, text, style) of each name and number the narrator says: what a long hold can show as it is said."""
     out = []
@@ -189,7 +199,7 @@ def _fill(states: list[dict], spoken: list[tuple[float, str, str]]) -> list[dict
             if size <= MAX_GAP:
                 out.append(s)
                 break
-            shown = {o.get("text") for o in s["overlays"]}
+            shown = {o.get("text") for o in s["overlays"]} | set(str(s.get("entity") or s.get("card") or "").split())
             cand = [x for x in spoken if a + 0.8 < x[0] < b - 0.8 and x[1] not in shown]
             if cand:
                 t, text, style = min(cand, key=lambda x: abs(x[0] - (a + b) / 2))
@@ -245,7 +255,7 @@ def build(reply: dict, script: dict, pack: list[dict], words: list[dict], second
         merged[1]["overlays"] = merged[0]["overlays"] + merged[1]["overlays"]
         merged.pop(0)
     for s in merged:
-        s["overlays"] = [o for o in s["overlays"] if s["start"] <= o["at"] < s["end"]]
+        s["overlays"] = [o for o in s["overlays"] if s["start"] <= o["at"] < s["end"] and not _named(s, o)]
         s.setdefault("pan", 1)
         s["words"] = []
     out = _fill(merged, _spoken(script, per, times))

@@ -51,6 +51,11 @@ html,body{width:1920px;height:1080px;overflow:hidden;background:var(--navy)}
 .ov-headline .src{font:700 34px/1 'Barlow Condensed';letter-spacing:.12em;text-transform:uppercase;color:#7a1f18;margin-bottom:22px}
 .ov-headline .t{font:700 76px/1.14 'Source Serif 4';color:#14171c}
 .ov-headline .w{--m:0;background:linear-gradient(90deg,rgba(242,183,40,.95) calc(var(--m)*100%),transparent calc(var(--m)*100%));padding:0 4px;margin:0 -4px}
+.cname{position:absolute;left:0;top:0;font:600 30px/1 'Barlow Condensed';letter-spacing:.16em;text-transform:uppercase;color:#7d735f;white-space:nowrap;opacity:0}
+.cname.lit{font-weight:700;font-size:40px;color:#4a2c00}
+.ov-label.city{font-size:38px;padding:11px 18px 9px}
+.card{position:absolute;left:150px;right:150px;top:380px;text-align:center;font:700 124px/1.05 'Source Serif 4';color:var(--ink);letter-spacing:-.01em;opacity:0}
+.card-u{position:absolute;left:50%;top:560px;height:9px;width:0;background:var(--amber);transform:translateX(-50%)}
 .frame{position:absolute;top:150px;height:780px;border:14px solid #f1ede4;box-shadow:0 30px 70px rgba(0,0,0,.55);will-change:transform}
 #black{position:absolute;inset:0;background:#000;opacity:0;z-index:9999}
 </style></head><body><div id="stage"></div><div id="black"></div>
@@ -93,26 +98,31 @@ headline(o,L){const card=el('div','ov-headline',el('div','ov-center',L));el('div
 };
 
 const KINDS={
+// A drawn map (research, 9 Nov 2026): flat land and sea, the place's own country lit in the channel's amber, a camera
+// that flies in for most of the shot and then holds and drifts. Shapes stay sharp at every zoom because they are vectors.
 map(s,e){
-  const v=s.view,img=new Image(),p=el('div','plate',e);p.appendChild(img);
-  const W=(v.x1-v.x0+1)*256,H=(v.y1-v.y0+1)*256;
-  const g=svgEl('svg',{width:W,height:H,viewBox:`0 0 ${W} ${H}`},p);
-  const proj=(lon,lat)=>{const n=2**v.z,la=Math.max(-85,Math.min(85,lat));return[((lon+180)/360*n-v.x0)*256,((1-Math.asinh(Math.tan(la*Math.PI/180))/Math.PI)/2*n-v.y0)*256]};
-  const c=[(v.cx-v.x0)*256,(v.cy-v.y0)*256];
-  let pts=null,cum=null,paths=[];
-  if(s.route_line){pts=s.route_line.map(q=>proj(q[0],q[1]));cum=[0];for(let i=1;i<pts.length;i++)cum.push(cum[i-1]+Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]));paths=GLOW.map(st=>svgEl('path',{fill:'none',stroke:st.c,'stroke-opacity':st.a,'stroke-linecap':'round','stroke-linejoin':'round'},g))}
-  const ov=el('div','overlay',e),ovs=svgEl('svg',{},ov);
-  const labs=s.labels.map(l=>({l,dot:svgEl('circle',{r:8,fill:'#f2a31c',stroke:'#fff','stroke-width':2.5},ovs),t:el('div','lab',e,l.name)}));
-  const chip=s.chip?el('div','chip',e,s.chip):null;
-  credit(e,'Imagery: '+s.credit);
-  return{imgs:[[img,s.plate]],update(t){
-    const d=s.end-s.start,q=ease(clamp((t-s.start)/(d+FADE))),k=lerp(v.s0,v.s1,q),cx=960-c[0]*k,cy=540-c[1]*k;
-    p.style.transform=`translate3d(${cx}px,${cy}px,0) scale(${k})`;
-    if(pts){const L=cum[cum.length-1]*ease(ramp(t,s.start+.2,d*.7));let dd=`M${pts[0][0].toFixed(1)} ${pts[0][1].toFixed(1)}`;for(let i=1;i<pts.length;i++){if(cum[i]<=L)dd+=`L${pts[i][0].toFixed(1)} ${pts[i][1].toFixed(1)}`;else{const f=(L-cum[i-1])/(cum[i]-cum[i-1]);dd+=`L${lerp(pts[i-1][0],pts[i][0],f).toFixed(1)} ${lerp(pts[i-1][1],pts[i][1],f).toFixed(1)}`;break}}paths.forEach((x,i)=>{x.setAttribute('d',dd);x.setAttribute('stroke-width',GLOW[i].w/k)})}
-    labs.forEach((o,i)=>{const[x,y]=proj(o.l.lon,o.l.lat),sx=x*k+cx,sy=y*k+cy,at=s.start+.25+i*Math.min(1.1,d*.6/Math.max(1,labs.length));
-      o.dot.setAttribute('cx',sx);o.dot.setAttribute('cy',sy);o.dot.style.opacity=ramp(t,at,.2);
-      const w=o.t.offsetWidth,left=sx+w+50>1880;show(o.t,t,at,8,left?sx-w-24:sx+24,sy-19)});
-    if(chip)show(chip,t,s.start+.3,12,96,84)}}},
+  const m=s.map,A=m.cam.a,B=m.cam.b,d=s.end-s.start,fly=Math.min(Math.max(d*.6,1.2),5);
+  e.style.background='radial-gradient(ellipse at 50% 45%,#2c5d7f 0%,#24506e 55%,#1c4059 100%)';
+  const svg=svgEl('svg',{width:1920,height:1080,viewBox:'0 0 1920 1080'},el('div','overlay',e)),g=svgEl('g',{},svg);
+  const lit=[];m.shapes.forEach(x=>{svgEl('path',{d:x.d,'fill-rule':'evenodd',fill:'#e6dfcf',stroke:'#b4a98f','stroke-width':1.1,'vector-effect':'non-scaling-stroke','stroke-linejoin':'round'},g);
+    if(x.lit)lit.push(svgEl('path',{d:x.d,'fill-rule':'evenodd',fill:x.lit===1?'#f2a31c':'#f7c873',stroke:x.lit===1?'#b86f05':'#c99a45','stroke-width':1.6,'vector-effect':'non-scaling-stroke','stroke-linejoin':'round','fill-opacity':0,'stroke-opacity':0},g))});
+  let rp=null,cum=null,paths=[];
+  if(m.route){rp=m.route;cum=[0];for(let i=1;i<rp.length;i++)cum.push(cum[i-1]+Math.hypot(rp[i][0]-rp[i-1][0],rp[i][1]-rp[i-1][1]));
+    paths=GLOW.map(st=>svgEl('path',{fill:'none',stroke:st.c,'stroke-opacity':st.a,'stroke-linecap':'round','stroke-linejoin':'round','stroke-width':st.w,'vector-effect':'non-scaling-stroke'},g))}
+  const top=svgEl('g',{},svg);
+  const names=m.names.map(n=>{const t=el('div','cname'+(n.lit?' lit':''),e,n.text);return{n,t}});
+  const cities=m.cities.map(c=>({c,ring:svgEl('circle',{r:13,fill:'#fff'},top),dot:svgEl('circle',{r:9,fill:'#c8372d'},top),t:el('div','ov-label name city',e,c.name)}));
+  credit(e,s.credit||'');
+  return{imgs:[],update(t){
+    const p=EIN(clamp((t-s.start)/fly)),h=clamp((t-s.start-fly)/Math.max(d-fly,.1)),k=Math.exp(lerp(Math.log(A[2]),Math.log(B[2]),p))*lerp(1,1.025,h),
+      cx=lerp(A[0],B[0],p),cy=lerp(A[1],B[1],p),sc=(x,y)=>[(x-cx)*k+960,(y-cy)*k+540];
+    g.setAttribute('transform',`translate(960 540) scale(${k}) translate(${-cx} ${-cy})`);
+    const glow=EIN(clamp((t-s.start-.25)/.6));lit.forEach(x=>{x.setAttribute('fill-opacity',glow);x.setAttribute('stroke-opacity',glow)});
+    if(rp){const L=cum[cum.length-1]*ease(ramp(t,s.start+.3,d*.7));let dd=`M${rp[0][0]} ${rp[0][1]}`;for(let i=1;i<rp.length;i++){if(cum[i]<=L)dd+=`L${rp[i][0]} ${rp[i][1]}`;else{const f=(L-cum[i-1])/(cum[i]-cum[i-1]);dd+=`L${lerp(rp[i-1][0],rp[i][0],f).toFixed(1)} ${lerp(rp[i-1][1],rp[i][1],f).toFixed(1)}`;break}}paths.forEach(x=>x.setAttribute('d',dd))}
+    names.forEach((o,i)=>{const[x,y]=sc(o.n.x,o.n.y);o.t.style.left=(x-o.t.offsetWidth/2)+'px';o.t.style.top=(y-18)+'px';o.t.style.opacity=EIN(clamp((t-s.start-fly*.5-i*.12)/.5))*(o.n.lit?1:.85)});
+    cities.forEach((o,i)=>{const[x,y]=sc(o.c.x,o.c.y),at=s.start+Math.min(fly*.7,1.4)+i*.5,q=EIN(clamp((t-at)/.35));
+      [o.ring,o.dot].forEach(c=>{c.setAttribute('cx',x);c.setAttribute('cy',y);c.style.opacity=q});o.ring.setAttribute('r',13*(.6+.4*q));
+      const w=o.t.offsetWidth,left=x+w+60>1880;o.t.style.left=(left?x-w-30:x+30)+'px';o.t.style.top=(y-34)+'px';o.t.style.opacity=EIN(clamp((t-at-.15)/.35))})}}},
 
 chart(s,e){
   el('div','title',e,s.title||'');el('div','base',e);
@@ -161,11 +171,14 @@ portrait(s,e){
   const fr=new Image();fr.className='frame';e.appendChild(fr);const tag=el('div','ov-label name',e,s.name||s.entity||'');credit(e,s.credit||'');
   return{imgs:[[bg,s.image],[fr,s.image]],update(t){const nw=bg.naturalWidth||1200,nh=bg.naturalHeight||1500,cover=Math.max(1920/nw,1080/nh)*1.1;
     bg.style.transform=`translate3d(${960-nw*cover/2}px,${540-nh*cover/2}px,0) scale(${cover})`;
-    const h=Math.min(720,1040*nh/nw),w=h*nw/nh,left=Math.max(90,620-w/2),top=(1080-h)/2-40,z=EIN(clamp((t-s.start)/(s.end-s.start)));
-    fr.style.height=h+'px';fr.style.left=left+'px';fr.style.top=top+'px';fr.style.transform=`scale(${lerp(1,1.03,z)})`;
-    tag.style.left=left+'px';tag.style.top=(top+h+34)+'px';enter(tag,t,s.start+.3)}}},
+    const h=Math.min(880,1180*nh/nw),w=h*nw/nh,left=Math.max(80,600-w/2),top=(1080-h)/2-6,z=EIN(clamp((t-s.start)/(s.end-s.start)));
+    fr.style.height=h+'px';fr.style.left=left+'px';fr.style.top=top+'px';fr.style.transform=`scale(${lerp(1,1.035,z)})`;
+    tag.style.left=(left-24)+'px';tag.style.top=(top+h-96)+'px';enter(tag,t,s.start+.3)}}},
 
-paper(s,e){return{imgs:[],update(){}}},
+paper(s,e){if(!s.card)return{imgs:[],update(){}};
+  // a person or thing with no picture of its own: its name, set large, never someone else's photo
+  const c=el('div','card',e,s.card),u=el('div','card-u',e);
+  return{imgs:[],update(t){enter(c,t,s.start+.1,.45,20);u.style.width=(EIN(clamp((t-s.start-.35)/.5))*280).toFixed(1)+'px'}}},
 
 photo(s,e){
   const img=new Image();img.className='pic';e.appendChild(img);

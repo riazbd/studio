@@ -1,6 +1,5 @@
 """Everything a shot shows, fetched before any frame is drawn. A missing picture changes a shot; it never stops a film."""
 import io
-import math
 import subprocess
 
 import numpy as np
@@ -9,15 +8,17 @@ from PIL import Image
 
 from studio.core import jsonio
 from studio.core.errors import CheckFailed
-from studio.providers import commons, geo, imagery, llm, pixabay
+from studio.providers import commons, earth, geo, llm, pixabay
 
-MAX_ZOOM = 10
-MIN_ZOOM = 2
 W, H = 1920, 1080
 FIT_W, FIT_H = 1500, 800  # room on screen for places, leaving space for their labels
-MIN_BOX = 0.5  # degrees: even a single town is shown with its surroundings
-SCALE_LOW = .55  # below this a plate looks fine; above SCALE_HIGH it starts to look soft
-PUSH = 1.07  # the slow move inside each map shot
+SPAN = 12.0  # degrees: the narrowest map, so a city sits inside its country rather than on an empty field
+HOME = (50.0, 40.0)  # degrees: a country bigger than this is framed around the place instead of whole
+WIDE = 2.6  # a flight in starts this much wider than where it lands
+PUSH = 1.08  # a route is drawn under a slow push instead of a flight
+MARGIN = 1.3  # how far beyond the screen the drawn country shapes reach
+NAMES = 6  # country names on one map at most
+SEA, LAND, BORDER, LIT, LIT2, INK = "#24506e", "#e6dfcf", "#b4a98f", "#f2a31c", "#f7c873", "#7d735f"
 MAX_LOOKS = 5
 MAX_BORROW = 3
 CLIPS_PER_SEARCH = 30
@@ -27,64 +28,79 @@ Does this image really show that? Answer false for anything merely related by na
 Return JSON: {{"shows": true}} or {{"shows": false}}"""
 
 
-def _box(places: list[dict]) -> list[float]:
-    west = min(p["lon"] for p in places)
-    east = max(p["lon"] for p in places)
-    south = min(p["lat"] for p in places)
-    north = max(p["lat"] for p in places)
-    if len(places) == 1:
-        west, south, east, north = places[0]["box"]
-    pad = MIN_BOX / 2
-    mid_x, mid_y = (west + east) / 2, (south + north) / 2
-    if east - west < MIN_BOX:
-        west, east = mid_x - pad, mid_x + pad
-    if north - south < MIN_BOX:
-        south, north = mid_y - pad, mid_y + pad
-    return [west, south, east, north]
+def _fit(x0: float, y0: float, x1: float, y1: float) -> list[float]:
+    """The camera (centre x, centre y, scale) that fits this box of map units on screen, never closer than SPAN."""
+    least = SPAN / 360 * earth.WORLD
+    w, h = max(x1 - x0, least), max(y1 - y0, least * FIT_H / FIT_W)
+    k = min(FIT_W / w, FIT_H / h, 1e9)
+    k = max(k, W / earth.WORLD)
+    return [round((x0 + x1) / 2, 2), round((y0 + y1) / 2, 2), round(k, 6)]
 
 
-def view(places: list[dict]) -> dict:
-    """The zoom, centre and camera scales that fit these places on screen, and the tiles that cover the screen throughout the move."""
-    west, south, east, north = _box(places)
-    for z in range(MAX_ZOOM, MIN_ZOOM - 1, -1):
-        x0, y1 = imagery.tile_xy(west, south, z)
-        x1, y0 = imagery.tile_xy(east, north, z)
-        span_x, span_y = (x1 - x0) * 256, (y1 - y0) * 256
-        s = min(FIT_W / max(span_x, 1), FIT_H / max(span_y, 1))
-        if s >= SCALE_LOW or z == MIN_ZOOM:
-            break
-    s = min(s, 1.0)
-    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
-    s0, s1 = s, s * PUSH
-    half_w, half_h = W / 2 / min(s0, s1) / 256, H / 2 / min(s0, s1) / 256
-    n = 2 ** z
-    tx0, tx1 = max(0, math.floor(cx - half_w)), min(n - 1, math.ceil(cx + half_w) - 1)
-    ty0, ty1 = max(0, math.floor(cy - half_h)), min(n - 1, math.ceil(cy + half_h) - 1)
-    return {"z": z, "cx": cx, "cy": cy, "s0": s0, "s1": s1, "x0": tx0, "y0": ty0, "x1": tx1, "y1": ty1}
+def _bounds(pts: list[tuple[float, float]]) -> tuple[float, float, float, float]:
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    return min(xs), min(ys), max(xs), max(ys)
 
 
-def screen(v: dict, lon: float, lat: float) -> tuple[float, float]:
-    x, y = imagery.tile_xy(lon, lat, v["z"])
-    return 960 + (x - v["cx"]) * 256 * v["s1"], 540 + (y - v["cy"]) * 256 * v["s1"]
-
-
-def _grade(im: Image.Image, z: int) -> Image.Image:
-    """Done once, in advance, so nothing changes while the camera moves. Land goes quiet so labels and routes can speak."""
-    a = np.asarray(im, dtype=np.float32) / 255
-    lum = a.mean(axis=2, keepdims=True)
-    navy = np.array([.03, .055, .095], dtype=np.float32)
-    if z <= imagery.BLUE_MARBLE_UP_TO:
-        a = lum + (a - lum) * .84
-        a = np.clip(a, 0, 1) ** 1.3 * .72
-        sea = np.clip((a[..., 2:3] - a[..., 0:1]) * 7, 0, 1)
-        a = a * (1 - sea * .82) + navy * sea * .82
+def camera(points: list[tuple[float, float]], route: bool = False, home: list[tuple[float, float]] = ()) -> dict:
+    """Where the camera starts (a) and lands (b). One place: a flight in from its wider region to its whole country
+    (home: the country's corners). Several: from the first place out to all of them. A route: all of it, under a slow
+    push while the line is drawn."""
+    b = _fit(*_bounds(list(points) + list(home)))
+    if route:
+        a = [b[0], b[1], b[2] / PUSH]
+    elif len(points) == 1:
+        a = [b[0], b[1], b[2] / WIDE]
     else:
-        a = lum + (a - lum) * .74
-        a = np.clip(a, 0, 1) ** 1.42 * .60
-        dark = 1 - np.clip(lum * 3.2, 0, 1)
-        a = a * (1 - dark * .5) + navy * dark * .5
-        a = a * (1 + (1 - dark) * np.array([.07, -.02, -.02], dtype=np.float32))
-    return Image.fromarray((a.clip(0, 1) * 255).astype(np.uint8))
+        a = _fit(*_bounds(points[:1]))
+    return {"a": a, "b": b}
+
+
+def reach(cam: dict) -> list[float]:
+    """The box of map units the screen shows at any moment of the move, with a margin."""
+    boxes = [(c[0] - W / 2 / c[2] * MARGIN, c[1] - H / 2 / c[2] * MARGIN, c[0] + W / 2 / c[2] * MARGIN, c[1] + H / 2 / c[2] * MARGIN) for c in (cam["a"], cam["b"])]
+    return [min(x[0] for x in boxes), min(x[1] for x in boxes), max(x[2] for x in boxes), max(x[3] for x in boxes)]
+
+
+def on_screen(c: list[float], x: float, y: float) -> tuple[float, float]:
+    return (x - c[0]) * c[2] + W / 2, (y - c[1]) * c[2] + H / 2
+
+
+def _names(found: list[dict], lit: dict, cities: list[dict], end: list[float]) -> list[dict]:
+    """The countries worth naming on the landing view: big enough on screen, clear of the city labels, most known first."""
+    out = []
+    for f in sorted(found, key=lambda f: (f["code"] not in lit, f["rank"])):
+        if None in f["label"] or not f["sovereign"]:
+            continue
+        x, y = earth.project(*f["label"])
+        sx, sy = on_screen(end, float(x), float(y))
+        if not (140 < sx < W - 140 and 110 < sy < H - 150):
+            continue
+        if any(abs(sx - on_screen(end, c["x"], c["y"])[0]) < 260 and abs(sy - on_screen(end, c["x"], c["y"])[1]) < 90 for c in cities):
+            continue
+        out.append({"text": f["name"], "x": round(float(x), 1), "y": round(float(y), 1), "lit": f["code"] in lit})
+        if len(out) == NAMES:
+            break
+    return out
+
+
+def still(m: dict, path) -> None:
+    """The landing view as a picture, for the thumbnail and for looking at; drawn twice the size and shrunk, so edges are smooth."""
+    from PIL import ImageDraw
+    import re
+    c, f = m["cam"]["b"], 2
+    im = Image.new("RGB", (W * f, H * f), SEA)
+    d = ImageDraw.Draw(im)
+    for sh in m["shapes"]:
+        fill = {1: LIT, 2: LIT2}.get(sh["lit"], LAND)
+        for ring in re.findall(r"M([^Z]+)Z", sh["d"]):
+            pts = [on_screen(c, float(a), float(b)) for a, b in (q.split() for q in ring.split("L"))]
+            d.polygon([(x * f, y * f) for x, y in pts], fill=fill, outline=BORDER)
+    for city in m["cities"]:
+        x, y = on_screen(c, city["x"], city["y"])
+        d.ellipse([(x - 13) * f, (y - 13) * f, (x + 13) * f, (y + 13) * f], fill="#ffffff")
+        d.ellipse([(x - 9) * f, (y - 9) * f, (x + 9) * f, (y + 9) * f], fill="#c8372d")
+    im.resize((W, H), Image.LANCZOS).save(path, quality=92)
 
 
 FOOTAGE_JUDGE = """A documentary about {place} needs a video shot of: {wanted}
@@ -98,23 +114,44 @@ Return JSON: {{"shows": true}} or {{"shows": false}}"""
 
 
 def _map(shot: dict, i: int, folder) -> bool:
-    found = {n: geo.locate(n) for n in shot["places"]}
-    places = [{"name": n, **f} for n, f in found.items() if f]
+    """A drawn map: the countries, the place's own country lit, a camera that flies to the places named."""
+    found = [(n, geo.locate(n)) for n in shot["places"]]
+    places = [{"name": n, **f} for n, f in found if f]
     if not places:
         return False
-    route = shot.get("route") or []
     line = None
+    route = shot.get("route") or []
     if len(route) == 2:
         a, b = geo.locate(route[0]), geo.locate(route[1])
         if a and b:
             line = geo.sea_route(a, b)
-    v = view(places + ([{"lon": x, "lat": y} for x, y in line] if line else []))
-    im, credit = imagery.stitch(v["z"], v["x0"], v["y0"], v["x1"], v["y1"])
-    name = f"plate_{i:03d}.jpg"
-    _grade(im, v["z"]).save(folder / name, quality=92)
-    shot.update({"plate": f"assets/{name}", "view": v, "credit": credit, "labels": [{"name": p["name"], "lon": p["lon"], "lat": p["lat"]} for p in places]})
+    cities = []
+    for p in places:
+        x, y = earth.project(p["lon"], p["lat"])
+        cities.append({"name": p["name"], "x": round(float(x), 1), "y": round(float(y), 1)})
+    pts = [(c["x"], c["y"]) for c in cities]
     if line:
-        shot["route_line"] = line
+        xs, ys = earth.project(np.array([q[0] for q in line]), np.array([q[1] for q in line]))
+        pts += list(zip(xs.tolist(), ys.tolist()))
+    lit, home = {}, []
+    for p in places:
+        c = earth.country_at(p["lon"], p["lat"])
+        if c and c["code"] not in lit:
+            lit[c["code"]] = 1 if not lit else 2
+            w, so, e, n = c["box"]
+            if not home and e - w <= HOME[0] and n - so <= HOME[1]:
+                hx, hy = earth.project(np.array([w, e]), np.array([so, n]))
+                home = list(zip(hx.tolist(), hy.tolist()))
+    cam = camera(pts, route=bool(line), home=home if len(places) == 1 and not line else ())
+    found = earth.shapes(reach(cam), tol=0.8 / max(cam["a"][2], cam["b"][2]))
+    m = {"cam": cam, "cities": cities, "shapes": [{"d": f["d"], "lit": lit.get(f["code"], 0)} for f in found],
+         "names": _names(found, lit, cities, cam["b"])}
+    if line:
+        m["route"] = [[round(float(x), 1), round(float(y), 1)] for x, y in zip(xs, ys)]
+    name = f"map_{i:03d}.jpg"
+    still(m, folder / name)
+    shot.update({"map": m, "still": f"assets/{name}", "credit": "Map: Natural Earth",
+                 "pins": [{"name": c["name"], "x": round(on_screen(cam["b"], c["x"], c["y"])[0]), "y": round(on_screen(cam["b"], c["x"], c["y"])[1])} for c in cities]})
     return True
 
 
@@ -138,21 +175,24 @@ def _archive(shot: dict, i: int, folder, portrait: bool = False) -> bool:
     """A real photograph of this person, building or place, freely licensed, that a model has looked at."""
     name = f"{'portrait' if portrait else 'archive'}_{i:03d}.jpg"
     wanted = shot.get("entity") or shot.get("search", "")
-    for hit in commons.find_all(shot.get("search") or wanted, portrait=portrait)[:MAX_LOOKS]:
-        if commons.download(hit["title"], folder / name) and _shows(folder / name, wanted, PORTRAIT_JUDGE if portrait else None):
-            shot.update({"image": f"assets/{name}", "credit": hit["credit"], "name": shot.get("entity", "")})
-            return True
+    tried = set()
+    for search in dict.fromkeys(x for x in (shot.get("search"), wanted) if x):  # "Bank of England building" found only share-alike photos; "Bank of England" found free ones
+        for hit in [h for h in commons.find_all(search, portrait=portrait) if h["title"] not in tried][:MAX_LOOKS]:
+            tried.add(hit["title"])
+            if commons.download(hit["title"], folder / name) and _shows(folder / name, wanted, PORTRAIT_JUDGE if portrait else None):
+                shot.update({"image": f"assets/{name}", "credit": hit["credit"], "name": shot.get("entity", "")})
+                return True
     (folder / name).unlink(missing_ok=True)
     return False
 
 
 def instead(shot: dict) -> dict:
-    """What a shot with no picture of its subject becomes: a map of its place, or a named card. Never someone else's stock."""
+    """What a shot with no picture of its subject becomes: a map of its place, or its name set large. Never someone
+    else's stock. A person never becomes a map: Soros became New York in the first pilot, a place the story never visits."""
     keep = {k: shot[k] for k in ("start", "end", "overlays", "words", "dissolve") if k in shot}
-    if shot.get("place"):
+    if shot.get("place") and shot.get("kind") != "portrait":
         return {**keep, "kind": "map", "places": [shot["place"]]}
-    label = {"type": "label", "text": shot.get("entity") or shot.get("search", ""), "at": shot.get("start", 0) + 0.2, "style": "name", "place": "tl"}
-    return {**keep, "kind": "paper", "overlays": [label, *keep.get("overlays", [])]}
+    return {**keep, "kind": "paper", "card": shot.get("entity") or shot.get("search", "")}
 
 
 def _fetch_image(url: str, path) -> bool:
@@ -250,7 +290,7 @@ def run(store, p) -> dict:
             continue
         kind = shot["kind"]
         if kind == "map":
-            ok = bool(shot.get("plate")) or _map(shot, i, folder)
+            ok = bool(shot.get("map")) or _map(shot, i, folder)
             done["maps"] += ok
         elif kind == "photo":
             ok = bool(shot.get("image")) or _photo(shot, i, folder)

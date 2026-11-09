@@ -101,3 +101,10 @@ def test_every_moment_is_covered_once_in_order():
     got = plan([{"sentence": 1, "from": "But", "base": {"kind": "map", "places": ["London"]}}])
     assert got[0]["start"] == 0 and got[-1]["end"] == SECONDS
     assert all(a["end"] == b["start"] for a, b in zip(got, got[1:]))
+
+
+def test_a_portrait_never_carries_its_own_name_again_as_a_label():
+    got = plan([{"sentence": 1, "from": "But George", "base": {"kind": "portrait", "entity": "George Soros", "place": "London"},
+                 "overlays": [{"type": "label", "text": "George Soros", "on": "George Soros", "style": "name"}]}])
+    soros = [s for s in got if s.get("entity") == "George Soros"]
+    assert soros and not any(o.get("text") in ("George Soros", "Soros", "George") for s in soros for o in s["overlays"])

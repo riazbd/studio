@@ -149,8 +149,7 @@ def test_a_big_number_without_a_photo_stands_on_the_films_map_not_on_an_empty_co
     """The first film had no photos: its number thumbnail was a flat colour, and the judge still ranked it first."""
     _, wd = film(store)
     Image.new("RGB", (1920, 1080), "#224466").save(wd / "assets" / "m0.jpg")
-    shots = [{"kind": "map", "plate": "assets/m0.jpg", "view": {"z": 5, "x0": 1, "y0": 1, "cx": 2, "cy": 2, "s0": 1, "s1": 1},
-              "labels": [{"name": "London", "lon": 0, "lat": 51}]}, {"kind": "stat", "number": "15%", "label": "rates"}]
+    shots = [{"kind": "map", "still": "assets/m0.jpg", "pins": [{"name": "London", "x": 1200, "y": 600}]}, {"kind": "stat", "number": "15%", "label": "rates"}]
     m = {x["id"]: x for x in thumb.material({"shots": shots}, wd)}
     d = thumb.design({"layout": "number", "use": ["S1"], "words": "RATES HIT"}, m, PACK, "T")
     assert d["bg"] == "assets/m0.jpg" and d["plate"]

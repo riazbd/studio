@@ -34,7 +34,8 @@ def _film(store, shots):
     return p, wd
 
 
-def test_a_person_with_no_photo_becomes_a_map_of_their_place_never_stock(store, monkeypatch):
+def test_a_person_with_no_photo_becomes_their_name_set_large_never_a_map_or_stock(store, monkeypatch):
+    """Soros became a map of New York in the first pilot, a place the story never visits."""
     monkeypatch.setattr(commons, "find_all", lambda search, portrait=False: [])
     monkeypatch.setattr(assets, "_map", lambda shot, i, folder: shot.update(plate="assets/plate_000.jpg") or True)
     monkeypatch.setattr(assets, "_footage", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no stock for a person")))
@@ -42,8 +43,8 @@ def test_a_person_with_no_photo_becomes_a_map_of_their_place_never_stock(store, 
                           {"kind": "archive", "entity": "Treasury", "search": "HM Treasury building", "start": 4, "end": 8}])
     assets.run(store, p)
     shots = jsonio.read(wd / "shots.json", {})["shots"]
-    assert shots[0]["kind"] == "map" and shots[0]["places"] == ["London"]
-    assert shots[1]["kind"] == "paper" and shots[1]["overlays"][0]["text"] == "Treasury"
+    assert shots[0]["kind"] == "paper" and shots[0]["card"] == "Norman Lamont"
+    assert shots[1]["kind"] == "paper" and shots[1]["card"] == "Treasury"
 
 
 def test_footage_never_borrows_another_shots_search(store, monkeypatch):
@@ -69,3 +70,14 @@ def test_a_clip_shorter_than_its_state_is_never_used(tmp_path, monkeypatch):
     shot = {"kind": "footage", "search": "London street", "place": "London", "start": 0, "end": 5}
     assert assets._footage(shot, 0, tmp_path, set())
     assert looked == [2] and shot["clip_id"] == 2
+
+
+def test_an_archive_search_that_finds_nothing_free_is_tried_again_with_the_plain_name(tmp_path, monkeypatch):
+    """"Bank of England building" found only share-alike photos on Commons; "Bank of England" found free ones."""
+    asked = []
+    monkeypatch.setattr(commons, "find_all", lambda search, portrait=False: asked.append(search) or ([{"title": "File:B.jpg", "credit": "c"}] if search == "Bank of England" else []))
+    monkeypatch.setattr(commons, "download", lambda title, path: True)
+    monkeypatch.setattr(assets, "_shows", lambda path, wanted, prompt=None: True)
+    shot = {"kind": "archive", "entity": "Bank of England", "search": "Bank of England building", "start": 0, "end": 4}
+    assert assets._archive(shot, 0, tmp_path)
+    assert asked == ["Bank of England building", "Bank of England"] and shot["image"] == "assets/archive_000.jpg"
