@@ -19,6 +19,15 @@
 
 Where they differ, the report wins: it is newer and measured.
 
+## Progress
+
+- Task 1 done (8d9cfc6).
+- Task 2 done (266bda1).
+  - Ruling: pace is asked for, not demanded. A slow take is read again with "speaking a bit faster", and the take nearest the band is kept, because a hard pace gate would stall the voice on quota.
+  - Ruling: the band is 140–190 wpm (125–175 for chunks dense with numbers), widened to the measured range of the top channels.
+  - Ruling: the style is "lively storyteller, brisk conversational pace", measured at 179 wpm.
+  - Ruling: R24 text preparation (CAPS emphasis, `<short pause>`) is deferred.
+
 ## Global Constraints
 
 **Script:**
