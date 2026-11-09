@@ -157,3 +157,85 @@ def test_an_uploaded_video_goes_into_its_series_playlist_which_is_made_only_once
         monkeypatch.setattr(youtube, "upload", lambda *a, **k: f"VID-{n}")
         approval.upload_private(store, p)
     assert made == ["Currency Crises"] and jsonio.read(store.channel.data / "playlists.json", {}) == {"Currency Crises": "PL1"}
+
+
+# 9 November 2026: the first film went up while the quota was spent. Its thumbnail, captions and playlist were lost for
+# good, and six quota refusals while waiting for HD held it as if it were broken.
+
+def _extras(monkeypatch, thumb=lambda *a: True, captions=lambda *a: True, playlist=None):
+    calls = []
+    monkeypatch.setattr(youtube, "set_thumbnail", lambda *a: calls.append("thumb") or thumb(*a))
+    monkeypatch.setattr(youtube, "set_captions", lambda *a: calls.append("captions") or captions(*a))
+    monkeypatch.setattr(youtube, "add_to_playlist", playlist or (lambda c, t, d, v, known: calls.append("playlist") or {**known, t: "PL1"}))
+    return calls
+
+
+def _no_quota(*a):
+    from studio.core.errors import QuotaExhausted
+    raise QuotaExhausted("spent")
+
+
+def test_what_the_quota_stopped_at_upload_is_done_later_once_and_only_once(store, sent, monkeypatch):
+    from studio.core.errors import QuotaExhausted
+    p = packaged(store)
+    (store.workdir(p) / "captions.srt").write_text("1\n", encoding="utf-8")
+    store.mark(p, "package", title="T", description="d", tags=[], series="Currency Crises")
+    monkeypatch.setattr(youtube, "upload", lambda *a, **k: "VID123")
+    calls = _extras(monkeypatch, thumb=_no_quota)
+    with pytest.raises(QuotaExhausted):
+        approval.upload_private(store, p)
+    p = store.get(p.id)
+    assert p.steps["upload"]["video_id"] == "VID123" and p.steps["upload"]["extras"].get("thumb") is None
+    calls = _extras(monkeypatch)
+    monkeypatch.setattr(youtube, "processing", lambda c, v: _state())
+    assert approval.wait_for_hd(store, p)["hd"] is True
+    approval.wait_for_hd(store, store.get(p.id))
+    assert calls == ["thumb", "captions", "playlist"]
+    assert store.get(p.id).steps["upload"]["extras"] == {"thumb": "done", "captions": "done", "playlist": "done"}
+
+
+def test_an_extra_youtube_refuses_is_noted_and_not_tried_again(store, sent, monkeypatch):
+    p = packaged(store)
+    (store.workdir(p) / "captions.srt").write_text("1\n", encoding="utf-8")
+    store.mark(p, "upload", video_id="VID123", at="2026-11-08T20:00:00+00:00")
+    calls = _extras(monkeypatch, captions=lambda *a: False)
+    monkeypatch.setattr(youtube, "processing", lambda c, v: _state())
+    approval.wait_for_hd(store, p)
+    approval.wait_for_hd(store, store.get(p.id))
+    assert calls == ["thumb", "captions"] and store.get(p.id).steps["upload"]["extras"]["captions"] == "refused"
+
+
+def test_a_spent_quota_while_waiting_for_hd_is_a_wait_not_a_failure(store, sent, monkeypatch):
+    from studio.core.errors import QuotaExhausted
+    p = packaged(store)
+    store.mark(p, "upload", video_id="VID123", at="2026-11-08T20:00:00+00:00", extras={"thumb": "done"})
+    monkeypatch.setattr(youtube, "processing", _no_quota)
+    with pytest.raises(QuotaExhausted):
+        approval.wait_for_hd(store, p)
+
+
+def test_a_video_never_goes_public_without_its_thumbnail(store, sent, monkeypatch):
+    p = uploaded(store, packaged(store))
+    calls = _extras(monkeypatch)
+    monkeypatch.setattr(youtube, "make_public", lambda c, v: calls.append("public"))
+    approval.approve(store, p)
+    assert calls == ["thumb", "public"]
+
+
+def test_youtubes_quota_refusal_becomes_a_wait(monkeypatch, tmp_path):
+    import httplib2
+    from googleapiclient.errors import HttpError
+    from studio.core.errors import QuotaExhausted
+
+    class Spent:
+        def __getattr__(self, name):
+            return lambda *a, **k: self
+
+        def execute(self):
+            raise HttpError(httplib2.Response({"status": 403}), b'{"error": {"errors": [{"reason": "quotaExceeded"}]}}')
+    monkeypatch.setattr(youtube, "_service", lambda channel: Spent())
+    ch = type("Channel", (), {"synthetic_media": False})()
+    (tmp_path / "t.jpg").write_bytes(bytes([0xFF, 0xD8]))
+    for call in (lambda: youtube.processing(ch, "V"), lambda: youtube.make_public(ch, "V"), lambda: youtube.set_thumbnail(ch, "V", tmp_path / "t.jpg")):
+        with pytest.raises(QuotaExhausted):
+            call()

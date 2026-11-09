@@ -1,12 +1,35 @@
 """YouTube for one channel at a time: sign-in, private uploads, going public, deleting, and the reporting jobs."""
+import functools
 import time
 from pathlib import Path
 
 from studio.core.channel import Channel
+from studio.core.errors import QuotaExhausted
 
 SCOPES = ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube",
+          "https://www.googleapis.com/auth/youtube.force-ssl",  # captions and comments need it
           "https://www.googleapis.com/auth/yt-analytics.readonly", "https://www.googleapis.com/auth/yt-analytics-monetary.readonly"]
 SERVER_RETRIES = 4
+QUOTA_REASONS = ("quotaExceeded", "dailyLimitExceeded", "rateLimitExceeded", "uploadLimitExceeded")
+
+
+def spent(e: Exception) -> bool:
+    """YouTube saying the day's quota is used up: a reason to wait for the reset, never a fault in the video."""
+    return any(r in str(e) or r in str(getattr(e, "content", b"")) for r in QUOTA_REASONS)
+
+
+def _waits_on_quota(fn):
+    @functools.wraps(fn)
+    def run(*a, **k):
+        try:
+            return fn(*a, **k)
+        except QuotaExhausted:
+            raise
+        except Exception as e:
+            if spent(e):
+                raise QuotaExhausted(f"YouTube's daily quota is used up ({fn.__name__}); it resets at midnight Pacific time") from e
+            raise
+    return run
 
 
 def auth_cli(channel: Channel) -> Path:
@@ -48,6 +71,7 @@ def _status(channel: Channel, privacy: str) -> dict:
     return {"privacyStatus": privacy, "selfDeclaredMadeForKids": False, "containsSyntheticMedia": channel.synthetic_media, "embeddable": True}
 
 
+@_waits_on_quota
 def upload(channel: Channel, path: Path, meta: dict, on_chunk=None) -> str:
     """Always private: nothing reaches the public before the owner approves it."""
     from googleapiclient.errors import HttpError
@@ -74,6 +98,7 @@ def upload(channel: Channel, path: Path, meta: dict, on_chunk=None) -> str:
     return resp["id"]
 
 
+@_waits_on_quota
 def make_public(channel: Channel, video_id: str) -> None:
     """Asks YouTube, then reads the answer back: a reply saying yes is not the same as the video being public."""
     yt = _service(channel)
@@ -91,6 +116,7 @@ def channel_stats(channel: Channel) -> dict:
             "videos": int(st.get("videoCount", 0)), "thumb": it["snippet"].get("thumbnails", {}).get("default", {}).get("url", "")}
 
 
+@_waits_on_quota
 def processing(channel: Channel, video_id: str) -> dict:
     """How far YouTube has got with an upload: upload status, processing status, and whether HD is out yet. One unit."""
     it = _service(channel).videos().list(part="status,processingDetails,contentDetails", id=video_id).execute()["items"][0]
@@ -98,17 +124,23 @@ def processing(channel: Channel, video_id: str) -> dict:
             "definition": it.get("contentDetails", {}).get("definition", "")}
 
 
+@_waits_on_quota
 def delete(channel: Channel, video_id: str) -> None:
     _service(channel).videos().delete(id=video_id).execute()
 
 
-def set_thumbnail(channel: Channel, video_id: str, thumbnail: Path) -> None:
-    """Best effort, after the video is safely recorded: a failure here must never cause a re-upload."""
+@_waits_on_quota
+def set_thumbnail(channel: Channel, video_id: str, thumbnail: Path) -> bool:
+    """True once set. False when YouTube refuses it (an unverified channel); a spent quota is a wait."""
     from googleapiclient.http import MediaFileUpload
     try:
         _service(channel).thumbnails().set(videoId=video_id, media_body=MediaFileUpload(str(thumbnail), mimetype="image/jpeg")).execute()
-    except Exception as e:  # noqa: BLE001 - needs a verified channel, or the network blinked
+        return True
+    except Exception as e:  # noqa: BLE001 - a refusal, or the network blinked; the wrapper turns a spent quota into a wait
+        if spent(e):
+            raise
         print("thumbnail not set:", e)
+        return False
 
 
 def set_branding(channel: Channel, description: str, keywords: str, banner: Path | None = None) -> dict:
@@ -126,14 +158,19 @@ def set_branding(channel: Channel, description: str, keywords: str, banner: Path
     return branding
 
 
-def set_captions(channel: Channel, video_id: str, srt: Path, language: str = "en") -> None:
-    """Exact captions from the script (400 units). Best effort, like the thumbnail: a failure never causes a re-upload."""
+@_waits_on_quota
+def set_captions(channel: Channel, video_id: str, srt: Path, language: str = "en") -> bool:
+    """Exact captions from the script (400 units). True once set; False on a refusal (YouTube's own captions remain)."""
     from googleapiclient.http import MediaFileUpload
     try:
         _service(channel).captions().insert(part="snippet", body={"snippet": {"videoId": video_id, "language": language, "name": "", "isDraft": False}},
                                             media_body=MediaFileUpload(str(srt), mimetype="application/octet-stream")).execute()
-    except Exception as e:  # noqa: BLE001 - quota or a refusal: YouTube's own captions remain
+        return True
+    except Exception as e:  # noqa: BLE001 - a refusal, such as a token without the captions scope
+        if spent(e):
+            raise
         print("captions not set:", e)
+        return False
 
 
 def ensure_report_jobs(channel: Channel) -> list[str]:
@@ -172,6 +209,7 @@ def download_report(channel: Channel, url: str) -> bytes:
     return r.content
 
 
+@_waits_on_quota
 def add_to_playlist(channel: Channel, title: str, description: str, video_id: str, known: dict) -> dict:
     """Puts the video in the series playlist called title, making the playlist the first time. known maps titles to
     playlist ids and is returned updated. A private video in a public playlist shows once it goes public."""
