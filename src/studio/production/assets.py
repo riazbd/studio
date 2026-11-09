@@ -69,8 +69,8 @@ def on_screen(c: list[float], x: float, y: float) -> tuple[float, float]:
 def _names(found: list[dict], lit: dict, cities: list[dict], end: list[float]) -> list[dict]:
     """The countries worth naming on the landing view: big enough on screen, clear of the city labels, most known first."""
     out = []
-    for f in sorted(found, key=lambda f: (f["code"] not in lit, f["rank"])):
-        if None in f["label"] or not f["sovereign"]:
+    for f in sorted(found, key=lambda f: f["rank"]):
+        if None in f["label"] or not f["sovereign"] or f["code"] in lit:  # the lit country is told by its colour and its city; its name sat half over the sea
             continue
         x, y = earth.project(*f["label"])
         sx, sy = on_screen(end, float(x), float(y))
