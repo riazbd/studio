@@ -58,3 +58,27 @@ def test_numbers_read_right_are_not_a_fault_whatever_the_transcriber_writes(tmp_
     heard = []
     monkeypatch.setattr(speech, "transcribe", lambda wav: heard.append(wav[:4]) or "The floor was DM 2.773, and at 10:30 a.m. the cost hit £3.14 billion.")
     assert check.reading(tmp_path) == 1 and heard == [b"RIFF"]
+
+
+# 9 Nov 2026: the first film held one coffee-mug shot for about a minute. Fast documentary channels change the picture
+# 13-15 times a minute (median shot 4-5 s); nothing may sit still for more than 20 s.
+
+def cuts(path, every=4, n=6):
+    colors = ["white", "darkblue", "yellow", "darkgreen"]  # changes big enough for any scene detector
+    ins = sum([["-f", "lavfi", "-i", f"color=c={colors[i % len(colors)]}:s=320x180:r=10:d={every}"] for i in range(n)], [])
+    subprocess.run([FF, "-y", "-loglevel", "error", *ins, "-f", "lavfi", "-i", f"sine=f=440:d={every * n}",
+                    "-filter_complex", "".join(f"[{i}]" for i in range(n)) + f"concat=n={n}:v=1[v]", "-map", "[v]", "-map", f"{n}:a",
+                    "-af", "loudnorm=I=-15", "-ar", "48000", "-shortest", "-c:v", "libx264", "-c:a", "aac", str(path)], check=True)
+    return path
+
+
+def test_a_film_cutting_every_4s_measures_15_per_minute(tmp_path):
+    from studio.production import render
+    got = render.measure(cuts(tmp_path / "c.mp4"))
+    assert abs(got["cuts_per_min"] - 15) < 3 and abs(got["median_shot"] - 4) < 0.6 and got["frozen"] == []
+
+
+def test_a_25s_still_fails_the_check(tmp_path):
+    with pytest.raises(CheckFailed, match="still"):
+        check.pace(film(tmp_path / "still.mp4", seconds=25))
+    check.pace(cuts(tmp_path / "ok.mp4", every=4, n=8))

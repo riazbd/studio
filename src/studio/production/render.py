@@ -17,6 +17,10 @@ TAIL = .8  # the fade after the last word
 CHUNK = 1800  # frames: a minute of film, and a fresh browser each time so memory can't creep
 PAGE = Path(__file__).parent / "page"
 LOUDNESS = "loudnorm=I=-15:TP=-1.5:LRA=7"
+# one grade over every frame so photos, maps and charts read as one film; fresh grain each frame (research, 9 Nov 2026)
+GRADE = "eq=contrast=1.04:saturation=0.92,vignette=PI/6,noise=alls=5:allf=t"
+SCENE = 0.25  # the scene-change score the research used to count cuts
+FROZEN = "freezedetect=n=0.03:d=20"  # tolerant of the grain; a still held 20 s is caught
 
 
 def _ff() -> str:
@@ -82,7 +86,7 @@ def _draw(page_file: Path, first: int, last: int, out: Path) -> None:
 
     temp = out.with_suffix(".part.mp4")
     enc = subprocess.Popen([_ff(), "-y", "-loglevel", "error", "-f", "image2pipe", "-framerate", str(FPS), "-c:v", "mjpeg", "-i", "-",
-                            "-vf", "noise=alls=2:allf=t,format=yuv420p", "-c:v", "libx264", "-crf", "18", "-preset", "medium", "-threads", "2", str(temp)], stdin=subprocess.PIPE)
+                            "-vf", f"{GRADE},format=yuv420p", "-c:v", "libx264", "-crf", "18", "-preset", "medium", "-threads", "2", str(temp)], stdin=subprocess.PIPE)
     errors = []
     try:
         with sync_playwright() as pw:
@@ -132,3 +136,21 @@ def run(store, p) -> dict:
     for clip in (wd / "assets").glob("clip*"):  # still frames of footage run to gigabytes; the film has them now
         shutil.rmtree(clip, ignore_errors=True)
     return {"frames": frames(plan["seconds"]), "chunks": len(parts)}
+
+
+def measure(film: Path) -> dict:
+    """How the film moves, measured as the research measured the top channels: picture changes a minute, the median time
+    between them, and any stretch where nothing changes for 20 s."""
+    import re
+    import statistics
+    run = lambda vf: subprocess.run([_ff(), "-hide_banner", "-i", str(film), "-an", "-vf", vf, "-f", "null", "-"], capture_output=True, text=True).stderr
+    err = run(f"select='gt(scene,{SCENE})',showinfo") + run(FROZEN)
+    times = [float(x) for x in re.findall(r"pts_time:([\d.]+)", err)]
+    m = re.search(r"Duration: (\d+):(\d+):([\d.]+)", err)
+    length = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3)) if m else 0.0
+    marks = [0.0] + times + [length]
+    shots = [b - a for a, b in zip(marks, marks[1:]) if b > a]
+    starts = [float(x) for x in re.findall(r"freeze_start: ([\d.]+)", err)]
+    ends = [float(x) for x in re.findall(r"freeze_end: ([\d.]+)", err)] + [length] * len(starts)
+    return {"cuts_per_min": round(len(times) / length * 60, 2) if length else 0.0, "median_shot": round(statistics.median(shots), 2) if shots else 0.0,
+            "frozen": [[a, b] for a, b in zip(starts, ends)]}

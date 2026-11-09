@@ -63,9 +63,31 @@ def picture_and_sound(film) -> dict:
     return {"lufs": lufs, "seconds": round(length, 2)}
 
 
+PACE = (2.5, 6.0)  # median seconds between picture changes; the fast documentary channels measure 4.1-5.0
+PACE_FROM = 60  # seconds: a shorter film is too short to judge its pace
+
+
+def pace(film) -> dict:
+    """A film whose picture sits still for 20 s, or that changes far slower than the measured channels, goes back."""
+    from studio.production import render
+    got = render.measure(film)
+    if got["frozen"]:
+        raise CheckFailed(f"the picture holds still for 20 s or more at {got['frozen'][:3]} seconds")
+    if got["median_shot"] and _length(film) >= PACE_FROM and not PACE[0] <= got["median_shot"] <= PACE[1]:
+        raise CheckFailed(f"the picture changes every {got['median_shot']} s at the median; the measured channels change every 4-5 s")
+    return got
+
+
+def _length(film) -> float:
+    import re
+    err = subprocess.run([_ff(), "-hide_banner", "-i", str(film)], capture_output=True, text=True).stderr
+    m = re.search(r"Duration: (\d+):(\d+):([\d.]+)", err)
+    return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3)) if m else 0.0
+
+
 def run(store, p) -> dict:
     wd = store.workdir(p)
     film = wd / "final.mp4"
     if not film.exists():
         raise CheckFailed("the finished film is missing")
-    return {"chunks_checked": reading(wd / "audio" / "vo"), **picture_and_sound(film)}
+    return {"chunks_checked": reading(wd / "audio" / "vo"), **picture_and_sound(film), **pace(film)}
