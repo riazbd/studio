@@ -143,7 +143,7 @@ def _overlay(raw, pack: list[dict], sentence: str) -> dict | None:
         m = re.search(r"\d[\d,.]*", number)
         value = float(m.group().replace(",", "")) if m else None
         unit = number.replace(m.group(), "", 1).strip() if m else ""
-        unit = (unit[0] + unit[1:].strip()) if unit[:1] in "$£€" else unit
+        unit = (unit[0] + unit[1:].strip()) if unit and unit[0] in "$£€" else unit  # "" is in every string
         return {"type": "counter", "number": number, "value": value, "unit": unit, "label": str(raw.get("label", ""))[:40], "on": raw.get("on")}
     fact = facts.get(_fact_id(raw.get("fact"), pack))
     mark = str(raw.get("mark", ""))

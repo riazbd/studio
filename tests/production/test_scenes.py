@@ -108,3 +108,11 @@ def test_a_portrait_never_carries_its_own_name_again_as_a_label():
                  "overlays": [{"type": "label", "text": "George Soros", "on": "George Soros", "style": "name"}]}])
     soros = [s for s in got if s.get("entity") == "George Soros"]
     assert soros and not any(o.get("text") in ("George Soros", "Soros", "George") for s in soros for o in s["overlays"])
+
+
+def test_a_counter_with_no_unit_is_kept():
+    """A bare number crashed the second pilot's planner: an empty unit was taken for a currency sign."""
+    got = plan([{"sentence": 0, "from": "On", "base": {"kind": "archive", "entity": "Bank of England", "search": "Bank of England", "place": "London"},
+                 "overlays": [{"type": "counter", "number": "16", "label": "September", "fact": "E1", "on": "16 September"}]}])
+    c = [o for s in got for o in s["overlays"] if o["type"] == "counter"]
+    assert c and c[0]["value"] == 16 and c[0]["unit"] == ""
