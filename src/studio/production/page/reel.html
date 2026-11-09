@@ -76,7 +76,7 @@ const EIN=bez(0,0,.38,.9);
 function enter(e,t,at,dur=.4,dy=18){const p=EIN(clamp((t-at)/dur));e.style.opacity=p;e.style.transform=`translate3d(0,${((1-p)*dy).toFixed(2)}px,0)`;return p}
 const PLACES={tl:{left:'90px',top:'90px'},tr:{right:'90px',top:'90px'},bl:{left:'90px',bottom:'140px'}};
 function place(e,where){Object.assign(e.style,PLACES[where]||PLACES.tl)}
-function fmtv(x,unit,dec){const u=unit||'';const v=(dec?x.toFixed(dec):Math.round(x)).toLocaleString('en-US');return u.startsWith('$')||u.startsWith('£')?u[0]+v+u.slice(1):v+(u?(u==='%'?'%':' '+u):'')}
+function fmtv(x,unit,dec){const u=unit||'';const v=(dec?x.toFixed(dec):Math.round(x)).toLocaleString('en-US');return u.startsWith('$')||u.startsWith('£')||u.startsWith('€')?u[0]+v+(/^[a-z]{3,}/i.test(u.slice(1))?' ':'')+u.slice(1):v+(u?(u==='%'?'%':' '+u):'')}
 const decimals=vals=>Math.min(2,Math.max(0,...vals.map(v=>(String(v).split('.')[1]||'').length)));
 const OVER={
 label(o,L){const e=el('div','ov-label '+(o.style||'date'),L,o.text);place(e,o.place||'tl');return t=>enter(e,t,o.at)},

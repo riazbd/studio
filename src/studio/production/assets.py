@@ -14,6 +14,7 @@ W, H = 1920, 1080
 FIT_W, FIT_H = 1500, 800  # room on screen for places, leaving space for their labels
 SPAN = 12.0  # degrees: the narrowest map, so a city sits inside its country rather than on an empty field
 HOME = (50.0, 40.0)  # degrees: a country bigger than this is framed around the place instead of whole
+AROUND = 14.0  # degrees either side of a place in a country too big to show whole: New York alone filled the screen with amber
 WIDE = 2.6  # a flight in starts this much wider than where it lands
 PUSH = 1.08  # a route is drawn under a slow push instead of a flight
 MARGIN = 1.3  # how far beyond the screen the drawn country shapes reach
@@ -142,6 +143,9 @@ def _map(shot: dict, i: int, folder) -> bool:
             if not home and e - w <= HOME[0] and n - so <= HOME[1]:
                 hx, hy = earth.project(np.array([w, e]), np.array([so, n]))
                 home = list(zip(hx.tolist(), hy.tolist()))
+    if len(places) == 1 and not line and not home:
+        hx, hy = earth.project(np.array([places[0]["lon"] - AROUND, places[0]["lon"] + AROUND]), np.array([places[0]["lat"] - AROUND / 2, places[0]["lat"] + AROUND / 2]))
+        home = list(zip(hx.tolist(), hy.tolist()))
     cam = camera(pts, route=bool(line), home=home if len(places) == 1 and not line else ())
     found = earth.shapes(reach(cam), tol=0.8 / max(cam["a"][2], cam["b"][2]))
     m = {"cam": cam, "cities": cities, "shapes": [{"d": f["d"], "lit": lit.get(f["code"], 0)} for f in found],
@@ -171,27 +175,35 @@ def _photo(shot: dict, i: int, folder) -> bool:
     return False
 
 
-def _archive(shot: dict, i: int, folder, portrait: bool = False) -> bool:
-    """A real photograph of this person, building or place, freely licensed, that a model has looked at."""
+def _archive(shot: dict, i: int, folder, portrait: bool = False, seen: set = None) -> bool:
+    """A real photograph of this person, building or place, freely licensed, that a model has looked at; one the film
+    has not shown yet when there is one (the second pilot held one photo of John Major for 11 s)."""
     name = f"{'portrait' if portrait else 'archive'}_{i:03d}.jpg"
     wanted = shot.get("entity") or shot.get("search", "")
-    tried = set()
-    for search in dict.fromkeys(x for x in (shot.get("search"), wanted) if x):  # "Bank of England building" found only share-alike photos; "Bank of England" found free ones
-        for hit in [h for h in commons.find_all(search, portrait=portrait) if h["title"] not in tried][:MAX_LOOKS]:
-            tried.add(hit["title"])
-            if commons.download(hit["title"], folder / name) and _shows(folder / name, wanted, PORTRAIT_JUDGE if portrait else None):
-                shot.update({"image": f"assets/{name}", "credit": hit["credit"], "name": shot.get("entity", "")})
-                return True
+    seen = seen if seen is not None else set()
+    if _archive_pick(shot, i, folder, portrait, name, wanted, set(seen)) or (seen and _archive_pick(shot, i, folder, portrait, name, wanted, set())):
+        seen.add(shot["source_title"])
+        return True
     (folder / name).unlink(missing_ok=True)
     return False
 
 
-def instead(shot: dict) -> dict:
+def _archive_pick(shot: dict, i: int, folder, portrait: bool, name: str, wanted: str, tried: set) -> bool:
+    for search in dict.fromkeys(x for x in (shot.get("search"), wanted) if x):  # "Bank of England building" found only share-alike photos; "Bank of England" found free ones
+        for hit in [h for h in commons.find_all(search, portrait=portrait) if h["title"] not in tried][:MAX_LOOKS]:
+            tried.add(hit["title"])
+            if commons.download(hit["title"], folder / name) and _shows(folder / name, wanted, PORTRAIT_JUDGE if portrait else None):
+                shot.update({"image": f"assets/{name}", "credit": hit["credit"], "name": shot.get("entity", ""), "source_title": hit["title"]})
+                return True
+    return False
+
+
+def instead(shot: dict, home: str = "") -> dict:
     """What a shot with no picture of its subject becomes: a map of its place, or its name set large. Never someone
     else's stock. A person never becomes a map: Soros became New York in the first pilot, a place the story never visits."""
     keep = {k: shot[k] for k in ("start", "end", "overlays", "words", "dissolve") if k in shot}
-    if shot.get("place") and shot.get("kind") != "portrait":
-        return {**keep, "kind": "map", "places": [shot["place"]]}
+    if shot.get("place") and shot.get("kind") != "portrait":  # beside the story's own place, so a far city shows how far
+        return {**keep, "kind": "map", "places": list(dict.fromkeys(x for x in (home, shot["place"]) if x))}
     return {**keep, "kind": "paper", "card": shot.get("entity") or shot.get("search", "")}
 
 
@@ -284,6 +296,7 @@ def run(store, p) -> dict:
     folder.mkdir(exist_ok=True)
     done = {"maps": 0, "photos": 0, "footage": 0, "replaced": 0}
     used = {s["clip_id"] for s in plan["shots"] if s.get("clip_id")}
+    seen = {s["source_title"] for s in plan["shots"] if s.get("source_title")}
     others = list(dict.fromkeys(s["search"] for s in plan["shots"] if s["kind"] == "footage"))
     for i, shot in enumerate(plan["shots"]):
         if shot.get("gone"):
@@ -299,12 +312,12 @@ def run(store, p) -> dict:
             ok = bool(shot.get("clip")) or _footage(shot, i, folder, used, others)
             done["footage"] += ok
         elif kind in ("archive", "portrait"):
-            ok = bool(shot.get("image")) or _archive(shot, i, folder, portrait=kind == "portrait")
+            ok = bool(shot.get("image")) or _archive(shot, i, folder, portrait=kind == "portrait", seen=seen)
             done["photos"] += ok
         else:
             ok = True
         if not ok and kind in ("archive", "portrait", "footage"):
-            plan["shots"][i] = shot = instead(shot)
+            plan["shots"][i] = shot = instead(shot, plan.get("place", ""))
             ok = shot["kind"] == "paper" or _map(shot, i, folder)
             if not ok:
                 plan["shots"][i] = shot = instead({k: v for k, v in shot.items() if k != "place"})

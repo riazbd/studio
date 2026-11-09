@@ -17,7 +17,7 @@ TAIL = .8  # the fade after the last word
 CHUNK = 1800  # frames: a minute of film, and a fresh browser each time so memory can't creep
 PAGE = Path(__file__).parent / "page"
 # one grade over every frame so photos, maps and charts read as one film; fresh grain each frame (research, 9 Nov 2026)
-GRADE = "eq=contrast=1.04:saturation=0.92,vignette=PI/6,noise=alls=5:allf=t"
+GRADE = "eq=contrast=1.04:saturation=0.92,vignette=PI/6,noise=alls=3:allf=t"  # alls=5 made a minute 324 MB
 SCENE = 0.25  # the scene-change score the research used to count cuts
 FROZEN = "freezedetect=n=0.03:d=20"  # tolerant of the grain; a still held 20 s is caught
 
@@ -85,7 +85,7 @@ def _draw(page_file: Path, first: int, last: int, out: Path) -> None:
 
     temp = out.with_suffix(".part.mp4")
     enc = subprocess.Popen([_ff(), "-y", "-loglevel", "error", "-f", "image2pipe", "-framerate", str(FPS), "-c:v", "mjpeg", "-i", "-",
-                            "-vf", f"{GRADE},format=yuv420p", "-c:v", "libx264", "-crf", "18", "-preset", "medium", "-threads", "2", str(temp)], stdin=subprocess.PIPE)
+                            "-vf", f"{GRADE},format=yuv420p", "-c:v", "libx264", "-crf", "20", "-preset", "medium", "-threads", "2", str(temp)], stdin=subprocess.PIPE)
     errors = []
     try:
         with sync_playwright() as pw:

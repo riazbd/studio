@@ -35,7 +35,8 @@ def test_a_beat_starts_on_the_first_of_its_own_words():
     got = plan([{"sentence": 0, "from": "On 16 September", "base": {"kind": "archive", "entity": "Bank of England", "search": "Bank of England", "place": "London"}},
                 {"sentence": 1, "from": "George Soros had", "base": {"kind": "portrait", "entity": "George Soros", "place": "London"}}])
     first = len(SCRIPT["chapters"][0]["sentences"][0]["text"].split())
-    assert got[0]["start"] == 0 and abs(got[1]["start"] - (first + 1) * 0.35) < 0.01
+    soros = next(x for x in got if x.get("entity") == "George Soros")
+    assert got[0]["start"] == 0 and abs(soros["start"] - (first + 1) * 0.35) < 0.01
 
 
 def test_overlay_times_follow_the_words_they_name():
@@ -116,3 +117,27 @@ def test_a_counter_with_no_unit_is_kept():
                  "overlays": [{"type": "counter", "number": "16", "label": "September", "fact": "E1", "on": "16 September"}]}])
     c = [o for s in got for o in s["overlays"] if o["type"] == "counter"]
     assert c and c[0]["value"] == 16 and c[0]["unit"] == ""
+
+
+def test_a_counter_with_no_digits_is_dropped():
+    """"Billions" was drawn as 0 in the second pilot."""
+    got = plan([{"sentence": 2, "from": "By evening", "base": {"kind": "archive", "entity": "Bank of England", "search": "Bank of England", "place": "London"},
+                 "overlays": [{"type": "counter", "number": "Billions", "label": "Marks spent", "fact": "E2", "on": "Soros"}]}])
+    assert not [o for s in got for o in s["overlays"] if o["type"] == "counter"]
+
+
+def test_a_capitalised_word_is_never_made_into_a_label():
+    """"MARKS" (from Deutsche Marks) appeared as a label in the second pilot."""
+    spoken = [x[1] for x in scenes._spoken(SCRIPT, *scenes._token_times(SCRIPT, WORDS, SECONDS))]
+    assert spoken and all(any(ch.isdigit() for ch in x) for x in spoken)
+
+
+def test_a_long_photo_is_cut_in_two_for_a_second_photograph():
+    got = plan([{"sentence": 0, "from": "On", "base": {"kind": "portrait", "entity": "Norman Lamont", "place": "London"}}])
+    lamont = [s for s in got if s.get("entity") == "Norman Lamont"]
+    assert len(lamont) >= 2 and all(s["end"] - s["start"] <= scenes.LONG_STATE for s in lamont)
+
+
+def test_a_long_map_is_not_cut():
+    got = plan([{"sentence": 0, "from": "On", "base": {"kind": "map", "places": ["London"]}}])
+    assert len(got) == 1

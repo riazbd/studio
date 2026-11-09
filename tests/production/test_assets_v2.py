@@ -81,3 +81,19 @@ def test_an_archive_search_that_finds_nothing_free_is_tried_again_with_the_plain
     shot = {"kind": "archive", "entity": "Bank of England", "search": "Bank of England building", "start": 0, "end": 4}
     assert assets._archive(shot, 0, tmp_path)
     assert asked == ["Bank of England building", "Bank of England"] and shot["image"] == "assets/archive_000.jpg"
+
+
+def test_the_same_person_twice_gets_a_different_photograph(store, monkeypatch):
+    """The second pilot held one photo of John Major for 11 s across two shots."""
+    monkeypatch.setattr(commons, "find_all", lambda search, portrait=False: [{"title": "File:M1.jpg", "credit": "a"}, {"title": "File:M2.jpg", "credit": "b"}])
+    monkeypatch.setattr(commons, "download", lambda title, path: True)
+    monkeypatch.setattr(assets, "_shows", lambda path, wanted, prompt=None: True)
+    p, wd = _film(store, [{"kind": "portrait", "entity": "John Major", "start": 0, "end": 4}, {"kind": "portrait", "entity": "John Major", "start": 4, "end": 8}])
+    assets.run(store, p)
+    shots = jsonio.read(wd / "shots.json", {})["shots"]
+    assert [s["source_title"] for s in shots] == ["File:M1.jpg", "File:M2.jpg"]
+
+
+def test_a_far_place_with_no_picture_is_mapped_beside_the_storys_own_place():
+    got = assets.instead({"kind": "archive", "entity": "Quantum Fund", "place": "New York", "start": 0, "end": 4}, "London")
+    assert got["kind"] == "map" and got["places"] == ["London", "New York"]

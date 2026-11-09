@@ -18,7 +18,8 @@ from studio.providers import llm
 MODELS = ("gemini-3.6-flash", "gemini-3.8-flash", "gemini-3.5-flash-lite")  # 3.6 first: 3.8 is often 503 and writes less
 BASES = ("archive", "portrait", "map", "footage", "paper")
 OVERLAYS = ("label", "chart", "counter", "headline")
-MIN_STATE, LONG_STATE, MAX_GAP = 2.5, 6.0, 4.0  # the first pilot changed 7.7 times a minute; the measured channels 13-15
+MIN_STATE, LONG_STATE, MAX_GAP = 2.5, 5.0, 4.0  # the pilots changed 7.7 and 10.5 times a minute; the measured channels 13-15
+PHOTOS = ("archive", "portrait", "footage")  # kinds where a cut brings a new picture (a second photo of the same subject)
 MAX_LABEL = 40
 LEAD = 0.3  # an overlay with no word to land on arrives this long after its picture
 SCALE = re.compile(r"^(billion|million|trillion|percent|per)$", re.I)
@@ -138,7 +139,7 @@ def _overlay(raw, pack: list[dict], sentence: str) -> dict | None:
     if kind == "counter":
         fact = facts.get(_fact_id(raw.get("fact"), pack))
         number = str(raw.get("number", ""))
-        if not number or not _backed(number, fact):
+        if not re.search(r"\d", number) or not _backed(number, fact):  # "Billions" showed as 0 in the second pilot
             return None
         m = re.search(r"\d[\d,.]*", number)
         value = float(m.group().replace(",", "")) if m else None
@@ -177,19 +178,24 @@ def _spoken(script: dict, per: list[list[str]], times: list[list[float]]) -> lis
                 text = word + (" " + raw[j + 1].strip(".,;:!?\"'()") if j + 1 < len(raw) and SCALE.match(raw[j + 1].strip(".,;:!?")) else "")
                 style = "money" if re.search(r"[$£€]|billion|million", text) else "date" if re.fullmatch(r"(1[5-9]|20)\d\d", word) else "name"
                 out.append((times[si][j], text, style))
-            elif j and word[:1].isupper() and len(word) > 2 and word.isalpha():
-                out.append((times[si][j], word, "name"))
     return out
 
 
 def _fill(states: list[dict], spoken: list[tuple[float, str, str]]) -> list[dict]:
-    """A hold longer than the eye wants gets the names and numbers said during it; with none to show, it is cut in two."""
+    """A photograph held longer than the eye wants is cut in two, and the second half gets another photograph of the same
+    subject. A map or a card, which move or have nothing else to show, gets the numbers said during it instead."""
     out = []
     queue = list(states)
     while queue:
         s = queue.pop(0)
         if s["end"] - s["start"] <= LONG_STATE:
             out.append(s)
+            continue
+        if s.get("kind") in PHOTOS:
+            cut = round((s["start"] + s["end"]) / 2, 3)
+            first = {**s, "end": cut, "overlays": [o for o in s["overlays"] if o["at"] < cut]}
+            second = {**s, "start": cut, "dissolve": False, "pan": -s.get("pan", 1), "overlays": [o for o in s["overlays"] if o["at"] >= cut]}
+            queue[:0] = [first, second]
             continue
         marks = lambda: [s["start"]] + sorted(o["at"] for o in s["overlays"]) + [s["end"]]
         while True:
@@ -205,10 +211,7 @@ def _fill(states: list[dict], spoken: list[tuple[float, str, str]]) -> list[dict
                 t, text, style = min(cand, key=lambda x: abs(x[0] - (a + b) / 2))
                 s["overlays"].append({"type": "label", "text": text, "style": style, "at": t, "place": "bl"})
                 continue
-            cut = round((a + b) / 2, 3)
-            first = {**s, "end": cut, "overlays": [o for o in s["overlays"] if o["at"] < cut]}
-            second = {**s, "start": cut, "dissolve": False, "pan": -s.get("pan", 1), "overlays": [o for o in s["overlays"] if o["at"] >= cut]}
-            queue[:0] = [first, second]
+            out.append(s)
             break
     return out
 
@@ -282,7 +285,7 @@ def run(store, p) -> dict:
     reply = llm.complete(PROMPT.format(facts=facts, lines=lines), json_schema={}, temperature=0.4, models=MODELS)
     planned = build(reply if isinstance(reply, dict) else {}, script, pack, voice["words"], voice["seconds"])
     times = sentence_times(script, voice["words"], voice["seconds"])
-    jsonio.write(wd / "shots.json", {"seconds": voice["seconds"], "chapters": chapter_starts(script, times), "shots": planned})
+    jsonio.write(wd / "shots.json", {"seconds": voice["seconds"], "chapters": chapter_starts(script, times), "place": str(reply.get("place") or "") if isinstance(reply, dict) else "", "shots": planned})
     kinds = {}
     for s in planned:
         kinds[s["kind"]] = kinds.get(s["kind"], 0) + 1

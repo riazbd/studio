@@ -83,3 +83,9 @@ def test_a_headline_marks_its_words_as_they_are_read(page):
     js = "[...document.querySelectorAll('.ov-headline .w')].map(w => parseFloat(getComputedStyle(w).getPropertyValue('--m') || 0))"
     early, late = at(1.2, js), at(4.0, js)
     assert sum(m > 0.5 for m in early) < len(early) and all(m > 0.9 for m in late)
+
+
+def test_a_word_unit_after_a_currency_sign_gets_its_space(page):
+    """"$24billion" in the second pilot."""
+    at = page([{**ARCHIVE, "overlays": [{"type": "counter", "value": 24, "unit": "$billion", "number": "$24 billion", "label": "sold", "at": 0.5}]}])
+    assert at(3.0, "document.querySelector('.ov-counter .n').textContent") == "$24 billion"
