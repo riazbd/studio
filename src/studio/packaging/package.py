@@ -20,12 +20,14 @@ MAX_LABEL = 60
 MAX_TAGS = 450  # characters; YouTube allows 500
 BREAK = "\n\n"
 CHECKED = "Every claim is checked against the sources below."
+META = re.compile(r"\b(viewers?|this (video|film|documentary)|in this|we will|you will|you'll)\b", re.I)  # about the video, not the story
 SUBSCRIBE = "Subscribe for the real story behind the money: https://www.youtube.com/channel/{id}?sub_confirmation=1"
 MODELS = ("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite")  # one call a film; Lite only copied the narration back
 PROMPT = """You prepare the YouTube description of a documentary, for viewers and for search engines. Write:
 - summary: 2 sentences in your own words, under 300 characters, saying what the viewer will find out. Start with the
   subject's proper name with correct capitals, and use the most relevant search phrase below naturally. Do not copy the
-  narration. Only facts from the narration; no numbers that are not in it; no hype words.
+  narration. Only facts from the narration, with who did what exactly as the narration says; no numbers that are not
+  in it; no hype words. Tell the story itself: never write about the video or the viewer ("Viewers will see", "In this video").
 - chapters: rewrite each chapter title below as the plain words someone would type into a search box to find that part,
   for example "Why Britain joined the ERM" or "How George Soros bet against the pound". Not the original titles.
   Under 60 characters each, exactly {n}, in order.
@@ -92,7 +94,7 @@ def checked(extra: dict | None, script: dict, chapters: list[dict], phrases: lis
     extra = extra if isinstance(extra, dict) else {}
     out = {"summary": "", "labels": [], "hashtags": [], "tags": []}
     summary = str(extra.get("summary", "")).strip()
-    if summary and len(summary) <= 400 and _in_script(summary, script):
+    if summary and len(summary) <= 400 and _in_script(summary, script) and not META.search(summary):
         out["summary"] = summary
     labels = [str(x).strip() for x in extra.get("chapters") or []]
     if len(labels) == len(chapters) and all(0 < len(x) <= MAX_LABEL and _in_script(x, script) for x in labels):

@@ -108,3 +108,9 @@ def test_the_title_and_summary_are_translated_and_the_rest_of_the_description_st
         raise LLMError("x")
     monkeypatch.setattr(llm, "complete", down)
     assert package.localize("T", desc, "Summary here.") == {}
+
+
+def test_a_summary_that_talks_about_the_video_instead_of_the_story_falls_back():
+    """The first film's summary began 'Viewers will see ... explained': words about the video, not the story."""
+    for meta in ("Viewers will see why one ditch rules trade.", "In this video, one ship stopped everything.", "This video shows why one ship stopped."):
+        assert package.checked({**EXTRA, "summary": meta}, SCRIPT, CHAPTERS, [])["summary"] == ""
