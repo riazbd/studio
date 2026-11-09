@@ -31,6 +31,18 @@ Where they differ, the report wins: it is newer and measured.
   - Ruling: the design tokens live in `reel.html`'s CSS rather than a separate `tokens.css`, because a single page is drawn.
   - Ruling: the `icons` overlay is deferred, because no icon set is vendored yet.
   - The `archive`, `portrait` and `paper` page kinds landed here, not in Task 4. Task 4 is now the asset side only.
+- Task 4 done (7b791de). Commons archive and portrait shots, no share-alike; footage carries the story's place and never borrows.
+- Task 5 done (a9a9edf). Planner v2.
+- Task 6 done (a0ddcc7). One grade; the check measures pace.
+- Task 7 done (361eb36). Pilot runner.
+  - Ruling: the writer uses gemini-3.6-flash first, never a lesser model, and waits instead (cb17006). On the same prompt, 3.6 wrote 2,050 words; 3.8 wrote 231.
+- First pilot (old 479-word script, 9 Nov) was not shown to the owner. About half was dark satellite map: 8 of 13 shots fell back to a map. Soros was mapped to New York. Pace was 7.7 changes a minute. There were no charts.
+- Fixes after the first pilot (10 Nov, 339e32e, 9948aec, f99db31):
+  - Ruling: maps are drawn from Natural Earth 10m (public domain) as SVG in the page, not MapLibre. MapLibre needs WebGL, which our GPU-less headless Chromium only fakes, and a frame-exact render matters more. The look follows R17: flat land and sea, the place's country lit amber, a 4–5 s flight in then a hold. Cost if wrong: no terrain or relief.
+  - Ruling: a person with no free photo becomes a name card, never a map of "their" place.
+  - Ruling: Commons searches return 40 results, and a failed search is retried with the plain entity name. "Bank of England building" found only BY-SA photos; "Bank of England" found free ones.
+  - Ruling: the music is the owner's 12 Audio Library tracks, tagged once by Gemini listening (3 judged unfit). Effects are synthesised in numpy, so no licence risk. The mix is voice at −16 LUFS, music at −31 LUFS ducked by sidechain, then a two-pass loudnorm to −14 / TP −1.
+  - Ruling: the planner asks for a beat every 7–11 words. `LONG_STATE` is 6 and `MAX_GAP` is 4.
 
 ## Global Constraints
 
