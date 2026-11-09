@@ -319,6 +319,7 @@ def run(store, p) -> dict:
     done = {"maps": 0, "photos": 0, "footage": 0, "replaced": 0}
     used = {s["clip_id"] for s in plan["shots"] if s.get("clip_id")}
     seen = {s["source_title"] for s in plan["shots"] if s.get("source_title")}
+    maps_shown = set()
     others = list(dict.fromkeys(s["search"] for s in plan["shots"] if s["kind"] == "footage"))
     for i, shot in enumerate(plan["shots"]):
         if shot.get("gone"):
@@ -326,6 +327,7 @@ def run(store, p) -> dict:
         kind = shot["kind"]
         if kind == "map":
             ok = bool(shot.get("map")) or _map(shot, i, folder)
+            maps_shown.add(tuple(sorted(shot.get("places") or [])))
             done["maps"] += ok
         elif kind == "photo":
             ok = bool(shot.get("image")) or _photo(shot, i, folder)
@@ -338,9 +340,20 @@ def run(store, p) -> dict:
             done["photos"] += ok
         else:
             ok = True
+        if not ok and kind == "footage" and _archive(shot, i, folder, seen=seen):
+            shot["kind"], ok = "archive", True  # no fitting video: a photograph of the same subject
+            done["photos"] += 1
         if not ok and kind in ("archive", "portrait", "footage"):
             plan["shots"][i] = shot = instead(shot, plan.get("place", ""))
+            key = tuple(sorted(shot.get("places") or []))
+            if shot["kind"] == "map" and key in maps_shown:
+                shot["gone"] = True  # a map flies in once: the sixth pilot flew into London five times
+                done["replaced"] += 1
+                jsonio.write(wd / "shots.json", plan)
+                continue
             ok = shot["kind"] == "paper" or _map(shot, i, folder)
+            if ok and shot["kind"] == "map":
+                maps_shown.add(key)
             if not ok:
                 plan["shots"][i] = shot = instead({k: v for k, v in shot.items() if k != "place"})
                 ok = True

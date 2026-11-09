@@ -155,6 +155,7 @@ def test_a_footage_shot_gets_a_fitting_clip_and_its_credit(store, monkeypatch):
 def test_portrait_clips_and_clips_used_before_are_not_taken(store, monkeypatch):
     p = film(store, [{"kind": "footage", "search": "ship", "start": 0, "end": 5, "words": []}, {"kind": "footage", "search": "ship", "start": 5, "end": 9, "words": []}], monkeypatch)
     _clip_world(monkeypatch, [{**CLIP, "id": 1, "width": 1080, "height": 1920}, {**CLIP, "id": 2}])
+    monkeypatch.setattr(commons, "find_all", lambda search, portrait=False: [])
     got = assets.run(store, p)
     assert got["footage"] == 1 and got["replaced"] == 1
 
@@ -185,7 +186,7 @@ def test_a_photo_nobody_has_gives_way(store, monkeypatch):
     assert assets.run(store, p)["replaced"] == 1
 
 
-def test_a_second_run_does_no_work_twice(store, monkeypatch):
+def test_a_second_run_does_no_work_twice(store, monkeypatch, world):
     p = film(store, [{"kind": "map", "places": ["Suez"], "start": 0, "end": 5, "words": []}], monkeypatch)
     calls = []
     monkeypatch.setattr(geo, "locate", lambda n: calls.append(n) or SUEZ)

@@ -160,17 +160,36 @@ def _overlay(raw, pack: list[dict], sentence: str) -> dict | None:
     return {"type": "headline", "source": fact.get("source", ""), "title": title, "mark": mark, "on": raw.get("on")}
 
 
-def _face(base: dict, sentence: str, people: list[str], named: set, place: str) -> dict:
-    """The first time the story names one of its people, the screen shows them: the fourth pilot named John Major and
-    George Soros over pictures of buildings."""
-    if base.get("kind") == "portrait":
-        named.add(base.get("entity"))
-        return base
+def _faces(states: list[dict], people: list[str], per: list[list[str]], times: list[list[float]], place: str) -> list[dict]:
+    """The moment the story first says one of its people's names, the picture is that person. The fourth and sixth
+    pilots named John Major over buildings and maps: the plan had no beat starting on his sentence."""
     for person in people:
-        if person not in named and person.split()[-1] in sentence:
-            named.add(person)
-            return {"kind": "portrait", "entity": person, "place": place}
-    return base
+        last = _tokens(person.split()[-1])
+        at = next((times[i][j] for i, toks in enumerate(per) for j, t in enumerate(toks) if last and t == last[0]), None)
+        if at is None:
+            continue
+        s = next((x for x in states if x["start"] <= at < x["end"]), None)
+        if not s or (s.get("kind") == "portrait" and s.get("entity") == person):
+            continue
+        if any(x.get("kind") == "portrait" and x.get("entity") == person and x["end"] <= s["start"] for x in states):
+            continue  # already shown
+        if s.get("kind") == "portrait":
+            continue  # someone else is on screen; never replace a face with a face
+        for k in ("search", "places", "route", "card"):
+            s.pop(k, None)
+        s.update(kind="portrait", entity=person, place=place)
+    return states
+
+
+def _no_blanks(states: list[dict]) -> list[dict]:
+    """A plain page with nothing on it gives its time to the shot before: the sixth pilot ended on four blank seconds."""
+    out = []
+    for s in states:
+        if s.get("kind") == "paper" and not s.get("card") and not s.get("overlays") and out:
+            out[-1]["end"] = s["end"]
+            continue
+        out.append(s)
+    return out
 
 
 def _maps_once(states: list[dict]) -> list[dict]:
@@ -266,7 +285,7 @@ def build(reply: dict, script: dict, pack: list[dict], words: list[dict], second
     sentences = _flat(script)
     per, times = _token_times(script, words, seconds)
     place = str((reply or {}).get("place") or "")
-    beats, people, named = [], timing_people(script), set()
+    beats = []
     for raw in (reply or {}).get("beats", []):
         si = raw.get("sentence") if isinstance(raw, dict) else None
         if not isinstance(si, int) or not 0 <= si < len(sentences):
@@ -281,7 +300,6 @@ def build(reply: dict, script: dict, pack: list[dict], words: list[dict], second
                 k = _find(ov.pop("on", None), per[si])
                 ov["at"] = times[si][k] if k is not None else start + LEAD
                 overlays.append(ov)
-        base = _face(base, sentences[si]["text"], people, named, place)
         beats.append({**base, "start": start, "overlays": overlays + base.pop("overlays", [])})
     beats.sort(key=lambda b: b["start"])
     if not beats or beats[0]["start"] > 0:
@@ -308,14 +326,14 @@ def build(reply: dict, script: dict, pack: list[dict], words: list[dict], second
         s["overlays"] = [o for o in s["overlays"] if s["start"] <= o["at"] < s["end"] and not _named(s, o)]
         s.setdefault("pan", 1)
         s["words"] = []
-    out = _fill(merged, _spoken(script, per, times))
+    out = _fill(_faces(merged, timing_people(script), per, times, place), _spoken(script, per, times))
     firsts, k = [], 0
     for c in script["chapters"]:
         firsts.append(times[k][0])
         k += len(c["sentences"])
     for s in out:
         s["dissolve"] = any(abs(s["start"] - f) < 1e-6 or (s["start"] > f and not any(f < x["start"] < s["start"] for x in out)) for f in firsts[1:])
-    out = _few_headlines(_maps_once(assets.join_same(out)))  # never across a chapter: the dissolve is set first
+    out = _no_blanks(_few_headlines(_maps_once(assets.join_same(out))))  # never across a chapter: the dissolve is set first
     for s in out:
         if s.get("kind") == "paper" and s["overlays"] and min(o["at"] for o in s["overlays"]) > s["start"] + .5:
             first = min(s["overlays"], key=lambda o: o["at"])  # a bare page waited a second for its headline in the third pilot

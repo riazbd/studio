@@ -50,6 +50,7 @@ def test_a_person_with_no_photo_becomes_their_name_set_large_never_a_map_or_stoc
 def test_footage_never_borrows_another_shots_search(store, monkeypatch):
     tried = []
     monkeypatch.setattr(assets, "_try_clips", lambda shot, i, folder, used, look, search: tried.append(search) or False)
+    monkeypatch.setattr(commons, "find_all", lambda search, portrait=False: [])
     p, wd = _film(store, [{"kind": "footage", "search": "London trading floor", "place": "London", "start": 0, "end": 4},
                           {"kind": "footage", "search": "coffee mug", "place": "London", "start": 4, "end": 8}])
     monkeypatch.setattr(assets, "_map", lambda shot, i, folder: shot.update(plate="p") or True)
@@ -119,3 +120,25 @@ def test_a_photo_is_never_shown_twice_in_one_film(store, monkeypatch):
     assets.run(store, p)
     shots = jsonio.read(wd / "shots.json", {})["shots"]
     assert shots[0].get("source_title") == "File:Square.jpg" and shots[1]["kind"] == "map"
+
+
+def test_footage_with_no_fitting_video_takes_a_photograph_of_its_subject(store, monkeypatch):
+    monkeypatch.setattr(assets, "_try_clips", lambda *a: False)
+    monkeypatch.setattr(commons, "find_all", lambda search, portrait=False: [{"title": "File:Floor.jpg", "credit": "c"}])
+    monkeypatch.setattr(commons, "download", lambda title, path: True)
+    monkeypatch.setattr(assets, "_shows", lambda path, wanted, prompt=None: True)
+    p, wd = _film(store, [{"kind": "footage", "search": "London trading floor", "place": "London", "start": 0, "end": 4}])
+    assets.run(store, p)
+    assert jsonio.read(wd / "shots.json", {})["shots"][0]["kind"] == "archive"
+
+
+def test_a_fallback_never_flies_into_a_map_already_shown(store, monkeypatch):
+    """The sixth pilot flew into London five times: every failed footage shot became the same map."""
+    monkeypatch.setattr(assets, "_try_clips", lambda *a: False)
+    monkeypatch.setattr(commons, "find_all", lambda search, portrait=False: [])
+    monkeypatch.setattr(assets, "_map", lambda shot, i, folder: shot.update(map={}) or True)
+    p, wd = _film(store, [{"kind": "footage", "search": "a", "place": "London", "start": 0, "end": 4},
+                          {"kind": "footage", "search": "b", "place": "London", "start": 4, "end": 8}])
+    assets.run(store, p)
+    shots = jsonio.read(wd / "shots.json", {})["shots"]
+    assert [s["kind"] for s in shots] == ["map"] and shots[0]["end"] == 8

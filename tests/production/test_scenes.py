@@ -180,3 +180,17 @@ def test_a_map_flies_in_once_and_later_beats_on_it_stand_on_a_page():
                 {"sentence": 1, "from": "But George", "base": {"kind": "portrait", "entity": "George Soros", "place": "London"}},
                 {"sentence": 1, "from": "and he", "base": {"kind": "map", "places": ["London"]}}])
     assert [s["kind"] for s in got].count("map") == 1 and got[-1]["kind"] == "paper"
+
+
+def test_a_person_is_shown_when_first_named_even_with_no_beat_on_their_sentence():
+    """The sixth pilot's plan had no beat starting on John Major's sentence, so he was a label over a map."""
+    script = {**SCRIPT, "beats": {"people": "George Soros"}}
+    got = scenes.build({"place": "London", "beats": [{"sentence": 0, "from": "On", "base": {"kind": "map", "places": ["London"]}}]}, script, PACK, WORDS, SECONDS)
+    soros_at = WORDS[[w["word"] for w in WORDS].index("Soros")]["start"]
+    on = next(s for s in got if s["start"] <= soros_at < s["end"])
+    assert on["kind"] == "portrait" and on["entity"] == "George Soros"
+
+
+def test_a_blank_page_never_stands_alone():
+    got = scenes._no_blanks([{"kind": "map", "start": 0, "end": 4, "overlays": []}, {"kind": "paper", "start": 4, "end": 8, "overlays": []}])
+    assert len(got) == 1 and got[0]["end"] == 8
