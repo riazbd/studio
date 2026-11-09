@@ -172,3 +172,11 @@ def test_headlines_are_at_most_one_every_fifteen_seconds_and_never_beside_a_char
               {"start": 20, "end": 24, "overlays": [{"type": "headline", "at": 21}]}]
     got = scenes._few_headlines(states)
     assert [o["at"] for s in got for o in s["overlays"] if o["type"] == "headline"] == [1, 21]
+
+
+def test_a_map_flies_in_once_and_later_beats_on_it_stand_on_a_page():
+    """The fifth pilot flew into London three times."""
+    got = plan([{"sentence": 0, "from": "On", "base": {"kind": "map", "places": ["London, UK"]}},
+                {"sentence": 1, "from": "But George", "base": {"kind": "portrait", "entity": "George Soros", "place": "London"}},
+                {"sentence": 1, "from": "and he", "base": {"kind": "map", "places": ["London"]}}])
+    assert [s["kind"] for s in got].count("map") == 1 and got[-1]["kind"] == "paper"

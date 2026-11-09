@@ -97,3 +97,9 @@ def test_a_headline_over_a_portrait_stands_beside_the_face_not_on_it(page):
     at = page([shot])
     frame, card = at(2.0, "[document.querySelector('.frame').getBoundingClientRect().right, document.querySelector('.ov-headline').getBoundingClientRect().left]")
     assert card >= frame
+
+
+def test_a_small_number_does_not_count_up_from_zero(page):
+    """"£0 billion" showed for a moment in the fifth pilot."""
+    at = page([{**ARCHIVE, "overlays": [{"type": "counter", "value": 1, "unit": "£billion", "number": "£1 billion", "label": "profit", "at": 0.5}]}])
+    assert at(0.7, "document.querySelector('.ov-counter .n').textContent") == "£1 billion"

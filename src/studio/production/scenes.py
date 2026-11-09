@@ -173,6 +173,22 @@ def _face(base: dict, sentence: str, people: list[str], named: set, place: str) 
     return base
 
 
+def _maps_once(states: list[dict]) -> list[dict]:
+    """A map flies in once: the fifth pilot flew into London three times. Later beats on it keep their numbers and
+    headlines on a plain page."""
+    shown = set()
+    for s in states:
+        if s.get("kind") != "map":
+            continue
+        key = tuple(sorted(str(p).split(",")[0].strip().lower() for p in s.get("places") or []))
+        if key in shown:
+            for k in ("places", "route"):
+                s.pop(k, None)
+            s["kind"] = "paper"
+        shown.add(key)
+    return states
+
+
 def _few_headlines(states: list[dict]) -> list[dict]:
     """One headline at a time and never beside a chart, at most one every HEADLINE_EVERY seconds."""
     last = -HEADLINE_EVERY
@@ -299,7 +315,7 @@ def build(reply: dict, script: dict, pack: list[dict], words: list[dict], second
         k += len(c["sentences"])
     for s in out:
         s["dissolve"] = any(abs(s["start"] - f) < 1e-6 or (s["start"] > f and not any(f < x["start"] < s["start"] for x in out)) for f in firsts[1:])
-    out = _few_headlines(assets.join_same(out))  # never across a chapter: the dissolve is set first
+    out = _few_headlines(_maps_once(assets.join_same(out)))  # never across a chapter: the dissolve is set first
     for s in out:
         if s.get("kind") == "paper" and s["overlays"] and min(o["at"] for o in s["overlays"]) > s["start"] + .5:
             first = min(s["overlays"], key=lambda o: o["at"])  # a bare page waited a second for its headline in the third pilot

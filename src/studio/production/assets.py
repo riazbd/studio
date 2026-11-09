@@ -130,7 +130,9 @@ def _map(shot: dict, i: int, folder) -> bool:
     cities = []
     for p in places:
         x, y = earth.project(p["lon"], p["lat"])
-        cities.append({"name": p["name"], "x": round(float(x), 1), "y": round(float(y), 1)})
+        if any(abs(c["x"] - float(x)) < 1 and abs(c["y"] - float(y)) < 1 for c in cities):
+            continue  # "London, UK" and "London" are one place
+        cities.append({"name": p["name"].split(",")[0].strip(), "x": round(float(x), 1), "y": round(float(y), 1)})
     pts = [(c["x"], c["y"]) for c in cities]
     if line:
         xs, ys = earth.project(np.array([q[0] for q in line]), np.array([q[1] for q in line]))

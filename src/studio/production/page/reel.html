@@ -84,7 +84,7 @@ const decimals=vals=>Math.min(2,Math.max(0,...vals.map(v=>(String(v).split('.')[
 const OVER={
 label(o,L){const e=el('div','ov-label '+(o.style||'date'),L,o.text);place(e,o.place||'tl');return t=>enter(e,t,o.at)},
 counter(o,L){const box=el('div','ov-counter'+(o.place==='c'?' mid':''),o.place==='c'?el('div','ov-center',L):L);if(o.place!=='c')Object.assign(box.style,o.place==='r'?{right:'90px',top:'330px'}:{left:'90px',bottom:'120px'});const n=el('div','n',box,''),l=el('div','l',box,o.label||'');const v=Number(o.value),dec=decimals([v]);
-  return t=>{enter(box,t,o.at);n.textContent=isFinite(v)?fmtv(v*EIN(clamp((t-o.at-.1)/.9)),o.unit,dec):String(o.number)}},
+  return t=>{enter(box,t,o.at);n.textContent=isFinite(v)?fmtv(Math.abs(v)<10?v:v*EIN(clamp((t-o.at-.1)/.9)),o.unit,dec):String(o.number)}},
 chart(o,L){const bars=o.bars||[];if(bars.length<2)return OVER.counter({value:bars.length?bars[0].value:NaN,number:'',unit:o.unit,label:o.title,at:o.at,place:o.place},L);
   const panel=el('div','ov-panel',L);el('h2','',panel,o.title||'');const box=el('div','ov-bars',panel);const vals=bars.map(b=>b.value),top=Math.max(...vals)||1,dec=decimals(vals);
   const n=bars.length,W=732,gap=W*.06,w=(W-gap*(n-1))/n,H=330,acc=o.accent_index==null?n-1:o.accent_index;
