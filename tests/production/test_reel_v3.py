@@ -98,3 +98,20 @@ def test_a_drawn_scene_cites_the_source_of_its_numbers_never_its_actor(page):
     """A flow's "source" is the actor sending the money: the first contact sheet printed "Source: [object Object]"."""
     at = page([{**SCENES["flow"], "cite": "Economics Help", "start": 0, "end": 6, "layout": 0, "overlays": []}])
     assert at(5.9, "document.querySelector('.credit').textContent") == "Source: Economics Help"
+
+
+@pytest.mark.parametrize("kind", sorted(SCENES))
+@pytest.mark.parametrize("pair", ["press", "modern"])
+def test_every_kind_fits_in_every_type_pairing(page, kind, pair):
+    from studio.production import look
+    for layout in (0, 1, 2):
+        at = page(film(kind, layout), look=look.look("plum", pair))
+        assert at(5.9, INSIDE) == []
+
+
+def test_the_films_look_is_applied_before_drawing(page):
+    from studio.production import look
+    at = page(film("bars"), look=look.look("forest", "press"))
+    assert at(5.9, "getComputedStyle(document.documentElement).getPropertyValue('--accent2').trim()") == "#2e8b6e"
+    assert "Lora" in at(5.9, "getComputedStyle(document.querySelector('.k-title')).fontFamily")
+    assert at(5.9, "document.fonts.check('700 40px \"Oswald\"')") is True

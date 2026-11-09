@@ -10,7 +10,7 @@ from difflib import SequenceMatcher
 from studio.core import jsonio
 from studio.core.errors import CheckFailed
 from studio.core.timing import ROUND, _flat, _tokens
-from studio.production import assets, icons, kinds
+from studio.production import assets, icons, kinds, look
 from studio.production.shots import _backed, _fact_id, chapter_starts
 from studio.core.timing import people as timing_people
 from studio.core.timing import sentence_times
@@ -370,7 +370,10 @@ def run(store, p) -> dict:
     reply = llm.complete(PROMPT.format(facts=facts, lines=lines, actions=", ".join(kinds.ACTIONS), icons=", ".join(icons.NAMES)), json_schema={}, temperature=0.4, models=MODELS)
     planned = build(reply if isinstance(reply, dict) else {}, script, pack, voice["words"], voice["seconds"])
     times = sentence_times(script, voice["words"], voice["seconds"])
-    jsonio.write(wd / "shots.json", {"seconds": voice["seconds"], "chapters": chapter_starts(script, times), "place": str(reply.get("place") or "") if isinstance(reply, dict) else "", "shots": planned})
+    before = jsonio.read(wd / "shots.json", {}) or {}
+    chosen = before.get("look") or look.choose(look.past_looks(store, p), p.id)  # a re-plan keeps the film's look
+    jsonio.write(wd / "shots.json", {"seconds": voice["seconds"], "chapters": chapter_starts(script, times), "place": str(reply.get("place") or "") if isinstance(reply, dict) else "",
+                                     "look": chosen, "shots": planned})
     kinds = {}
     for s in planned:
         kinds[s["kind"]] = kinds.get(s["kind"], 0) + 1

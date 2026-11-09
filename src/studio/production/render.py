@@ -73,7 +73,7 @@ def film_data(plan: dict, pack: list[dict]) -> dict:
             names = dict.fromkeys(facts[b["fact"]]["source"] for b in s["bars"] if b.get("fact") in facts)
             s["source"] = "; ".join(names)
         out.append(s)
-    return {"seconds": plan["seconds"], "shots": out}
+    return {"seconds": plan["seconds"], "shots": out, "look": plan.get("look") or {}}
 
 
 def build_page(wd: Path, plan: dict, pack: list[dict]) -> Path:

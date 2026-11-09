@@ -68,18 +68,18 @@ def page(tmp_path):
     (tmp_path / "assets" / "clip").mkdir()
     for n in range(1, 4):
         Image.new("RGB", (1920, 1080), (n * 40, 0, 0)).save(tmp_path / "assets" / "clip" / f"{n:05d}.jpg")
-    opened = []
+    browser = {}  # one browser per test, a fresh page for each film: Playwright's sync API runs one instance at a time
 
-    def open_(shots, seconds=10):
-        f = render.build_page(tmp_path, {"seconds": seconds, "shots": shots}, [])
-        pw = sync_playwright().start()
-        b = pw.chromium.launch(headless=True, args=["--disable-gpu", "--allow-file-access-from-files"])
-        pg = b.new_page(viewport={"width": 1920, "height": 1080})
+    def open_(shots, seconds=10, look=None):
+        f = render.build_page(tmp_path, {"seconds": seconds, "shots": shots, **({"look": look} if look else {})}, [])
+        if not browser:
+            browser["pw"] = sync_playwright().start()
+            browser["b"] = browser["pw"].chromium.launch(headless=True, args=["--disable-gpu", "--allow-file-access-from-files"])
+        pg = browser["b"].new_page(viewport={"width": 1920, "height": 1080})
         errors = []
         pg.on("pageerror", lambda e: errors.append(str(e)))
         pg.goto(f.as_uri())
         pg.evaluate("window.ready")
-        opened.append((pw, b))
 
         def at(t, js):
             pg.evaluate(f"window.seek({t})")
@@ -87,6 +87,6 @@ def page(tmp_path):
             return pg.evaluate(js)
         return at
     yield open_
-    for pw, b in opened:
-        b.close()
-        pw.stop()
+    if browser:
+        browser["b"].close()
+        browser["pw"].stop()
