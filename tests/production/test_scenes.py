@@ -227,3 +227,42 @@ def test_a_beat_whose_scene_fails_its_check_is_dropped_not_shown_as_cut_text():
     got = plan([{"sentence": 0, "from": "On", "scene": {"kind": "map", "places": ["London"]}},
                 {"sentence": 1, "from": "But George", "scene": {"kind": "counter", "number": "$99 billion", "label": "x", "fact": "E2"}}])
     assert not any(s.get("card") for s in got) and all(s["kind"] != "counter" for s in got)
+
+
+def _planning(store, monkeypatch, replies):
+    from conftest import TOPIC
+    from studio.core import jsonio
+    from studio.providers import llm
+    p = store.create("a-film", TOPIC, "T")
+    wd = store.workdir(p)
+    jsonio.write(wd / "script.json", SCRIPT)
+    jsonio.write(wd / "evidence.json", PACK)
+    jsonio.write(wd / "audio" / "words.json", {"words": WORDS, "seconds": SECONDS})
+    asked = []
+    monkeypatch.setattr(llm, "complete", lambda prompt, **k: asked.append(prompt) or replies[min(len(asked) - 1, len(replies) - 1)])
+    return p, wd, asked
+
+
+def test_a_plan_that_breaks_the_variety_rules_is_asked_for_again_with_what_broke(store, monkeypatch):
+    bad = {"place": "London", "beats": [{"sentence": 0, "from": "On", "scene": {"kind": "title", "text": "A"}},
+                                         {"sentence": 1, "from": "But", "scene": {"kind": "title", "text": "B"}}]}
+    good = {"place": "London", "beats": [{"sentence": 0, "from": "On", "scene": {"kind": "map", "places": ["London"]}},
+                                          {"sentence": 0, "from": "raised Britain's", "scene": {"kind": "title", "text": "Rates"}},
+                                          {"sentence": 1, "from": "But", "scene": {"kind": "portrait", "entity": "George Soros"}},
+                                          {"sentence": 2, "from": "By evening", "scene": {"kind": "counter", "number": "$1 billion", "label": "profit", "fact": "E2"}}]}
+    p, wd, asked = _planning(store, monkeypatch, [bad, good])
+    from studio.core import jsonio
+    got = scenes.run(store, p)
+    plan = jsonio.read(wd / "shots.json", {})
+    assert len(asked) == 2 and "broke these rules" in asked[1] and "holds" in asked[1]
+    assert got["shots"] == len(plan["shots"]) and plan["look"]["palette"] and all("layout" in s for s in plan["shots"])
+
+
+def test_a_plan_still_broken_after_the_re_asks_holds_the_film(store, monkeypatch):
+    import pytest
+    from studio.core.errors import CheckFailed
+    bad = {"place": "London", "beats": [{"sentence": 0, "from": "On", "scene": {"kind": "map", "places": ["London"]}}]}
+    p, wd, asked = _planning(store, monkeypatch, [bad])
+    with pytest.raises(CheckFailed, match="variety"):
+        scenes.run(store, p)
+    assert len(asked) == scenes.TRIES

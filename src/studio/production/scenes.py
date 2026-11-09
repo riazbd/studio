@@ -10,13 +10,14 @@ from difflib import SequenceMatcher
 from studio.core import jsonio
 from studio.core.errors import CheckFailed
 from studio.core.timing import ROUND, _flat, _tokens
-from studio.production import assets, icons, kinds, look
+from studio.production import assets, icons, kinds, look, variety
 from studio.production.shots import _backed, _fact_id, chapter_starts
 from studio.core.timing import people as timing_people
 from studio.core.timing import sentence_times
 from studio.providers import llm
 
 MODELS = ("gemini-3.6-flash", "gemini-3.8-flash", "gemini-3.5-flash-lite")  # 3.6 first: 3.8 is often 503 and writes less
+TRIES = 3  # the plan, then two re-asks naming the variety rules it broke
 OVERLAYS = ("label", "chart", "counter", "headline")
 MIN_STATE, LONG_STATE, MAX_GAP = 2.5, 5.0, 4.0  # the pilots changed 7.7 and 10.5 times a minute; the measured channels 13-15
 PHOTOS = ("portrait",)  # a long portrait is cut in two; drawn scenes animate through their length
@@ -367,14 +368,23 @@ def run(store, p) -> dict:
         raise CheckFailed("the script, evidence or word timing is missing")
     lines = "\n".join(f'{i}: {s["text"]} [{",".join(s.get("sources", []))}]' for i, s in enumerate(_flat(script)))
     facts = "\n".join(f'{e["id"]}: {e["quote"]}' for e in pack)
-    reply = llm.complete(PROMPT.format(facts=facts, lines=lines, actions=", ".join(kinds.ACTIONS), icons=", ".join(icons.NAMES)), json_schema={}, temperature=0.4, models=MODELS)
-    planned = build(reply if isinstance(reply, dict) else {}, script, pack, voice["words"], voice["seconds"])
+    prompt = PROMPT.format(facts=facts, lines=lines, actions=", ".join(kinds.ACTIONS), icons=", ".join(icons.NAMES))
+    ask, reply, planned = prompt, {}, []
+    for _ in range(TRIES):
+        reply = llm.complete(ask, json_schema={}, temperature=0.4, models=MODELS)
+        reply = reply if isinstance(reply, dict) else {}
+        planned = build(reply, script, pack, voice["words"], voice["seconds"])
+        broke = variety.problems(variety.fix(planned), voice["seconds"])
+        if not broke:
+            break
+        ask = prompt + "\n\nYour last plan broke these rules; plan again and fix every one:\n- " + "\n- ".join(broke)
+    planned = variety.settle(planned, voice["seconds"])
     times = sentence_times(script, voice["words"], voice["seconds"])
     before = jsonio.read(wd / "shots.json", {}) or {}
     chosen = before.get("look") or look.choose(look.past_looks(store, p), p.id)  # a re-plan keeps the film's look
-    jsonio.write(wd / "shots.json", {"seconds": voice["seconds"], "chapters": chapter_starts(script, times), "place": str(reply.get("place") or "") if isinstance(reply, dict) else "",
+    jsonio.write(wd / "shots.json", {"seconds": voice["seconds"], "chapters": chapter_starts(script, times), "place": str(reply.get("place") or ""),
                                      "look": chosen, "shots": planned})
-    kinds = {}
+    count = {}  # not "kinds": that name is the module, and shadowing it broke every real run
     for s in planned:
-        kinds[s["kind"]] = kinds.get(s["kind"], 0) + 1
-    return {"shots": len(planned), "kinds": kinds}
+        count[s["kind"]] = count.get(s["kind"], 0) + 1
+    return {"shots": len(planned), "kinds": count}
