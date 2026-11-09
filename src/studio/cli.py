@@ -1,4 +1,4 @@
-"""python -m studio status | channels | run | produce | tick | dash | retry <channel> <film> | auth <channel> | reports <channel> | topics <channel> | clone-test <channel> | brand <channel>"""
+"""python -m studio status | channels | run | produce | tick | dash | retry <channel> <film> | pilot <channel> <film> [seconds] | auth <channel> | reports <channel> | topics <channel> | clone-test <channel> | brand <channel>"""
 import json
 import sys
 import time
@@ -40,6 +40,13 @@ def main(argv: list[str] | None = None) -> int:
     if cmd == "dash":
         from studio.dashboard import app
         app.serve()
+        return 0
+    if cmd == "pilot":  # pilot <channel> <film> <seconds>: a trial of the current rules beside the film, never inside it
+        from studio.pipeline import pilot
+        store = ProductionStore(channels.get(argv[1]))
+        p = store.get(argv[2])
+        out = runtime.cfg().data_dir / "pilots" / f"{argv[1]}--{argv[2]}"
+        print(pilot.run(store, p, float(argv[3]) if len(argv) > 3 else 60.0, out))
         return 0
     if cmd == "retry":
         store = ProductionStore(channels.get(argv[1]))
