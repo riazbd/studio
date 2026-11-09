@@ -273,6 +273,25 @@ def _try_clips(shot: dict, i: int, folder, used: set, look, search: str) -> bool
     return False
 
 
+LONG_PHOTO = 6.0  # seconds: a photo held longer gets a second photo of its subject for its second half
+
+
+def _second_photos(shots: list[dict], folder, seen: set) -> list[dict]:
+    """A photo that ended up long (a neighbour that found nothing gave it its time: the Bank of England held 11.5 s in the
+    eighth pilot) is cut in two, and the second half shows another photo of the same subject when one exists."""
+    out = []
+    for s in shots:
+        if s.get("kind") in ("archive", "portrait") and s["end"] - s["start"] > LONG_PHOTO:
+            cut = round((s["start"] + s["end"]) / 2, 3)
+            second = {k: v for k, v in s.items() if k not in ("image", "credit", "source_title")}
+            second.update(start=cut, dissolve=False, pan=-s.get("pan", 1), overlays=[o for o in s.get("overlays") or [] if o.get("at", 0) >= cut])
+            if _archive(second, len(out) + 900, folder, portrait=s["kind"] == "portrait", seen=seen):
+                out += [{**s, "end": cut, "overlays": [o for o in s.get("overlays") or [] if o.get("at", 0) < cut]}, second]
+                continue
+        out.append(s)
+    return out
+
+
 def _map_key(s: dict) -> tuple:
     return tuple(sorted(str(p).split(",")[0].strip().lower() for p in s.get("places") or []))
 
@@ -368,7 +387,7 @@ def run(store, p) -> dict:
             shot["gone"] = True
             done["replaced"] += 1
         jsonio.write(wd / "shots.json", plan)  # a crash resumes here, downloading nothing twice
-    plan["shots"] = join_same(close_gaps(plan["shots"]))
+    plan["shots"] = _second_photos(join_same(close_gaps(plan["shots"])), folder, seen)
     if not plan["shots"]:
         raise CheckFailed("no shot found a picture")
     jsonio.write(wd / "shots.json", plan)

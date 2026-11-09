@@ -144,3 +144,14 @@ def test_a_fallback_map_is_shown_twice_at_most_and_lands_at_once_the_second_time
     assets.run(store, p)
     shots = jsonio.read(wd / "shots.json", {})["shots"]
     assert [s["kind"] for s in shots] == ["map", "paper", "map"] and shots[2]["again"] and shots[2]["end"] == 12
+
+
+def test_a_photo_left_long_gets_a_second_photo_for_its_second_half(store, monkeypatch):
+    """The Bank of England held 11.5 s in the eighth pilot after its neighbour found nothing."""
+    monkeypatch.setattr(commons, "find_all", lambda search, portrait=False: [{"title": "File:B1.jpg", "credit": "a"}, {"title": "File:B2.jpg", "credit": "b"}])
+    monkeypatch.setattr(commons, "download", lambda title, path: True)
+    monkeypatch.setattr(assets, "_shows", lambda path, wanted, prompt=None: True)
+    p, wd = _film(store, [{"kind": "archive", "entity": "Bank of England", "search": "Bank of England", "start": 0, "end": 11, "overlays": []}])
+    assets.run(store, p)
+    shots = jsonio.read(wd / "shots.json", {})["shots"]
+    assert [s["source_title"] for s in shots] == ["File:B1.jpg", "File:B2.jpg"] and shots[1]["start"] == 5.5

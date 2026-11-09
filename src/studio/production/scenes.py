@@ -37,9 +37,8 @@ beat about every 7 to 11 words (3 to 4 seconds of speech). Never the same base t
   {{"kind":"portrait","entity":"full name of a real person named in the narration","place":"their city"}}
   {{"kind":"archive","entity":"a named building, institution, place or object","search":"words to find a real photograph of it","place":"its city or country"}}
   {{"kind":"map","places":["named places"],"route":["from","to"]}}  (route optional; the places' countries light up by themselves; only places the story is about)
-  {{"kind":"footage","search":"2 to 4 words for real video of this place or activity","place":"the city or country it must show"}}
   {{"kind":"paper"}}  (a plain ground, only under a headline or a chart)
-  Prefer portrait and archive. Footage only of the story's own place (a story in London shows London, never another city).
+  Prefer portrait and archive: real photographs and engravings of the subject itself, of its time when the story is historical.
 - "overlays": 0 to 2 of:
   {{"type":"label","text":"a date, name or amount, under 40 characters","on":"the exact words it names","style":"date|name|money"}}
   {{"type":"chart","title":"the finding in words, e.g. Rates hit 15% in one day","unit":"%","on":"exact words","bars":[{{"label":"Morning","value":10,"fact":"E1"}}]}}  (2 to 5 bars, every value from its fact)
@@ -97,9 +96,9 @@ def _base(raw, place: str) -> dict | None:
     if not isinstance(raw, dict) or raw.get("kind") not in BASES:
         return None
     b = {k: v for k, v in raw.items() if k in ("kind", "entity", "search", "place", "places", "route")}
-    if b["kind"] == "footage":
-        b["place"] = b.get("place") or place
-        if not b.get("search") or not b["place"]:
+    if b["kind"] == "footage":  # no stock video (the owner, 9 Nov; the eighth pilot still drew a man cheering at a laptop): a photograph of the subject
+        b["kind"], b["place"] = "archive", b.get("place") or place
+        if not b.get("search"):
             return None
     if b["kind"] == "portrait" and not b.get("entity"):
         return None

@@ -70,13 +70,6 @@ def test_a_tiny_beat_merges_into_the_one_before():
     assert len(got) == 1 or got[0]["end"] - got[0]["start"] >= 2.5
 
 
-def test_footage_must_carry_the_storys_place():
-    got = plan([{"sentence": 1, "from": "But", "base": {"kind": "footage", "search": "Shanghai skyline"}}], place="")
-    assert all(s["kind"] != "footage" for s in got)
-    ok = plan([{"sentence": 1, "from": "But", "base": {"kind": "footage", "search": "London trading floor", "place": "London"}}])
-    assert any(s["kind"] == "footage" and s["place"] == "London" for s in ok)
-
-
 def test_a_chart_value_no_fact_holds_is_dropped_but_the_beat_stays():
     got = plan([{"sentence": 0, "from": "On", "base": {"kind": "archive", "entity": "Bank of England", "search": "Bank of England", "place": "London"},
                  "overlays": [{"type": "chart", "title": "Rates rose", "unit": "%", "on": "12%", "bars": [{"label": "Morning", "value": 10, "fact": "E1"}, {"label": "Noon", "value": 13, "fact": "E1"}]},
@@ -213,3 +206,8 @@ def test_a_map_come_back_to_is_already_landed_and_a_third_visit_is_a_page():
               {"kind": "map", "places": ["London"], "overlays": [{"type": "label", "at": 9}]}]
     got = scenes._maps_once(states)
     assert [s["kind"] for s in got] == ["map", "map", "paper"] and got[1]["again"] and not got[0].get("again")
+
+
+def test_a_footage_beat_becomes_a_photograph_of_its_subject():
+    got = plan([{"sentence": 1, "from": "But", "base": {"kind": "footage", "search": "London trading floor", "place": "London"}}])
+    assert all(s["kind"] != "footage" for s in got) and any(s["kind"] == "archive" and s["search"] == "London trading floor" for s in got)
