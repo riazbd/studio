@@ -1,0 +1,82 @@
+"""The film's music, effects and loudness (research, 9 Nov 2026): the first film had a voice and nothing else."""
+import math
+import wave
+
+import numpy as np
+import pytest
+
+from studio.core import jsonio
+from studio.production import sound
+
+TAGS = {"a.mp3": {"mood": "tense", "fits": True, "lufs": -12.0}, "b.mp3": {"mood": "dark", "fits": True, "lufs": -14.0},
+        "c.mp3": {"mood": "hopeful", "fits": True, "lufs": -15.0}, "d.mp3": {"mood": "upbeat", "fits": False, "lufs": -10.0},
+        "e.mp3": {"mood": "calm", "fits": True, "lufs": -18.0}}
+
+
+def test_the_music_opens_tense_closes_hopeful_and_never_repeats_in_one_film():
+    got = sound.beds([{"start": 0}, {"start": 60}, {"start": 150}], 240, TAGS, {})
+    assert [b["file"] for b in got] == ["a.mp3", "b.mp3", "c.mp3"]
+    assert [(b["start"], b["end"]) for b in got] == [(0, 60), (60, 150), (150, 240)]
+
+
+def test_a_track_that_does_not_fit_a_documentary_is_never_chosen():
+    assert all(b["file"] != "d.mp3" for b in sound.beds([{"start": 0}, {"start": 30}, {"start": 60}, {"start": 90}], 120, TAGS, {}))
+
+
+def test_the_least_used_track_of_a_mood_is_chosen_first():
+    tags = {"a.mp3": TAGS["a.mp3"], "a2.mp3": {**TAGS["a.mp3"]}}
+    assert sound.beds([{"start": 0}], 60, tags, {"a.mp3": 3})[0]["file"] == "a2.mp3"
+
+
+def test_a_chapter_too_short_for_its_own_music_keeps_the_music_playing():
+    got = sound.beds([{"start": 0}, {"start": 5}, {"start": 40}], 45, TAGS, {})
+    assert [(b["start"], b["end"]) for b in got] == [(0, 40), (40, 45)] or [(b["start"], b["end"]) for b in got] == [(0, 45)]
+
+
+def test_no_fitting_music_means_no_music_not_a_stopped_film():
+    assert sound.beds([{"start": 0}], 60, {"d.mp3": TAGS["d.mp3"]}, {}) == []
+
+
+def test_effects_follow_what_arrives_on_screen_and_hard_cuts_stay_silent():
+    shots = [{"kind": "portrait", "start": 0, "end": 4, "overlays": [{"type": "label", "at": 1.0}]},
+             {"kind": "map", "start": 4, "end": 8, "overlays": [{"type": "chart", "at": 5.0, "bars": [{}, {}, {}]}]},
+             {"kind": "archive", "start": 8, "end": 12, "dissolve": True, "overlays": [{"type": "headline", "at": 9.0}, {"type": "counter", "at": 10.0}]}]
+    got = sound.cues(shots)
+    names = [n for _, n in got]
+    assert (1.0, "pop") in got and (4.05, "whoosh") in got and [t for t, n in got if n == "thock"] == [5.0, 6.0, 7.0]
+    assert (6.75, "swell") in got and (9.0, "swish") in got and names.count("tick") == 8
+    assert not any(abs(t - 8) < .01 for t, _ in got)
+
+
+def test_every_effect_stays_far_under_the_voice():
+    for name, x in sound.kit().items():
+        assert 20 * math.log10(np.max(np.abs(x))) <= -24.9, name
+
+
+def _tone(path, seconds, freq, amp):
+    t = np.arange(int(seconds * sound.RATE)) / sound.RATE
+    x = (np.sin(2 * np.pi * freq * t) * amp * (np.sin(2 * np.pi * 1.3 * t) > -.3)).astype(np.float32)
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(sound.RATE)
+        w.writeframes((x * 32767).astype("<i2").tobytes())
+
+
+def test_the_mix_lands_on_youtubes_loudness_with_music_under_the_voice(tmp_path, monkeypatch):
+    pytest.importorskip("imageio_ffmpeg")
+    lib = tmp_path / "music"
+    lib.mkdir()
+    _tone(lib / "bed.wav", 20, 220, .5)
+    (lib / "bed.mp3").write_bytes((lib / "bed.wav").read_bytes())  # ffmpeg reads by content, not by name
+    jsonio.write(lib / "tags.json", {"bed.mp3": {"mood": "tense", "fits": True, "lufs": sound.measure(lib / "bed.wav")["lufs"]}})
+    monkeypatch.setattr(sound, "library", lambda slug: lib)
+    wd = tmp_path / "film"
+    (wd / "audio").mkdir(parents=True)
+    _tone(wd / "audio" / "voice.wav", 30, 300, .3)
+    plan = {"seconds": 30, "chapters": [{"start": 0}], "shots": [{"kind": "map", "start": 0, "end": 30, "overlays": [{"type": "label", "at": 2}]}]}
+    got = sound.mix(wd, wd / "audio" / "voice.wav", plan, "c", 30.8)
+    m = sound.measure(wd / "audio" / "mix.wav")
+    assert got == {"music": ["bed.mp3"], "effects": 2}
+    assert abs(m["lufs"] - -14) <= 1.0 and m["tp"] <= -0.5 and abs(m["seconds"] - 30.8) < .1
+    assert jsonio.read(lib / "used.json", {}) == {"bed.mp3": 1}

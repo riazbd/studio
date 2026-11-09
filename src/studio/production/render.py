@@ -16,7 +16,6 @@ FPS = 30
 TAIL = .8  # the fade after the last word
 CHUNK = 1800  # frames: a minute of film, and a fresh browser each time so memory can't creep
 PAGE = Path(__file__).parent / "page"
-LOUDNESS = "loudnorm=I=-15:TP=-1.5:LRA=7"
 # one grade over every frame so photos, maps and charts read as one film; fresh grain each frame (research, 9 Nov 2026)
 GRADE = "eq=contrast=1.04:saturation=0.92,vignette=PI/6,noise=alls=5:allf=t"
 SCENE = 0.25  # the scene-change score the research used to count cuts
@@ -109,10 +108,11 @@ def _draw(page_file: Path, first: int, last: int, out: Path) -> None:
     temp.replace(out)
 
 
-def assemble(wd: Path, parts: list[Path], voice: Path, out: Path) -> None:
+def assemble(wd: Path, parts: list[Path], audio: Path, out: Path) -> None:
+    """The picture and the finished mix; the mix is already at its loudness."""
     listing = wd / "render" / "parts.txt"
     listing.write_text("".join(f"file '{p.resolve().as_posix()}'\n" for p in parts), encoding="utf-8")
-    subprocess.run([_ff(), "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(listing), "-i", str(voice), "-af", f"{LOUDNESS},apad",
+    subprocess.run([_ff(), "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(listing), "-i", str(audio), "-af", "apad",
                     "-c:v", "copy", "-c:a", "aac", "-b:a", "256k", "-ar", "48000", "-shortest", str(out)], check=True)
 
 
@@ -132,10 +132,12 @@ def run(store, p) -> dict:
         if not part.exists():
             _draw(page, first, last, part)
         parts.append(part)
-    assemble(wd, parts, voice, wd / "final.mp4")
+    from studio.production import sound
+    heard = sound.mix(wd, voice, plan, store.channel.slug, plan["seconds"] + TAIL)
+    assemble(wd, parts, wd / "audio" / "mix.wav", wd / "final.mp4")
     for clip in (wd / "assets").glob("clip*"):  # still frames of footage run to gigabytes; the film has them now
         shutil.rmtree(clip, ignore_errors=True)
-    return {"frames": frames(plan["seconds"]), "chunks": len(parts)}
+    return {"frames": frames(plan["seconds"]), "chunks": len(parts), **heard}
 
 
 def measure(film: Path) -> dict:

@@ -38,6 +38,8 @@ def test_a_chunk_already_drawn_is_not_drawn_again(store, monkeypatch):
     drawn = []
     monkeypatch.setattr(render, "_draw", lambda page, a, b, out: (drawn.append(a), out.write_bytes(b"new")))
     monkeypatch.setattr(render, "assemble", lambda wd, parts, voice, out: out.write_bytes(b"film"))
+    from studio.production import sound
+    monkeypatch.setattr(sound, "mix", lambda wd, voice, plan, slug, seconds: {"music": [], "effects": 0})
     assert render.run(store, p)["chunks"] == 2
     assert drawn == [1800]
 
