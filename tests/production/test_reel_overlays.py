@@ -89,3 +89,11 @@ def test_a_word_unit_after_a_currency_sign_gets_its_space(page):
     """"$24billion" in the second pilot."""
     at = page([{**ARCHIVE, "overlays": [{"type": "counter", "value": 24, "unit": "$billion", "number": "$24 billion", "label": "sold", "at": 0.5}]}])
     assert at(3.0, "document.querySelector('.ov-counter .n').textContent") == "$24 billion"
+
+
+def test_a_headline_over_a_portrait_stands_beside_the_face_not_on_it(page):
+    shot = {"kind": "portrait", "image": ARCHIVE["image"], "name": "John Major", "start": 0, "end": 4,
+            "overlays": [{"type": "headline", "source": "BBC", "title": "Rates rose to 15%", "mark": "15%", "at": 0.5}]}
+    at = page([shot])
+    frame, card = at(2.0, "[document.querySelector('.frame').getBoundingClientRect().right, document.querySelector('.ov-headline').getBoundingClientRect().left]")
+    assert card >= frame

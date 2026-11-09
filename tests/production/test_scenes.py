@@ -141,3 +141,17 @@ def test_a_long_photo_is_cut_in_two_for_a_second_photograph():
 def test_a_long_map_is_not_cut():
     got = plan([{"sentence": 0, "from": "On", "base": {"kind": "map", "places": ["London"]}}])
     assert len(got) == 1
+
+
+def test_the_same_map_twice_in_a_row_becomes_one_flight():
+    """The third pilot flew into London twice in a row."""
+    got = plan([{"sentence": 0, "from": "On", "base": {"kind": "map", "places": ["London"]}},
+                {"sentence": 1, "from": "But George", "base": {"kind": "map", "places": ["London"]}}])
+    assert len(got) == 1 and got[0]["end"] == SECONDS
+
+
+def test_a_bare_page_shows_its_first_overlay_at_once():
+    got = plan([{"sentence": 2, "from": "By evening", "base": {"kind": "paper"},
+                 "overlays": [{"type": "headline", "fact": "E2", "mark": "a profit of about $1 billion", "on": "profit"}]}])
+    page = next(s for s in got if s["kind"] == "paper")
+    assert min(o["at"] for o in page["overlays"]) <= page["start"] + .2 + 1e-6

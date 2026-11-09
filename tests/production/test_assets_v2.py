@@ -97,3 +97,12 @@ def test_the_same_person_twice_gets_a_different_photograph(store, monkeypatch):
 def test_a_far_place_with_no_picture_is_mapped_beside_the_storys_own_place():
     got = assets.instead({"kind": "archive", "entity": "Quantum Fund", "place": "New York", "start": 0, "end": 4}, "London")
     assert got["kind"] == "map" and got["places"] == ["London", "New York"]
+
+
+def test_one_name_card_twice_in_a_row_becomes_one(store, monkeypatch):
+    monkeypatch.setattr(commons, "find_all", lambda search, portrait=False: [])
+    p, wd = _film(store, [{"kind": "portrait", "entity": "Helmut Schlesinger", "start": 0, "end": 3, "overlays": []},
+                          {"kind": "portrait", "entity": "Helmut Schlesinger", "start": 3, "end": 6, "overlays": [{"type": "headline", "at": 4}]}])
+    assets.run(store, p)
+    shots = jsonio.read(wd / "shots.json", {})["shots"]
+    assert len(shots) == 1 and shots[0]["card"] == "Helmut Schlesinger" and (shots[0]["start"], shots[0]["end"]) == (0, 6) and len(shots[0]["overlays"]) == 1

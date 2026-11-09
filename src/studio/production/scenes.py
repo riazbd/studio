@@ -268,6 +268,11 @@ def build(reply: dict, script: dict, pack: list[dict], words: list[dict], second
         k += len(c["sentences"])
     for s in out:
         s["dissolve"] = any(abs(s["start"] - f) < 1e-6 or (s["start"] > f and not any(f < x["start"] < s["start"] for x in out)) for f in firsts[1:])
+    out = assets.join_same(out)  # never across a chapter: the dissolve is set first
+    for s in out:
+        if s.get("kind") == "paper" and s["overlays"] and min(o["at"] for o in s["overlays"]) > s["start"] + .5:
+            first = min(s["overlays"], key=lambda o: o["at"])  # a bare page waited a second for its headline in the third pilot
+            first["at"] = round(s["start"] + .2, 3)
     for a, b in zip(out, out[1:]):
         b["pan"] = -a["pan"] if b.get("kind") == a.get("kind") else b["pan"]
     return out

@@ -25,7 +25,8 @@ MAX_BORROW = 3
 CLIPS_PER_SEARCH = 30
 JUDGE_MODELS = ("gemini-3.5-flash-lite",)
 JUDGE = """A documentary needs a picture of: {wanted}
-Does this image really show that? Answer false for anything merely related by name, for protests, fighting, injured people or identifiable people in distress, and for images with big text or logos on them.
+Does this image really show that? Answer false for anything merely related by name, for protests, fighting, injured people or identifiable people in distress, for images with big text or logos on them,
+and for the subject dressed up for some event (coloured floodlights, decorations, a festival, a campaign day): the documentary needs it as it ordinarily looks.
 Return JSON: {{"shows": true}} or {{"shows": false}}"""
 
 
@@ -270,6 +271,25 @@ def _try_clips(shot: dict, i: int, folder, used: set, look, search: str) -> bool
     return False
 
 
+def same(a: dict, b: dict) -> bool:
+    """Two shots that would look like one picture flown or shown twice: the same map, or the same name card."""
+    if a.get("kind") != b.get("kind") or a.get("kind") not in ("map", "paper"):
+        return False
+    return a.get("places") == b.get("places") and a.get("card") == b.get("card") and not b.get("dissolve")
+
+
+def join_same(shots: list[dict]) -> list[dict]:
+    """The second pilot flew into London twice in a row and showed one name card twice: such neighbours become one shot."""
+    out = []
+    for s in shots:
+        if out and same(out[-1], s):
+            out[-1]["end"] = s["end"]
+            out[-1]["overlays"] = (out[-1].get("overlays") or []) + (s.get("overlays") or [])
+        else:
+            out.append(s)
+    return out
+
+
 def close_gaps(shots: list[dict]) -> list[dict]:
     """A shot that found no picture gives its time to the shot before it, or to the next when it was first. Search words never reach the screen."""
     kept = []
@@ -327,7 +347,7 @@ def run(store, p) -> dict:
             shot["gone"] = True
             done["replaced"] += 1
         jsonio.write(wd / "shots.json", plan)  # a crash resumes here, downloading nothing twice
-    plan["shots"] = close_gaps(plan["shots"])
+    plan["shots"] = join_same(close_gaps(plan["shots"]))
     if not plan["shots"]:
         raise CheckFailed("no shot found a picture")
     jsonio.write(wd / "shots.json", plan)

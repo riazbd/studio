@@ -56,6 +56,9 @@ html,body{width:1920px;height:1080px;overflow:hidden;background:var(--navy)}
 .ov-label.city{font-size:38px;padding:11px 18px 9px}
 .card{position:absolute;left:150px;right:150px;top:380px;text-align:center;font:700 124px/1.05 'Source Serif 4';color:var(--ink);letter-spacing:-.01em;opacity:0}
 .card-u{position:absolute;left:50%;top:560px;height:9px;width:0;background:var(--amber);transform:translateX(-50%)}
+.card.top{top:110px;font-size:88px}.card-u.top{top:236px}
+.ov-counter.mid{position:relative;text-align:center;padding:40px 70px 46px}.ov-counter.mid .n{font-size:240px}
+.ov-center.side{justify-content:flex-end;padding-right:80px}.ov-headline.side{max-width:860px;padding:40px 50px 46px}.ov-headline.side .t{font-size:58px}
 .frame{position:absolute;top:150px;height:780px;border:14px solid #f1ede4;box-shadow:0 30px 70px rgba(0,0,0,.55);will-change:transform}
 #black{position:absolute;inset:0;background:#000;opacity:0;z-index:9999}
 </style></head><body><div id="stage"></div><div id="black"></div>
@@ -80,7 +83,7 @@ function fmtv(x,unit,dec){const u=unit||'';const v=(dec?x.toFixed(dec):Math.roun
 const decimals=vals=>Math.min(2,Math.max(0,...vals.map(v=>(String(v).split('.')[1]||'').length)));
 const OVER={
 label(o,L){const e=el('div','ov-label '+(o.style||'date'),L,o.text);place(e,o.place||'tl');return t=>enter(e,t,o.at)},
-counter(o,L){const box=el('div','ov-counter',L);Object.assign(box.style,o.place==='r'?{right:'90px',top:'330px'}:{left:'90px',bottom:'120px'});const n=el('div','n',box,''),l=el('div','l',box,o.label||'');const v=Number(o.value),dec=decimals([v]);
+counter(o,L){const box=el('div','ov-counter'+(o.place==='c'?' mid':''),o.place==='c'?el('div','ov-center',L):L);if(o.place!=='c')Object.assign(box.style,o.place==='r'?{right:'90px',top:'330px'}:{left:'90px',bottom:'120px'});const n=el('div','n',box,''),l=el('div','l',box,o.label||'');const v=Number(o.value),dec=decimals([v]);
   return t=>{enter(box,t,o.at);n.textContent=isFinite(v)?fmtv(v*EIN(clamp((t-o.at-.1)/.9)),o.unit,dec):String(o.number)}},
 chart(o,L){const bars=o.bars||[];if(bars.length<2)return OVER.counter({value:bars.length?bars[0].value:NaN,number:'',unit:o.unit,label:o.title,at:o.at,place:o.place},L);
   const panel=el('div','ov-panel',L);el('h2','',panel,o.title||'');const box=el('div','ov-bars',panel);const vals=bars.map(b=>b.value),top=Math.max(...vals)||1,dec=decimals(vals);
@@ -89,7 +92,7 @@ chart(o,L){const bars=o.bars||[];if(bars.length<2)return OVER.counter({value:bar
     const val=el('div','ov-bv',box,fmtv(b.value,o.unit,dec));val.style.left=(x-30)+'px';val.style.width=(w+60)+'px';
     const lab=el('div','ov-bl',box,b.label);lab.style.left=(x-30)+'px';lab.style.width=(w+60)+'px';return{bar,val,h:b.value/top*H,at:o.at+i}});
   return t=>{enter(panel,t,o.at-.3,.35);items.forEach(it=>{const g=EIN(clamp((t-it.at)/.45));it.bar.style.height=(it.h*g).toFixed(1)+'px';it.val.style.opacity=g;it.val.style.bottom=(56+it.h*g+12).toFixed(1)+'px'})}},
-headline(o,L){const card=el('div','ov-headline',el('div','ov-center',L));el('div','src',card,o.source||'');const tt=el('div','t',card);
+headline(o,L){const card=el('div','ov-headline'+(o.place==='r'?' side':''),el('div','ov-center'+(o.place==='r'?' side':''),L));el('div','src',card,o.source||'');const tt=el('div','t',card);
   const words=(o.title||'').split(' '),mark=(o.mark||'').split(' ').filter(Boolean);let from=-1;
   for(let i=0;i+mark.length<=words.length;i++){if(mark.length&&mark.every((m,j)=>words[i+j]===m)){from=i;break}}
   const spans=words.map((w,i)=>{const s=el('span',from>=0&&i>=from&&i<from+mark.length?'w':'',tt,w);if(i<words.length-1)tt.appendChild(document.createTextNode(' '));return s});
@@ -177,7 +180,7 @@ portrait(s,e){
 
 paper(s,e){if(!s.card)return{imgs:[],update(){}};
   // a person or thing with no picture of its own: its name, set large, never someone else's photo
-  const c=el('div','card',e,s.card),u=el('div','card-u',e);
+  const c=el('div','card'+(s.cardTop?' top':''),e,s.card),u=el('div','card-u'+(s.cardTop?' top':''),e);
   return{imgs:[],update(t){enter(c,t,s.start+.1,.45,20);u.style.width=(EIN(clamp((t-s.start-.35)/.5))*280).toFixed(1)+'px'}}},
 
 photo(s,e){
@@ -187,7 +190,9 @@ photo(s,e){
     img.style.transform=`translate3d(${960-nw*k/2}px,${540-nh*k/2}px,0) scale(${k})`;if(chip)show(chip,t,s.start+.3,12,96,84)}}}
 };
 const PAPER_KINDS=new Set(['chart','document','stat','question','title','paper']);
-FILM.shots.forEach((s,i)=>{if(s.kind==='portrait')(s.overlays||[]).forEach(o=>{if(!o.place&&o.type!=='label')o.place='r'});const e=el('div','scene'+(PAPER_KINDS.has(s.kind)?' paper':''),stage);e.style.zIndex=i;const base=KINDS[s.kind](s,e);
+FILM.shots.forEach((s,i)=>{if(s.kind==='portrait')(s.overlays||[]).forEach(o=>{if(!o.place&&o.type!=='label')o.place='r'});
+  if(s.kind==='paper'&&!s.card)(s.overlays||[]).forEach(o=>{if(!o.place&&o.type==='counter')o.place='c'});
+  if(s.card&&(s.overlays||[]).some(o=>o.type==='headline'||o.type==='counter'))s.cardTop=true;const e=el('div','scene'+(PAPER_KINDS.has(s.kind)?' paper':''),stage);e.style.zIndex=i;const base=KINDS[s.kind](s,e);
   const L=el('div','ov',e),ov=(s.overlays||[]).filter(o=>OVER[o.type]).map(o=>OVER[o.type](o,L));
   const next=FILM.shots[i+1],tail=next&&next.dissolve?DISSOLVE:0;scenes.push({s,e,ov,tail,...base})});
 const DUR=FILM.seconds;
