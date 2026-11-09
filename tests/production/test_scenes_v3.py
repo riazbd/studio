@@ -14,7 +14,7 @@ def scene(raw, sentence=SAID):
 
 def test_a_counter_needs_digits_its_fact_and_gives_value_and_unit():
     got = scene({"kind": "counter", "number": "$24 billion", "label": "reserves spent", "fact": "E2"})
-    assert got == {"kind": "counter", "number": "$24 billion", "value": 24.0, "unit": "$billion", "label": "reserves spent"}
+    assert got == {"kind": "counter", "number": "$24 billion", "value": 24.0, "unit": "$billion", "label": "reserves spent", "facts": ["E2"]}
     assert scene({"kind": "counter", "number": "$30 billion", "label": "x", "fact": "E2"}) is None
     assert scene({"kind": "counter", "number": "billions", "label": "x", "fact": "E2"}) is None
 

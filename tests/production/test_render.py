@@ -86,3 +86,8 @@ def test_every_kind_of_shot_draws_without_a_page_error(store, tmp_path):
     assert render.run(store, p)["frames"] == 96
     assert (wd / "final.mp4").stat().st_size > 1000
     assert not (wd / "assets" / "clip").exists()  # clip frames are gigabytes; the film has them now
+
+
+def test_a_drawn_scene_gets_the_sources_of_its_facts():
+    plan = {"seconds": 4, "shots": [{"kind": "counter", "number": "$1 billion", "value": 1, "unit": "$billion", "label": "x", "facts": ["E1"], "start": 0, "end": 4}]}
+    assert render.film_data(plan, [{"id": "E1", "quote": "q", "source": "BBC", "url": "u"}])["shots"][0]["cite"] == "BBC"

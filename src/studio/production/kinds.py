@@ -41,6 +41,11 @@ def _held(text: str, fact_id, pack: list[dict], said: str) -> bool:
     return _backed(text, {"quote": said + " " + " ".join(e["quote"] for e in pack)})
 
 
+def _cited(*ids) -> list[str]:
+    """The fact ids a scene's numbers come from, for the source line under it."""
+    return sorted({str(i) for i in ids if i is not None})
+
+
 def _values(raw_items, pack: list[dict], low: int, high: int) -> list[dict] | None:
     """Labelled values, every one held by its fact; None when any is not, or there are too few or too many."""
     items = raw_items if isinstance(raw_items, list) else []
@@ -110,13 +115,14 @@ def scene(raw, pack: list[dict], sentence: str, said: str, place: str) -> dict |
         value, unit = number(shown)
         if value is None or not _held(shown, raw.get("fact"), pack, said) or raw.get("fact") is None:
             return None
-        return {"kind": "counter", "number": shown, "value": value, "unit": unit, "label": _short(raw.get("label"), NOTE)}
+        return {"kind": "counter", "number": shown, "value": value, "unit": unit, "label": _short(raw.get("label"), NOTE), "facts": _cited(_fact_id(raw.get("fact"), pack))}
     if kind in ("bars", "ranking"):
         low, high, key = (2, 5, "bars") if kind == "bars" else (3, 6, "items")
         values = _values(raw.get(key), pack, low, high)
         if values is None:
             return None
-        return {"kind": kind, "title": _short(raw.get("title"), TITLE), "unit": _short(raw.get("unit"), UNIT), key: values}
+        return {"kind": kind, "title": _short(raw.get("title"), TITLE), "unit": _short(raw.get("unit"), UNIT), key: values,
+                "facts": _cited(*(_fact_id(x.get("fact"), pack) for x in raw.get(key)))}
     if kind == "line":
         points = _values(raw.get("points"), pack, 3, 12)
         if points is None:
@@ -126,10 +132,13 @@ def scene(raw, pack: list[dict], sentence: str, said: str, place: str) -> dict |
             steps = [abs(b["value"] - a["value"]) for a, b in zip(points, points[1:])]
             mark = steps.index(max(steps)) + 1
         return {"kind": "line", "title": _short(raw.get("title"), TITLE), "unit": _short(raw.get("unit"), UNIT), "points": points,
-                "mark": min(max(mark, 0), len(points) - 1)}
+                "mark": min(max(mark, 0), len(points) - 1), "facts": _cited(*(_fact_id(x.get("fact"), pack) for x in raw.get("points")))}
     if kind == "versus":
         left, right = _side(raw.get("left"), pack, said), _side(raw.get("right"), pack, said)
-        return {"kind": "versus", "title": _short(raw.get("title"), TITLE), "left": left, "right": right} if left and right else None
+        if not left or not right:
+            return None
+        ids = [_fact_id(x.get("fact"), pack) for x, side in ((raw.get("left"), left), (raw.get("right"), right)) if "number" in side and x.get("fact") is not None]
+        return {"kind": "versus", "title": _short(raw.get("title"), TITLE), "left": left, "right": right, "facts": _cited(*ids)}
     if kind == "timeline":
         events = []
         for e in raw.get("events") or []:
@@ -145,6 +154,7 @@ def scene(raw, pack: list[dict], sentence: str, said: str, place: str) -> dict |
         amount = _short(raw.get("amount"), NAME)
         if re.search(r"\d", amount) and _held(amount, raw.get("fact"), pack, said):
             out["amount"] = amount
+            out["facts"] = _cited(_fact_id(raw.get("fact"), pack)) if raw.get("fact") is not None else []
         return out
     if kind == "document":
         fact = {e["id"]: e for e in pack}.get(_fact_id(raw.get("fact"), pack))
