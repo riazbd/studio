@@ -45,3 +45,16 @@ def test_a_long_black_screen_is_held(tmp_path):
                         "-f", "lavfi", "-i", "color=c=gray:s=320x180:r=10:d=5", "-f", "lavfi", "-i", "sine=f=440:d=12", "-filter_complex", "[0][1][2]concat=n=3:v=1[v]",
                         "-map", "[v]", "-map", "3:a", "-af", "loudnorm=I=-15", "-ar", "48000", "-shortest", "-c:v", "libx264", "-c:a", "aac", str(p)], check=True)
         check.picture_and_sound(p)
+
+
+def test_numbers_read_right_are_not_a_fault_whatever_the_transcriber_writes(tmp_path, monkeypatch):
+    """The first film was held because the final ear wrote numbers in words ("two point nine five") against the script's
+    digits (DM 2.95); it now listens the way the voice step's ear does, in digits."""
+    import wave
+    from studio.providers import speech
+    with wave.open(str(tmp_path / "001.wav"), "wb") as w:
+        w.setnchannels(1), w.setsampwidth(2), w.setframerate(24000), w.writeframes(b"\0\0" * 2400)
+    (tmp_path / "001.wav.txt").write_text("The floor was DM 2.773, and at 10:30 am the cost hit £3.14 billion.", encoding="utf-8")
+    heard = []
+    monkeypatch.setattr(speech, "transcribe", lambda wav: heard.append(wav[:4]) or "The floor was DM 2.773, and at 10:30 a.m. the cost hit £3.14 billion.")
+    assert check.reading(tmp_path) == 1 and heard == [b"RIFF"]

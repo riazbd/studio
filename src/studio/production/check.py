@@ -1,14 +1,10 @@
 """The last gate before a film can go out. Any fault here holds the production until a person looks."""
-import base64
 import re
 import subprocess
 from difflib import SequenceMatcher
 
-import requests
-
-from studio.core import runtime
 from studio.core.errors import CheckFailed
-from studio.providers import llm
+from studio.providers import speech
 
 MAX_DIFF_WORDS = 3  # "nineteen oh one" heard as "nineteen hundred and one" is a transcriber's habit; more is a fault
 LOUD_LOW, LOUD_HIGH = -17.0, -13.0
@@ -34,22 +30,9 @@ def faults(want: str, said: str) -> list[str]:
 
 
 def _transcribe(wav) -> str:
+    """The reading as the voice step's own ear hears it, numbers in digits like the script."""
     small = subprocess.run([_ff(), "-loglevel", "error", "-i", str(wav), "-ac", "1", "-ar", "16000", "-f", "wav", "-"], capture_output=True, check=True).stdout
-    c = runtime.cfg()
-    body = {"contents": [{"parts": [{"inline_data": {"mime_type": "audio/wav", "data": base64.b64encode(small).decode()}},
-                                    {"text": "Transcribe this narration word for word, exactly as spoken, including any repeated, added or wrong "
-                                             "words. Write every number in words, as spoken, never in digits. Plain text only."}]}],
-            "generationConfig": {"temperature": 0}}
-    for model in llm.GEMINI_MODELS:
-        for key in [k for k in (c.gemini_key, c.gemini_key2) if k]:
-            try:
-                r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                                  headers={"x-goog-api-key": key}, json=body, timeout=90)
-            except requests.RequestException:
-                continue
-            if r.status_code == 200:
-                return r.json()["candidates"][0]["content"]["parts"][0]["text"]
-    raise CheckFailed(f"no one could listen to {wav.name}")
+    return speech.transcribe(small)
 
 
 def reading(folder) -> int:

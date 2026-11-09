@@ -114,15 +114,16 @@ def extras(chunks: list[str], heard: list[dict]) -> list[int]:
     return out
 
 
-def heard_right(wav: bytes, text: str) -> bool:
-    """A second ear for each chunk: Gemini transcribes it alone, writing numbers as the script does, in digits.
-    It wrote them in words until 8 November 2026, and every chunk of the first economics film (119 digits) failed.
-    QuotaExhausted when no key and no model can listen: a deaf ear must not send the chunk to be read again."""
-    body = {"contents": [{"parts": [
-        {"inline_data": {"mime_type": "audio/wav", "data": base64.b64encode(wav).decode()}},
-        {"text": "Transcribe this narration word for word, exactly as spoken, including any repeated or extra words. "
-                 "Write numbers in digits as a news article would (1992, 2.95, 15%, $10 billion, £1), and "
-                 "abbreviations spoken as letters in capitals (ERM, GDP). Plain text only."}]}],
+EAR_PROMPT = ("Transcribe this narration word for word, exactly as spoken, including any repeated or extra words. "
+              "Write numbers in digits as a news article would (1992, 2.95, 15%, $10 billion, £1), and "
+              "abbreviations spoken as letters in capitals (ERM, GDP). Plain text only.")
+
+
+def transcribe(wav: bytes) -> str:
+    """What Gemini hears in a reading, numbers in digits as the script writes them. It wrote them in words until
+    8 November 2026, and every chunk of the first economics film (119 digits) failed; the final check made the same
+    mistake a day later. QuotaExhausted when no key and no model can listen: a deaf ear must never fail a reading."""
+    body = {"contents": [{"parts": [{"inline_data": {"mime_type": "audio/wav", "data": base64.b64encode(wav).decode()}}, {"text": EAR_PROMPT}]}],
             "generationConfig": {"temperature": 0}}
     for model in GEMINI_MODELS:
         for key in runtime.cfg().gemini_keys or [""]:
@@ -133,6 +134,11 @@ def heard_right(wav: bytes, text: str) -> bool:
             except (requests.RequestException, KeyError, IndexError, ValueError):
                 said = None
             if said:
-                words = [{"word": w} for w in said.split()]
-                return coverage([text], words)[0] >= EAR_COVERAGE and extras([text], words)[0] <= EAR_EXTRA
+                return said
     raise QuotaExhausted("no model could listen to the reading; trying later")
+
+
+def heard_right(wav: bytes, text: str) -> bool:
+    """A second ear for each chunk: is the chunk's text all there, with nothing added?"""
+    words = [{"word": w} for w in transcribe(wav).split()]
+    return coverage([text], words)[0] >= EAR_COVERAGE and extras([text], words)[0] <= EAR_EXTRA
