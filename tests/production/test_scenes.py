@@ -431,3 +431,29 @@ def test_a_person_named_as_a_drawn_scene_begins_is_shown_until_its_drawing_arriv
     face, count = got[0], got[1]
     assert (face["kind"], face["entity"], face["start"]) == ("portrait", "Norman Lamont", 0.0) and abs(face["end"] - twelve) < .01
     assert count["kind"] == "counter" and abs(count["start"] - twelve) < .01 and count["number"] == "12%"
+
+
+def test_a_person_whose_scene_the_judge_dropped_is_still_shown_when_named(store, monkeypatch):
+    """The twelfth pilot never showed John Major or Norman Lamont: faces were placed before the words judge, which then
+    dropped the scene the name fell in, and the scene before carried on over the name (10 Nov 2026)."""
+    from studio.core import jsonio
+    flow = {"kind": "flow", "source": {"name": "Traders", "icon": "users"}, "target": {"name": "The pound", "icon": "currency-pound"}, "label": "bets", "on": "pound,"}
+    plan = {"place": "London", "beats": [{"sentence": 0, "from": "On", "scene": {"kind": "map", "places": ["London"]}},
+                                         {"sentence": 1, "from": "already bet", "scene": flow},  # Soros named at the map's very end: no face fits
+                                         {"sentence": 2, "from": "By evening", "scene": {"kind": "counter", "number": "$1 billion", "label": "profit", "fact": "E2", "on": "$1"}}]}
+    p, wd, asked = _planning(store, monkeypatch, [plan])
+    from studio.providers import llm
+    import re as _re
+
+    def complete(prompt, **k):
+        if prompt.startswith("A documentary shows these words"):  # the words judge: the flow's claim is wrong
+            return {"unsupported": [m.group(1) for m in _re.finditer(r"^(\d+\.claim): Traders", prompt, _re.M)]}
+        return plan
+    monkeypatch.setattr(llm, "complete", complete)
+    jsonio.write(wd / "script.json", {**SCRIPT, "beats": {"people": "George Soros"}})
+    scenes.run(store, p)
+    shots = jsonio.read(wd / "shots.json", {})["shots"]
+    soros_at = WORDS[[w["word"] for w in WORDS].index("Soros")]["start"]
+    assert not any(s["kind"] == "flow" for s in shots)
+    on = next(s for s in shots if s["start"] <= soros_at + .01 < s["end"])
+    assert on["kind"] == "portrait" and on["entity"] == "George Soros"

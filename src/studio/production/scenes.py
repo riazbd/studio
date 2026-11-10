@@ -201,6 +201,14 @@ def _face_on(states: list[dict], s: dict, at: float, person: str, place: str) ->
     return True
 
 
+def faces_after(states: list[dict], script: dict, words: list[dict], seconds: float, place: str) -> list[dict]:
+    """Faces placed again once the words judge has dropped what it must: the scene before a dropped one carries on, and
+    the twelfth pilot carried a title over John Major's name and a flow over Norman Lamont's (10 Nov 2026)."""
+    per, times = _token_times(script, words, seconds)
+    people = timing_people(script)
+    return _no_wrong_names(_faces([dict(x) for x in states], people, per, times, place), people)
+
+
 def _no_wrong_names(states: list[dict], people: list[str]) -> list[dict]:
     """A person's name never sits on someone else's face."""
     for s in states:
@@ -607,7 +615,8 @@ def run(store, p) -> dict:
     for _ in range(TRIES):
         reply = llm.complete(ask, json_schema={}, temperature=0.4, models=MODELS)
         reply = reply if isinstance(reply, dict) else {}
-        planned, wrong = judged(build(reply, script, pack, voice["words"], voice["seconds"], shown), pack, script)  # in each try: what it drops can break the rules
+        planned, wrong = judged(build(reply, script, pack, voice["words"], voice["seconds"], shown), pack, script)
+        planned = faces_after(planned, script, voice["words"], voice["seconds"], str(reply.get("place") or ""))  # in each try: what it drops can break the rules
         broke = variety.problems(variety.fix(planned, str(reply.get("place") or ""), fill), voice["seconds"])
         if not broke:
             break
