@@ -233,6 +233,10 @@ archive(s,e){
   return{imgs:[[img,s.image]],update(t){const nw=img.naturalWidth||1920,nh=img.naturalHeight||1080,cover=Math.max(1920/nw,1080/nh),z=EIN(clamp((t-s.start)/(s.end-s.start))),k=cover*lerp(1.05,1.13,z),dx=dir*lerp(-18,18,z);
     img.style.transform=`translate3d(${960-nw*k/2+dx}px,${540-nh*k/2}px,0) scale(${k})`}}},
 
+// one of the film's own photographs, chosen by Wikipedia's editors (production.pictures): graded like the archive and
+// always moving, its caption never shown (nothing checked it)
+picture(s,e){return KINDS.archive(s,e)},
+
 portrait(s,e){
   const bg=new Image();bg.className='pic';bg.style.filter='blur(26px) brightness(.38) saturate(.7)';e.appendChild(bg);
   const fr=new Image();fr.className='frame';e.appendChild(fr);const tag=el('div','ov-label name',e,s.name||s.entity||'');credit(e,s.credit||'');

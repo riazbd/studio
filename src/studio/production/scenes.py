@@ -10,7 +10,7 @@ from difflib import SequenceMatcher
 from studio.core import jsonio
 from studio.core.errors import CheckFailed, LLMError
 from studio.core.timing import ROUND, _flat, _tokens
-from studio.production import assets, icons, kinds, look, variety
+from studio.production import assets, icons, kinds, look, pictures, variety
 from studio.production.shots import _backed, _fact_id, chapter_starts
 from studio.core.timing import people as timing_people
 from studio.core.timing import sentence_times
@@ -20,7 +20,7 @@ MODELS = ("gemini-3.6-flash", "gemini-3.8-flash", "gemini-3.5-flash-lite")  # 3.
 TRIES = 3  # the plan, then two re-asks naming the variety rules it broke
 OVERLAYS = ("label", "chart", "counter", "headline")
 MIN_STATE, LONG_STATE, MAX_GAP = 2.5, 5.0, 4.0  # the pilots changed 7.7 and 10.5 times a minute; the measured channels 13-15
-PHOTOS = ("portrait",)  # a long portrait is cut in two; drawn scenes animate through their length
+PHOTOS = ("portrait", "picture")  # a long photograph is cut in two; drawn scenes animate through their length
 MAX_LABEL = 40
 HEADLINE_EVERY = 15.0  # seconds between two headlines at least: the fourth pilot showed six in a minute, a wall of reading
 LEAD = 0.3  # an overlay with no word to land on arrives this long after its picture
@@ -31,8 +31,8 @@ UNIT = re.compile(r"^(days?|weeks?|months?|years?|hours?|minutes?|times|people|b
 
 PROMPT = """You are the motion designer of a documentary YouTube channel about money and economics. The picture is a
 drawing of the idea being said, made from the facts: a map, a chart, a counter, a timeline, money flowing, a quote from
-the source. Real photographs only of people the narration names. Something new arrives every 3 to 4 seconds, and every
-number, date and name appears as the narrator says it.
+the source. Real photographs only of the people the narration names and the film's own photographs listed below.
+Something new arrives every 3 to 4 seconds, and every number, date and name appears as the narrator says it.
 
 Plan "beats" for the narration below. A beat starts at a word of a sentence and lasts until the next beat: a new beat
 every 6 to 9 words. Never the same kind twice in a row; use many kinds. Each beat has:
@@ -40,7 +40,7 @@ every 6 to 9 words. Never the same kind twice in a row; use many kinds. Each bea
 - "scene", one of:
   {{"kind":"portrait","entity":"full name of a person the narration names"}}
   {{"kind":"map","places":["places the story is about"],"route":["from","to"]}}  (route optional; their countries light up)
-  {{"kind":"counter","number":"$24 billion","label":"what it counts","fact":"E2","on":"the exact words saying the number"}}
+{picture_line}  {{"kind":"counter","number":"$24 billion","label":"what it counts","fact":"E2","on":"the exact words saying the number"}}
   {{"kind":"bars","title":"the finding, e.g. Rates jumped in a day","unit":"%","bars":[{{"label":"Morning","value":10,"fact":"E1","on":"exact words saying it"}}]}}  (2 to 5 bars)
   {{"kind":"ranking","title":"...","unit":"...","items":[{{"label":"...","value":0,"fact":"E1","on":"exact words naming it"}}]}}  (3 to 6 items, biggest first)
   {{"kind":"line","title":"...","unit":"...","points":[{{"label":"1990","value":0,"fact":"E1"}}],"mark":2}}  (3 to 12 points over time; mark = the turning point's index)
@@ -60,7 +60,7 @@ Return JSON: {{"place":"...","beats":[{{"sentence":0,"from":"...","scene":{{...}
 
 Facts:
 {facts}
-
+{picture_list}
 Sentences (number: text [fact ids]):
 {lines}"""
 
@@ -344,8 +344,9 @@ def _fill(states: list[dict], spoken: list[tuple[float, str, str]]) -> list[dict
     return out
 
 
-def build(reply: dict, script: dict, pack: list[dict], words: list[dict], seconds: float) -> list[dict]:
+def build(reply: dict, script: dict, pack: list[dict], words: list[dict], seconds: float, photos: list[dict] = ()) -> list[dict]:
     sentences = _flat(script)
+    used = set()  # a photograph is shown once
     per, times = _token_times(script, words, seconds)
     place = str((reply or {}).get("place") or "")
     beats = []
@@ -356,9 +357,11 @@ def build(reply: dict, script: dict, pack: list[dict], words: list[dict], second
         j = _find(raw.get("from"), per[si])
         start = times[si][j if j is not None else 0]
         said = " ".join(x["text"] for x in sentences)
-        base = kinds.scene(raw.get("scene") or raw.get("base"), pack, sentences[si]["text"], said, place)
-        if base is None or (base["kind"] == "portrait" and not _a_person(base, script, said)):
+        base = kinds.scene(raw.get("scene") or raw.get("base"), pack, sentences[si]["text"], said, place, photos)
+        if base is None or (base["kind"] == "portrait" and not _a_person(base, script, said)) or base.get("picture") in used:
             continue  # a scene that failed its check: the scene before carries on (a card of a cut sentence said nothing)
+        if base.get("picture"):
+            used.add(base["picture"])
         for part in variety.parts(base):  # each element on the words that name it; variety.inside spreads the rest
             said_at = _when(part.pop("on", None), si, per, times, None) if part.get("on") else None
             if said_at is not None:
@@ -504,6 +507,19 @@ def judged(planned: list[dict], pack: list[dict], script: dict) -> tuple[list[di
     return out, [text for key, text in items if key in bad]
 
 
+PICTURE_LINE = """  {"kind":"picture","picture":"P1"}  (one of the film's photographs below, on the words about what it shows; each at most once)
+"""
+
+
+def prompt_for(script: dict, pack: list[dict], photos: list[dict]) -> str:
+    lines = "\n".join(f'{i}: {s["text"]} [{",".join(s.get("sources", []))}]' for i, s in enumerate(_flat(script)))
+    facts = "\n".join(f'{e["id"]}: {e["quote"]}' for e in pack)
+    shown = "\n".join(f'{x["id"]}: {x["caption"]}' for x in photos)
+    return PROMPT.format(facts=facts, lines=lines, actions=", ".join(kinds.ACTIONS), icons=", ".join(icons.NAMES),
+                         picture_line=PICTURE_LINE if photos else "",
+                         picture_list=f"\nThe film's photographs (id: what it shows):\n{shown}\n" if photos else "")
+
+
 def run(store, p) -> dict:
     wd = store.workdir(p)
     script = jsonio.read(wd / "script.json", None)
@@ -511,14 +527,13 @@ def run(store, p) -> dict:
     voice = jsonio.read(wd / "audio" / "words.json", None)
     if not script or not pack or not voice:
         raise CheckFailed("the script, evidence or word timing is missing")
-    lines = "\n".join(f'{i}: {s["text"]} [{",".join(s.get("sources", []))}]' for i, s in enumerate(_flat(script)))
-    facts = "\n".join(f'{e["id"]}: {e["quote"]}' for e in pack)
-    prompt = PROMPT.format(facts=facts, lines=lines, actions=", ".join(kinds.ACTIONS), icons=", ".join(icons.NAMES))
+    shown = pictures.run(store, p)
+    prompt = prompt_for(script, pack, shown)
     ask, reply, planned = prompt, {}, []
     for _ in range(TRIES):
         reply = llm.complete(ask, json_schema={}, temperature=0.4, models=MODELS)
         reply = reply if isinstance(reply, dict) else {}
-        planned, wrong = judged(build(reply, script, pack, voice["words"], voice["seconds"]), pack, script)  # in each try: what it drops can break the rules
+        planned, wrong = judged(build(reply, script, pack, voice["words"], voice["seconds"], shown), pack, script)  # in each try: what it drops can break the rules
         broke = variety.problems(variety.fix(planned, str(reply.get("place") or "")), voice["seconds"])
         if not broke:
             break

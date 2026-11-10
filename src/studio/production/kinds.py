@@ -9,12 +9,12 @@ import re
 from studio.production import icons
 from studio.production.shots import _backed, _fact_id
 
-KINDS = ("map", "portrait", "counter", "bars", "line", "versus", "timeline", "flow", "document", "icons", "title", "ranking")
+KINDS = ("map", "portrait", "picture", "counter", "bars", "line", "versus", "timeline", "flow", "document", "icons", "title", "ranking")
 ACTIONS = ("sell", "buy", "lend", "borrow", "pay", "owe", "attack", "defend", "move", "compete", "agree")
 TITLE, NAME, NOTE, LABEL, UNIT, TEXT, DATE = 60, 30, 40, 20, 12, 50, 24
 QUESTION = 90  # characters of a chapter title or question
 NUMBER = 20  # characters of a number shown large: a 30-character one did not fit a counter at its smallest size
-DRAWN = tuple(k for k in KINDS if k not in ("map", "portrait"))  # scenes that draw their own words: nothing is laid over them
+DRAWN = tuple(k for k in KINDS if k not in ("map", "portrait", "picture"))  # scenes that draw their own words: nothing is laid over them
 WINDOW = 60  # characters of a document shown either side of its marked words
 
 
@@ -97,8 +97,9 @@ def quote_window(quote: str, mark: str) -> str:
     return ("…" if lo else "") + quote[lo:hi].strip() + ("…" if hi < len(quote) else "")
 
 
-def scene(raw, pack: list[dict], sentence: str, said: str, place: str) -> dict | None:
-    """The checked scene, or None. sentence: the words the scene starts on; said: the whole narration."""
+def scene(raw, pack: list[dict], sentence: str, said: str, place: str, pictures: list[dict] = ()) -> dict | None:
+    """The checked scene, or None. sentence: the words the scene starts on; said: the whole narration; pictures: the
+    film's own photographs (production.pictures), the only ones a picture scene may show."""
     if not isinstance(raw, dict):
         return None
     kind = raw.get("kind")
@@ -115,6 +116,9 @@ def scene(raw, pack: list[dict], sentence: str, said: str, place: str) -> dict |
             return None
         route = [_short(p, NAME) for p in raw.get("route") or [] if _short(p, NAME)]
         return {"kind": "map", "places": places, **({"route": route} if len(route) == 2 else {})}
+    if kind == "picture":
+        pic = next((x for x in pictures if x.get("id") == raw.get("picture")), None)
+        return {"kind": "picture", "picture": pic["id"], **{k: pic[k] for k in ("image", "credit", "source_title", "caption") if k in pic}} if pic else None
     if kind == "portrait":
         who = _short(raw.get("entity"), NAME)
         return {"kind": "portrait", "entity": who, "place": place} if who else None

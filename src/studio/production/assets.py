@@ -214,7 +214,7 @@ def _portrait(shot: dict, i: int, folder, faces: dict) -> bool:
     who = shot.get("entity", "")
     if who not in faces:
         found, name = {}, f"portrait_{i:03d}.jpg"
-        for title in wikipedia.portraits(who) if who else []:
+        for title in wikipedia.lead_images(who) if who else []:
             info = commons.file_info(title)
             free = commons.choose([info], portrait=True) if info else []
             if free and commons.download(title, folder / name):
@@ -390,12 +390,15 @@ def run(store, p) -> dict:
         elif kind == "archive":
             ok = bool(shot.get("image")) or _archive(shot, i, folder, seen=seen)
             done["photos"] += ok
+        elif kind == "picture":  # the film's own photograph (production.pictures), already fetched; never searched for
+            ok = bool(shot.get("image"))
+            done["photos"] += ok
         else:
             ok = True
         if not ok and kind == "footage" and _archive(shot, i, folder, seen=seen):
             shot["kind"], ok = "archive", True  # no fitting video: a photograph of the same subject
             done["photos"] += 1
-        if not ok and kind in ("archive", "portrait", "footage"):
+        if not ok and kind in ("archive", "portrait", "footage", "picture"):
             plan["shots"][i] = shot = instead(shot, plan.get("place", ""))
             if kind == "portrait":  # who they are beside their name: the tenth pilot held a bare name for 6.6 s
                 role = wikipedia.describe(shot["card"]) if shot.get("card") else ""
