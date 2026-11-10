@@ -73,6 +73,9 @@ html,body{width:1920px;height:1080px;overflow:hidden;background:var(--navy)}
 .k-title{position:absolute;left:140px;top:90px;font:700 64px/1.08 var(--serif);color:var(--fg);white-space:nowrap;opacity:0}
 .k-counter{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;opacity:0}
 .k-counter.left{align-items:flex-start;padding-left:180px}
+.k-band{position:absolute;left:0;top:296px;width:1920px;height:488px;background:var(--dark2);transform-origin:0 50%;transform:scaleX(0)}
+.k-band.lit{background:var(--accent)}
+.k-counter.on-band .l{color:#f4f1ea}.k-counter.on-lit .n,.k-counter.on-lit .l{color:#14171c}
 .k-counter .n{font:800 260px/1 var(--sans);color:var(--accent);white-space:nowrap}
 .k-counter .l{font:600 56px/1.1 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--fg);margin-top:14px;white-space:nowrap}
 .k-bar{position:absolute;background:var(--fg2);height:0}
@@ -331,10 +334,11 @@ function once(f){let done=false;return()=>{if(!done){done=true;f()}}}
 
 const DRAWN={
 counter(s,e){
-  const L=lay(s),box=el('div','k-counter v3'+(L===2?' left':''),e),n=el('div','n',box,''),l=el('div','l',box,s.label||''),v=Number(s.value),dec=decimals([v]);
+  // the number stands on a band across the frame that sweeps in with it (a counter was one number on empty paper)
+  const L=lay(s),band=el('div','k-band'+(L===1?' lit':''),e),box=el('div','k-counter v3'+(L===2?' left':'')+(L===1?' on-lit':' on-band'),e),n=el('div','n',box,''),l=el('div','l',box,s.label||''),v=Number(s.value),dec=decimals([v]);
   const prep=once(()=>{n.textContent=s.number;fitW(n,1600,L===2?230:260,120);fitW(l,1600,56,30);n.textContent=''});sourced(e,s);
   const go=s.at!=null?s.at:s.start+.3;  // counts up as the narrator says it
-  return{imgs:[],focus:()=>mid(n),update(t){prep();enter(box,t,s.start+.15,.45,24);n.textContent=fmtv(counted(v,t,go),s.unit,dec)}}},
+  return{imgs:[],focus:()=>mid(n),update(t){prep();band.style.transform=`scaleX(${EIN(clamp((t-s.start-.05)/.5)).toFixed(4)})`;enter(box,t,s.start+.15,.45,24);n.textContent=fmtv(counted(v,t,go),s.unit,dec)}}},
 
 bars(s,e){
   const L=lay(s),bars=s.bars,n=bars.length,vals=bars.map(b=>b.value),top=Math.max(...vals.map(v=>Math.max(v,0)))||1,dec=decimals(vals),hz=L===2;
@@ -442,9 +446,13 @@ document(s,e){
     const c=ramp(t,s.start+Math.min(1,d*.2),Math.max(.8,d*.5))*words.length;words.forEach((w,i)=>{w.style.background=`rgba(242,183,40,${(.92*clamp(c-i)).toFixed(3)})`})}}},
 
 title(s,e){
-  const a=el('div','ask',e),q=el('div','v3',a,s.text),u=el('div','card-u',e);u.style.top='760px';
-  const prep=once(()=>fitH(q,520,s.text.length>60?70:88,44));
-  return{imgs:[],update(t){prep();const o=EIN(clamp((t-s.start-.05)/.45)),z=ease(clamp((t-s.start)/(s.end-s.start+FADE)));a.style.opacity=o;a.style.transform=`scale(${lerp(.99,1.03,z)})`;
+  // word by word, then a slow push (the lab film's opening question sat still for 5.9 s, 8% changing)
+  const a=el('div','ask',e),q=el('div','v3',a,''),u=el('div','card-u',e);u.style.top='760px';
+  const ws=s.text.split(/\s+/).filter(Boolean),step=Math.min(.18,1.2/Math.max(ws.length,1)),spans=ws.map((w,i)=>{if(i)q.appendChild(document.createTextNode(' '));
+    const sp=el('span','w',q,w);sp.style.display='inline-block';return sp});
+  const prep=once(()=>fitH(q,520,s.text.length>60?96:130,44));
+  return{imgs:[],update(t){prep();const o=EIN(clamp((t-s.start-.05)/.45)),z=ease(clamp((t-s.start)/(s.end-s.start+FADE)));a.style.opacity=o;a.style.transform=`scale(${lerp(.99,1.06,z)})`;
+    spans.forEach((sp,i)=>{const p=EIN(clamp((t-s.start-.05-i*step)/.3));sp.style.opacity=p;sp.style.transform=`translate3d(0,${((1-p)*22).toFixed(1)}px,0)`});
     u.style.width=(EIN(clamp((t-s.start-.4)/.5))*240).toFixed(1)+'px'}}}
 };
 Object.assign(KINDS,DRAWN);

@@ -322,3 +322,21 @@ def test_versus_layouts_differ_by_more_than_their_hidden_background(page):
     colours = "[...document.querySelectorAll('.k-panel')].map(e => getComputedStyle(e).backgroundColor)"
     a, b = page(film("versus", 0))(5.9, colours), page(film("versus", 1))(5.9, colours)
     assert a == b[::-1] and a[0] != a[1]
+
+
+def test_a_counter_stands_on_a_band_across_the_frame_that_sweeps_in(page):
+    """A counter was one number on empty paper (contact sheet, 10 Nov 2026)."""
+    for layout in (0, 1, 2):
+        at = page(film("counter", layout))
+        band = "(() => { const r = document.querySelector('.k-band').getBoundingClientRect(); return [r.left, r.right, r.height]; })()"
+        early, late = at(0.0, band), at(5.9, band)
+        assert late[1] - late[0] >= 1919 and late[2] >= 380 and early[1] - early[0] < late[1] - late[0], layout
+
+
+def test_a_title_arrives_word_by_word(page):
+    """The lab film's opening question sat still for 5.9 s and measured 8% changing (10 Nov 2026)."""
+    at = page(film("title"))
+    words = "[...document.querySelectorAll('.ask .w')].map(e => +getComputedStyle(e).opacity)"
+    early, late = at(0.0, words), at(5.9, words)
+    assert len(late) == 6 and all(o > .95 for o in late) and early[0] > early[-1]
+    assert at(5.9, "document.querySelector('.ask').textContent.replace(/\s+/g, ' ').trim()") == "So why did the pound fall?"
