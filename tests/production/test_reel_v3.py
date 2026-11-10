@@ -351,3 +351,11 @@ def test_icons_stand_on_a_band_and_a_pulse_keeps_travelling_their_arrows(page):
         pulse = "[...document.querySelectorAll('.k-pulse')].map(c => +c.getAttribute('cx'))"
         a, b = at(4.6, pulse), at(5.0, pulse)
         assert len(a) == 2 and all(x != y for x, y in zip(a, b)), layout
+
+
+def test_a_counter_never_shows_a_number_before_the_narrator_says_it(page):
+    """The eleventh pilot showed "$0 billion — foreign reserves sold" for two seconds while it waited for the words
+    (10 Nov 2026): a false statement on screen."""
+    at = page(film("counter", start=0.0, end=6.0, at=3.0))
+    assert at(1.5, "document.querySelector('.k-counter .n').textContent") == ""
+    assert at(5.9, "document.querySelector('.k-counter .n').textContent") == "$24 billion"

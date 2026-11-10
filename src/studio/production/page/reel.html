@@ -342,7 +342,8 @@ counter(s,e){
   const L=lay(s),band=el('div','k-band'+(L===1?' lit':''),e),box=el('div','k-counter v3'+(L===2?' left':'')+(L===1?' on-lit':' on-band'),e),n=el('div','n',box,''),l=el('div','l',box,s.label||''),v=Number(s.value),dec=decimals([v]);
   const prep=once(()=>{n.textContent=s.number;fitW(n,1600,L===2?230:260,120);fitW(l,1600,56,30);n.textContent=''});sourced(e,s);
   const go=s.at!=null?s.at:s.start+.3;  // counts up as the narrator says it
-  return{imgs:[],focus:()=>mid(n),update(t){prep();band.style.transform=`scaleX(${EIN(clamp((t-s.start-.05)/.5)).toFixed(4)})`;enter(box,t,s.start+.15,.45,24);n.textContent=fmtv(counted(v,t,go),s.unit,dec)}}},
+  return{imgs:[],focus:()=>mid(n),update(t){prep();band.style.transform=`scaleX(${EIN(clamp((t-s.start-.05)/.5)).toFixed(4)})`;enter(box,t,s.start+.15,.45,24);
+    const c=counted(v,t,go);n.textContent=t<go||(v&&Math.abs(c)<Math.abs(v)*.04)?'':fmtv(c,s.unit,dec)}}},  // never "$0 billion" while it waits for its words (eleventh pilot)
 
 bars(s,e){
   const L=lay(s),bars=s.bars,n=bars.length,vals=bars.map(b=>b.value),top=Math.max(...vals.map(v=>Math.max(v,0)))||1,dec=decimals(vals),hz=L===2;
