@@ -80,6 +80,27 @@ def test_a_map_shot_lights_the_places_countries_and_draws_its_route(store, monke
     assert (store.workdir(p) / saved["still"]).exists() and [x["name"] for x in saved["pins"]] == ["Singapore", "Rotterdam"]
 
 
+EGYPT = {"lon": 30.0, "lat": 26.5, "box": [25.0, 22.0, 35.0, 31.6]}
+
+
+def test_a_whole_country_is_lit_not_marked_like_a_city(store, monkeypatch, world):
+    """A lab pilot put a city's dot and label on "United Kingdom", in the Irish Sea."""
+    p = film(store, [{"kind": "map", "places": ["Egypt", "Suez"], "start": 0, "end": 5, "words": []}], monkeypatch)
+    monkeypatch.setattr(geo, "locate", lambda n: {"Egypt": EGYPT, "Suez": SUEZ}[n])
+    assets.run(store, p)
+    m = jsonio.read(store.workdir(p) / "shots.json", {})["shots"][0]["map"]
+    assert [c["name"] for c in m["cities"]] == ["Suez"] and [x["lit"] for x in m["shapes"]].count(1) == 1
+
+
+def test_a_map_of_a_country_alone_still_lands_on_it(store, monkeypatch, world):
+    p = film(store, [{"kind": "map", "places": ["Egypt"], "start": 0, "end": 5, "words": []}], monkeypatch)
+    monkeypatch.setattr(geo, "locate", lambda n: EGYPT)
+    assert assets.run(store, p)["maps"] == 1
+    m = jsonio.read(store.workdir(p) / "shots.json", {})["shots"][0]["map"]
+    x, y = assets.on_screen(m["cam"]["b"], *xy(EGYPT))
+    assert m["cities"] == [] and 300 < x < 1620 and 200 < y < 880
+
+
 def test_a_place_the_map_cannot_find_loses_its_label_not_the_film(store, monkeypatch, world):
     p = film(store, [{"kind": "map", "places": ["Suez", "Nowhere"], "start": 0, "end": 5, "words": []}], monkeypatch)
     monkeypatch.setattr(geo, "locate", lambda n: SUEZ if n == "Suez" else None)

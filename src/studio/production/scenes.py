@@ -450,13 +450,17 @@ def _claims(i: int, s: dict) -> list[tuple[str, str]]:
 
 
 def true_words(planned: list[dict], pack: list[dict], script: dict) -> list[dict]:
+    return judged(planned, pack, script)[0]
+
+
+def judged(planned: list[dict], pack: list[dict], script: dict) -> tuple[list[dict], list[str]]:
     """Every claim a drawn scene shows, judged against the facts and the narration; what they do not support is taken
-    off the screen. A lab pilot showed "$24 billion RESERVES REMAINING" where its fact says the Bank sold $24 billion:
-    numbers were checked against their facts, the words around them were not (12 Nov 2026). No judge, no film: a
-    failed call raises, and the engine waits and asks again."""
+    off the screen, and named. A lab pilot showed "$24 billion RESERVES REMAINING" where its fact says the Bank sold
+    $24 billion: numbers were checked against their facts, the words around them were not (12 Nov 2026). No judge, no
+    film: a failed call raises, and the engine waits and asks again."""
     items = [c for i, s in enumerate(planned) for c in _claims(i, s)]
     if not items:
-        return planned
+        return planned, []
     said = " ".join(x["text"] for x in _flat(script))
     facts = "\n".join(f'{e["id"]}: {e["quote"]}' for e in pack)
     reply = llm.complete(TRUTH.format(facts=facts, said=said, items="\n".join(f"{a}: {b}" for a, b in items)), json_schema={}, temperature=0.0, models=TRUTH_MODELS)
@@ -486,7 +490,7 @@ def true_words(planned: list[dict], pack: list[dict], script: dict) -> list[dict
                 planned[i + 1] = {**planned[i + 1], "start": planned[i]["start"]}
             continue
         out.append(s)
-    return out
+    return out, [text for key, text in items if key in bad]
 
 
 def run(store, p) -> dict:
@@ -503,12 +507,13 @@ def run(store, p) -> dict:
     for _ in range(TRIES):
         reply = llm.complete(ask, json_schema={}, temperature=0.4, models=MODELS)
         reply = reply if isinstance(reply, dict) else {}
-        planned = build(reply, script, pack, voice["words"], voice["seconds"])
+        planned, wrong = judged(build(reply, script, pack, voice["words"], voice["seconds"]), pack, script)  # in each try: what it drops can break the rules
         broke = variety.problems(variety.fix(planned, str(reply.get("place") or "")), voice["seconds"])
         if not broke:
             break
-        ask = prompt + "\n\nYour last plan broke these rules; plan again and fix every one:\n- " + "\n- ".join(broke)
-    planned = variety.settle(true_words(planned, pack, script), voice["seconds"], str(reply.get("place") or ""))
+        ask = prompt + "\n\nYour last plan broke these rules; plan again and fix every one:\n- " + "\n- ".join(
+            broke + [f'"{w}" is not what the facts say: do not show it' for w in wrong])
+    planned = variety.settle(planned, voice["seconds"], str(reply.get("place") or ""))
     times = sentence_times(script, voice["words"], voice["seconds"])
     before = jsonio.read(wd / "shots.json", {}) or {}
     chosen = before.get("look") or look.choose(look.past_looks(store, p), p.id)  # a re-plan keeps the film's look

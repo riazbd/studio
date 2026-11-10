@@ -18,6 +18,7 @@ AROUND = 14.0  # degrees either side of a place in a country too big to show who
 WIDE = 2.6  # a flight in starts this much wider than where it lands
 PUSH = 1.08  # a route is drawn under a slow push instead of a flight
 ROLE = 90  # characters of who a person is, under their name on a card
+REGION = 2.5  # degrees: a place wider than this is a country or region, lit rather than dotted
 MARGIN = 1.3  # how far beyond the screen the drawn country shapes reach
 NAMES = 6  # country names on one map at most
 SEA, LAND, BORDER, LIT, LIT2, INK = "#24506e", "#e6dfcf", "#b4a98f", "#f2a31c", "#f7c873", "#7d735f"
@@ -128,13 +129,16 @@ def _map(shot: dict, i: int, folder) -> bool:
         a, b = geo.locate(route[0]), geo.locate(route[1])
         if a and b:
             line = geo.sea_route(a, b)
-    cities = []
+    cities, pts = [], []
     for p in places:
         x, y = earth.project(p["lon"], p["lat"])
+        pts.append((round(float(x), 1), round(float(y), 1)))
+        w, so, e, n = p.get("box") or (0, 0, 0, 0)
+        if e - w > REGION or n - so > REGION:
+            continue  # a whole country is lit, not marked like a city: a lab pilot dotted "United Kingdom" in the Irish Sea
         if any(abs(c["x"] - float(x)) < 1 and abs(c["y"] - float(y)) < 1 for c in cities):
             continue  # "London, UK" and "London" are one place
         cities.append({"name": p["name"].split(",")[0].strip(), "x": round(float(x), 1), "y": round(float(y), 1)})
-    pts = [(c["x"], c["y"]) for c in cities]
     if line:
         xs, ys = earth.project(np.array([q[0] for q in line]), np.array([q[1] for q in line]))
         pts += list(zip(xs.tolist(), ys.tolist()))

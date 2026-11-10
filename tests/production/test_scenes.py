@@ -337,3 +337,18 @@ def test_elements_with_no_words_named_arrive_spread_through_their_scene():
     s = next(x for x in got if x["kind"] == "icons")
     at = [a["at"] for a in s["actors"]]
     assert at == sorted(at) and at[0] >= s["start"] and at[-1] <= s["end"] - .5 and at[-1] - at[0] >= min(2.0, (s["end"] - s["start"]) * .4)
+
+
+def test_words_the_facts_do_not_hold_are_judged_inside_each_try_and_named_in_the_re_ask(store, monkeypatch):
+    """A lab pilot lost scenes to the words judge after its plan had passed the variety rules, and was held."""
+    wrong = {"place": "", "beats": [{"sentence": 0, "from": "On", "scene": {"kind": "map", "places": ["London"]}},
+                                    {"sentence": 1, "from": "But George", "scene": {"kind": "flow", "source": {"name": "Traders", "icon": "users"},
+                                                                                   "target": {"name": "Soros", "icon": "user"}, "label": "profits paid"}}]}
+    good = {"place": "London", "beats": [{"sentence": 0, "from": "On", "scene": {"kind": "map", "places": ["London"]}},
+                                          {"sentence": 0, "from": "raised Britain's", "scene": {"kind": "title", "text": "Rates"}},
+                                          {"sentence": 1, "from": "But", "scene": {"kind": "portrait", "entity": "George Soros"}},
+                                          {"sentence": 2, "from": "By evening", "scene": {"kind": "counter", "number": "$1 billion", "label": "profit", "fact": "E2"}}]}
+    p, wd, asked = _planning(store, monkeypatch, [wrong, {"unsupported": ["1.claim"]}, good, {"unsupported": []}])
+    scenes.run(store, p)
+    planner = [a for a in asked if a.startswith("You are the motion designer")]
+    assert len(planner) == 2 and "Traders send to Soros (profits paid)" in planner[1] and "not what the facts say" in planner[1]
