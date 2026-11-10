@@ -251,3 +251,20 @@ def test_the_place_pulses_while_the_map_holds(page):
     at = page([{"kind": "map", "map": MAP, "places": ["London"], "start": 0, "end": 6, "overlays": []}])
     r = "+document.querySelector('.scene .pulse').getAttribute('r')"
     assert at(4.2, r) != at(4.6, r)
+
+
+def test_each_element_arrives_at_its_own_time(page):
+    bars = {**SCENES["bars"], "bars": [{"label": "Morning", "value": 10, "at": 0.0}, {"label": "11am", "value": 12, "at": 1.5}, {"label": "2pm", "value": 15, "at": 3.0}]}
+    at = page([{**bars, "start": 0, "end": 6, "layout": 0, "overlays": []}])
+    js = "[...document.querySelectorAll('.k-bar')].map(b => Math.round(b.getBoundingClientRect().height))"
+    early = at(2.5, js)
+    assert early[1] > 0 and early[2] == 0 and at(3.6, js)[2] > 0
+    icons = {**SCENES["icons"], "actors": [{**a, "at": t} for a, t in zip(SCENES["icons"]["actors"], (0.0, 2.0, 4.0))]}
+    at = page([{**icons, "start": 0, "end": 6, "layout": 0, "overlays": []}])
+    op = "[...document.querySelectorAll('.k-actor')].map(a => +getComputedStyle(a).opacity)"
+    assert at(3.0, op)[1] > .9 and at(3.0, op)[2] == 0
+    vs = {**SCENES["versus"], "left": {**SCENES["versus"]["left"], "at": 0.0}, "right": {**SCENES["versus"]["right"], "at": 3.0}}
+    at = page([{**vs, "start": 0, "end": 6, "layout": 0, "overlays": []}])
+    assert at(2.0, "+getComputedStyle(document.querySelector('.k-side.right')).opacity") == 0
+    at = page([{**SCENES["counter"], "at": 3.0, "start": 0, "end": 6, "layout": 0, "overlays": []}])
+    assert at(2.0, "document.querySelector('.k-counter .n').textContent").startswith("$0")

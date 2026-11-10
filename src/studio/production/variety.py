@@ -8,6 +8,7 @@ from studio.core.errors import CheckFailed
 
 MAX_SHARE = 0.25  # of the film's time, for any one kind
 KINDS_PER_MINUTE = 4
+SCENES_PER_MINUTE = 11  # the top channels cut 13-15 times a minute; the tenth pilot planned 12 in 62 s and sat still
 LONGEST = 8.0  # seconds one scene may hold
 PLACE_AGAIN = 30.0  # seconds before the story's place may be drawn again as the filler of a long hold
 LAYOUTS = 3
@@ -37,6 +38,9 @@ def problems(states: list[dict], seconds: float) -> list[str]:
         seen = {s["kind"] for s in states if s["start"] < hi and s["end"] > lo}
         if len(seen) < KINDS_PER_MINUTE:
             out.append(f"minute {m + 1} uses {len(seen)} kinds ({', '.join(sorted(seen))}); use at least {KINDS_PER_MINUTE} kinds in every minute")
+        began = sum(1 for s in states if lo <= s["start"] < hi)
+        if began < SCENES_PER_MINUTE:
+            out.append(f"minute {m + 1} has {began} scenes; plan at least {SCENES_PER_MINUTE} scenes in every minute, a new beat every 6 to 9 words")
     for s in states:
         if s["end"] - s["start"] > LONGEST:
             out.append(f"the {s['kind']} at {s['start']:.1f}s holds {s['end'] - s['start']:.1f}s; at most {LONGEST:.0f}s, add a beat inside it")
@@ -63,18 +67,40 @@ def _convert(a: dict, b: dict) -> dict | None:
     return None
 
 
+PARTS = {"timeline": "events", "bars": "bars", "ranking": "items", "icons": "actors"}
+FIRST_AT_ONCE = ("bars", "ranking", "icons", "versus")  # the beat starts on the words of its first element
+STEP = 1.2  # seconds between elements no words time
+
+
+def parts(s: dict) -> list[dict]:
+    """The elements of a drawn scene that arrive one by one, in order."""
+    k = s.get("kind")
+    if k in PARTS:
+        return [x for x in s.get(PARTS[k]) or [] if isinstance(x, dict)]
+    if k == "versus":
+        return [x for x in (s.get("left"), s.get("right")) if isinstance(x, dict)]
+    return [s] if k in ("counter", "flow") else []
+
+
 def inside(s: dict) -> dict:
-    """A timeline's events inside its own time, in order and apart: an event timed to a word sentences later arrived
-    after its scene had gone, its sound over the next (review, 10 Nov 2026)."""
-    events = s.get("events") or []
-    if s.get("kind") != "timeline" or not events:
+    """Each element arrives inside its own scene, in order and apart: on its words when they were found, else spread
+    through the scene. The tenth pilot's elements all arrived in a scene's first second and then sat still, and a
+    timeline event timed to words sentences later arrived after its scene had gone (review, 10 Nov 2026)."""
+    ps = parts(s)
+    if not ps:
         return s
-    lo, hi = s["start"] + .3, max(s["start"] + .3, s["end"] - .6)
-    at = sorted(min(max(e.get("at", lo), lo), hi) for e in events)
+    lo = s["start"] + (0 if s["kind"] in FIRST_AT_ONCE else .3)
+    hi = max(lo, s["end"] - .6)
+    step = min(STEP, (hi - lo) / max(len(ps) - 1, 1))
+    spread = [lo + k * step for k in range(len(ps))]
+    at = [min(max(p["at"], lo), hi) if isinstance(p.get("at"), (int, float)) and not isinstance(p.get("at"), bool) else spread[k] for k, p in enumerate(ps)]
+    if s["kind"] in FIRST_AT_ONCE:
+        at[0] = lo
+    at = sorted(at)
     if any(b - a < .35 for a, b in zip(at, at[1:])):
-        at = [round(lo + k * (hi - lo) / max(len(events) - 1, 1), 3) for k in range(len(events))]
-    for e, t in zip(events, at):
-        e["at"] = round(t, 3)
+        at = spread
+    for p, t in zip(ps, at):
+        p["at"] = round(t, 3)
     return s
 
 

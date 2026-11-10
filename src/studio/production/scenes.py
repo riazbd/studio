@@ -35,19 +35,20 @@ the source. Real photographs only of people the narration names. Something new a
 number, date and name appears as the narrator says it.
 
 Plan "beats" for the narration below. A beat starts at a word of a sentence and lasts until the next beat: a new beat
-about every 7 to 11 words. Never the same kind twice in a row; use many kinds. Each beat has:
+every 6 to 9 words. Never the same kind twice in a row; use many kinds. Each beat has:
 - "sentence": the sentence number; "from": the first 2 to 4 words of the beat, copied exactly from that sentence.
 - "scene", one of:
   {{"kind":"portrait","entity":"full name of a person the narration names"}}
   {{"kind":"map","places":["places the story is about"],"route":["from","to"]}}  (route optional; their countries light up)
-  {{"kind":"counter","number":"$24 billion","label":"what it counts","fact":"E2"}}
-  {{"kind":"bars","title":"the finding, e.g. Rates jumped in a day","unit":"%","bars":[{{"label":"Morning","value":10,"fact":"E1"}}]}}  (2 to 5 bars)
-  {{"kind":"ranking","title":"...","unit":"...","items":[{{"label":"...","value":0,"fact":"E1"}}]}}  (3 to 6 items, biggest first)
+  {{"kind":"counter","number":"$24 billion","label":"what it counts","fact":"E2","on":"the exact words saying the number"}}
+  {{"kind":"bars","title":"the finding, e.g. Rates jumped in a day","unit":"%","bars":[{{"label":"Morning","value":10,"fact":"E1","on":"exact words saying it"}}]}}  (2 to 5 bars)
+  {{"kind":"ranking","title":"...","unit":"...","items":[{{"label":"...","value":0,"fact":"E1","on":"exact words naming it"}}]}}  (3 to 6 items, biggest first)
   {{"kind":"line","title":"...","unit":"...","points":[{{"label":"1990","value":0,"fact":"E1"}}],"mark":2}}  (3 to 12 points over time; mark = the turning point's index)
-  {{"kind":"versus","title":"Who won, who lost","left":{{"name":"...","number":"...","fact":"E2","note":"..."}},"right":{{...}}}}  (two sides; numbers optional)
+  {{"kind":"versus","title":"Who won, who lost","left":{{"name":"...","number":"...","fact":"E2","note":"...","on":"exact words naming it"}},"right":{{...}}}}  (two sides; numbers optional)
   {{"kind":"timeline","events":[{{"date":"October 1990","text":"Britain joins the ERM","on":"exact words naming it"}}]}}  (2 to 6 dated events)
-  {{"kind":"flow","source":{{"name":"Bank of England","icon":"building-bank"}},"target":{{"name":"Traders","icon":"users"}},"amount":"$24 billion","fact":"E2","label":"reserves sold"}}
-  {{"kind":"icons","actors":[{{"name":"Traders","icon":"users"}},{{"name":"The pound","icon":"currency-pound"}}],"action":"sell"}}  (2 to 4 actors; action: {actions})
+  {{"kind":"flow","source":{{"name":"Bank of England","icon":"building-bank"}},"target":{{"name":"Traders","icon":"users"}},"amount":"$24 billion","fact":"E2","label":"reserves sold","on":"the exact words saying the amount"}}
+  {{"kind":"icons","actors":[{{"name":"Traders","icon":"users","on":"exact words naming them"}},{{"name":"The pound","icon":"currency-pound","on":"..."}}],"action":"sell"}}  (2 to 4 actors; action: {actions})
+  "on": copy the words exactly from the narration; each part then arrives as it is said, in this sentence or the next three.
   {{"kind":"document","fact":"E3","mark":"words copied exactly from that fact"}}  (the source itself, for a claim a viewer might doubt)
   {{"kind":"title","text":"a short question or statement"}}  (only to open a chapter)
   Icons: {icons}
@@ -347,8 +348,10 @@ def build(reply: dict, script: dict, pack: list[dict], words: list[dict], second
         base = kinds.scene(raw.get("scene") or raw.get("base"), pack, sentences[si]["text"], said, place)
         if base is None or (base["kind"] == "portrait" and not _a_person(base, script, said)):
             continue  # a scene that failed its check: the scene before carries on (a card of a cut sentence said nothing)
-        for k, e in enumerate(base.get("events") or []):
-            e["at"] = _when(e.pop("on", None), si, per, times, start + .6 + k * .9)
+        for part in variety.parts(base):  # each element on the words that name it; variety.inside spreads the rest
+            said_at = _when(part.pop("on", None), si, per, times, None) if part.get("on") else None
+            if said_at is not None:
+                part["at"] = said_at
         overlays = []
         for o in raw.get("overlays") or []:
             ov = _overlay(o, pack, sentences[si]["text"])

@@ -117,3 +117,21 @@ def test_a_number_longer_than_a_number_is_refused():
     """A 30-character number did not fit a counter at its smallest size; numbers are short ("$24 billion")."""
     assert scene({"kind": "counter", "number": "$24 billion of the reserves", "label": "x", "fact": "E2"}) is None
     assert scene({"kind": "counter", "number": "$24 billion", "label": "x", "fact": "E2"}) is not None
+
+
+def test_each_element_keeps_the_words_it_arrives_on():
+    got = scene({"kind": "bars", "title": "Rates", "unit": "%", "bars": [{"label": "Before", "value": 10, "fact": "E1", "on": "from 10%"},
+                                                                       {"label": "After", "value": 12, "fact": "E1", "on": "to 12%"}]})
+    assert [b.get("on") for b in got["bars"]] == ["from 10%", "to 12%"]
+    got = scene({"kind": "icons", "actors": [{"name": "Traders", "icon": "users", "on": "dealers"}, {"name": "The pound", "icon": "currency-pound"}], "action": "sell"})
+    assert [a.get("on") for a in got["actors"]] == ["dealers", None]
+    got = scene({"kind": "versus", "title": "t", "left": {"name": "Soros", "on": "Soros made"}, "right": {"name": "The Treasury", "on": "Treasury spent"}})
+    assert (got["left"]["on"], got["right"]["on"]) == ("Soros made", "Treasury spent")
+    assert scene({"kind": "counter", "number": "$24 billion", "label": "x", "fact": "E2", "on": "24 billion"})["on"] == "24 billion"
+
+
+def test_the_planner_is_asked_for_the_words_each_element_arrives_on():
+    from studio.production import scenes
+    for kind in ("bars", "ranking", "versus", "icons", "flow", "counter"):
+        line = next(x for x in scenes.PROMPT.splitlines() if f'"kind":"{kind}"' in x)
+        assert '"on":' in line, kind

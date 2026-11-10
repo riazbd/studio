@@ -43,6 +43,12 @@ def _held(text: str, fact_id, pack: list[dict], said: str) -> bool:
     return _backed(text, {"quote": said + " " + " ".join(e["quote"] for e in pack)})
 
 
+def _on(raw) -> dict:
+    """The words an element arrives on, when the planner named them."""
+    words = raw.get("on") if isinstance(raw, dict) else None
+    return {"on": " ".join(words.split())} if isinstance(words, str) and 0 < len(words.strip()) <= 80 else {}
+
+
 def _cited(*ids) -> list[str]:
     """The fact ids a scene's numbers come from, for the source line under it."""
     return sorted({str(i) for i in ids if i is not None})
@@ -62,14 +68,14 @@ def _values(raw_items, pack: list[dict], low: int, high: int) -> list[dict] | No
         label = _short(it.get("label"), LABEL)
         if not label:  # a bar with no name says nothing
             return None
-        out.append({"label": label, "value": it["value"]})
+        out.append({"label": label, "value": it["value"], **_on(it)})
     return out
 
 
 def _side(raw, pack: list[dict], said: str) -> dict | None:
     if not isinstance(raw, dict) or not _short(raw.get("name"), NAME):
         return None
-    side = {"name": _short(raw.get("name"), NAME), "note": _short(raw.get("note"), NOTE)}
+    side = {"name": _short(raw.get("name"), NAME), "note": _short(raw.get("note"), NOTE), **_on(raw)}
     shown = _short(raw.get("number"), NUMBER)
     if re.search(r"\d", shown) and _held(shown, raw.get("fact"), pack, said):
         side["number"] = shown
@@ -79,7 +85,7 @@ def _side(raw, pack: list[dict], said: str) -> dict | None:
 def _actor(raw) -> dict | None:
     if not isinstance(raw, dict) or not _short(raw.get("name"), NAME):
         return None
-    return {"name": _short(raw.get("name"), NAME), "icon": icons.name(raw.get("icon"))}
+    return {"name": _short(raw.get("name"), NAME), "icon": icons.name(raw.get("icon")), **_on(raw)}
 
 
 def quote_window(quote: str, mark: str) -> str:
@@ -117,7 +123,7 @@ def scene(raw, pack: list[dict], sentence: str, said: str, place: str) -> dict |
         value, unit = number(shown)
         if value is None or not _held(shown, raw.get("fact"), pack, said) or raw.get("fact") is None:
             return None
-        return {"kind": "counter", "number": shown, "value": value, "unit": unit, "label": _short(raw.get("label"), NOTE), "facts": _cited(_fact_id(raw.get("fact"), pack))}
+        return {"kind": "counter", "number": shown, "value": value, "unit": unit, "label": _short(raw.get("label"), NOTE), "facts": _cited(_fact_id(raw.get("fact"), pack)), **_on(raw)}
     if kind in ("bars", "ranking"):
         low, high, key = (2, 5, "bars") if kind == "bars" else (3, 6, "items")
         values = _values(raw.get(key), pack, low, high)
@@ -152,7 +158,7 @@ def scene(raw, pack: list[dict], sentence: str, said: str, place: str) -> dict |
         source, target = _actor(raw.get("source")), _actor(raw.get("target"))
         if not source or not target:
             return None
-        out = {"kind": "flow", "source": source, "target": target, "label": _short(raw.get("label"), NOTE)}
+        out = {"kind": "flow", "source": source, "target": target, "label": _short(raw.get("label"), NOTE), **_on(raw)}
         amount = _short(raw.get("amount"), NUMBER)
         if re.search(r"\d", amount) and _held(amount, raw.get("fact"), pack, said):
             out["amount"] = amount

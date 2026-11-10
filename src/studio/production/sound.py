@@ -175,20 +175,22 @@ def _drawn(s: dict) -> list[tuple[float, str]]:
     """The drawn scenes of visuals v3, timed as the page draws them (reel.html): ticks while a number counts, a knock
     as each bar or row lands, a pop as each event or actor appears, air as money flows, a swell into a chapter title."""
     k, t0 = s.get("kind"), s["start"] - LEAD
+    when = lambda x, default: x["at"] - LEAD if isinstance(x, dict) and isinstance(x.get("at"), (int, float)) else default  # each element's own time
     if k == "counter":
-        return [(t0 + .3 + 1.1 * (i / 8) ** 1.6, "tick") for i in range(8)] if abs(s.get("value") or 0) >= 10 else [(t0 + .15, "pop")]
+        go = when(s, t0 + .3)
+        return [(go + 1.1 * (i / 8) ** 1.6, "tick") for i in range(8)] if abs(s.get("value") or 0) >= 10 else [(go - .15, "pop")]
     if k == "bars":
-        return [(t0 + .4 + i * .55, "thock") for i in range(len(s.get("bars") or []))]
+        return [(when(b, t0 + .4 + i * .55), "thock") for i, b in enumerate(s.get("bars") or [])]
     if k == "ranking":
-        return [(t0 + .4 + i * .45, "thock") for i in range(len(s.get("items") or []))]
+        return [(when(b, t0 + .4 + i * .45), "thock") for i, b in enumerate(s.get("items") or [])]
     if k == "timeline":
         return [(e.get("at", s["start"] + .6 + i * .9) - LEAD, "pop") for i, e in enumerate(s.get("events") or [])]
     if k == "icons":
-        return [(t0 + .1 + i * .3, "pop") for i in range(len(s.get("actors") or []))]
+        return [(when(a, t0 + .1 + i * .3), "pop") for i, a in enumerate(s.get("actors") or [])]
     if k == "flow":
-        return [(t0 + .8, "whoosh")]
+        return [(when(s, t0 + 1.15) - .35, "whoosh")]  # the amount arrives at its time; the air leads it
     if k == "versus":
-        return [(t0 + .3, "thock"), (t0 + 1.0, "thock")]
+        return [(when(x, t0 + .3 + i * .7), "thock") for i, x in enumerate((s.get("left") or {}, s.get("right") or {}))]
     if k == "line":
         return [(t0 + .4, "swish")]
     if k == "document":

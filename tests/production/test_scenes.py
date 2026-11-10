@@ -317,3 +317,22 @@ def test_a_number_is_shown_with_what_it_counts_and_a_bare_one_not_at_all():
     script = {"title": "T", "chapters": [{"title": "One", "sentences": [{"text": "He waited 3 days and then 40 more.", "sources": []}]}]}
     words, seconds = words_for(script)
     assert [x[1] for x in scenes._spoken(script, *scenes._token_times(script, words, seconds))] == ["3 days"]
+
+
+def test_each_element_of_a_drawn_scene_arrives_as_its_words_are_said():
+    """The tenth pilot's elements all arrived in a scene's first second and then sat still: 9.6 stills a minute against 3."""
+    got = plan([{"sentence": 0, "from": "On", "scene": {"kind": "bars", "title": "Rates", "unit": "%", "bars": [
+        {"label": "Before", "value": 10, "fact": "E1", "on": "On 16 September"}, {"label": "After", "value": 12, "fact": "E1", "on": "to 12%"}]}},
+        {"sentence": 1, "from": "But George", "scene": {"kind": "map", "places": ["London"]}}])
+    bars = next(s for s in got if s["kind"] == "bars")
+    said = WORDS[[w["word"] for w in WORDS].index("12%") - 1]["start"]  # "to 12%": the phrase starts on "to"
+    assert abs(bars["bars"][1]["at"] - said) < .01 and bars["start"] <= bars["bars"][0]["at"] < bars["bars"][1]["at"]
+
+
+def test_elements_with_no_words_named_arrive_spread_through_their_scene():
+    got = plan([{"sentence": 0, "from": "On", "scene": {"kind": "icons", "action": "sell", "actors": [
+        {"name": "Traders", "icon": "users"}, {"name": "Banks", "icon": "building-bank"}, {"name": "The pound", "icon": "currency-pound"}]}},
+        {"sentence": 1, "from": "But George", "scene": {"kind": "map", "places": ["London"]}}])
+    s = next(x for x in got if x["kind"] == "icons")
+    at = [a["at"] for a in s["actors"]]
+    assert at == sorted(at) and at[0] >= s["start"] and at[-1] <= s["end"] - .5 and at[-1] - at[0] >= min(2.0, (s["end"] - s["start"]) * .4)

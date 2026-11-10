@@ -98,3 +98,11 @@ def test_the_place_is_not_drawn_again_within_half_a_minute_of_its_last_map():
     got = variety.fix([st("title", 0, 10, text="x"), st("counter", 10, 13, value=3), st("bars", 13, 23, **{**BARS3, "bars": BARS3["bars"][:2]})], place="London")
     maps = [s for s in got if s["kind"] == "map"]
     assert len(maps) == 1 and maps[0]["start"] == 5.0
+
+
+def test_a_minute_with_too_few_scenes_is_reported():
+    """The top channels cut 13-15 times a minute; the tenth pilot's plan had 12 scenes in 62 s and sat still between."""
+    slow = [st(k, i * 6.0, i * 6.0 + 6) for i, k in enumerate(["map", "title", "counter", "bars", "icons", "flow", "line", "versus", "document", "ranking"])]
+    assert any("scenes" in p and "minute 1" in p for p in variety.problems(slow, 60))
+    quick = [st(k, i * 5.0, i * 5.0 + 5) for i, k in enumerate(["map", "title", "counter", "bars", "icons", "flow", "line", "versus", "document", "ranking", "map", "title"])]
+    assert not any("scenes" in p for p in variety.problems(quick, 60))

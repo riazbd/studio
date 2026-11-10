@@ -112,3 +112,11 @@ def test_a_drawn_scene_at_the_very_start_still_sounds():
 
 def test_a_small_counter_pops_instead_of_counting():
     assert [n for _, n in sound.cues([{"kind": "counter", "start": 0, "end": 4, "value": 3, "overlays": []}])] == ["pop"]
+
+
+def test_drawn_sounds_follow_each_elements_own_time():
+    shots = [{"kind": "bars", "start": 0, "end": 6, "bars": [{"at": 0.0}, {"at": 2.0}, {"at": 4.0}], "overlays": []},
+             {"kind": "icons", "start": 6, "end": 12, "actors": [{"at": 6.0}, {"at": 9.0}], "overlays": []}]
+    got = sound.cues(shots)
+    assert [t for t, n in got if n == "thock"] == [round(max(x - sound.LEAD, 0), 3) for x in (0.0, 2.0, 4.0)]  # the page runs LEAD ahead
+    assert [t for t, n in got if n == "pop"] == [round(x - sound.LEAD, 3) for x in (6.0, 9.0)]
