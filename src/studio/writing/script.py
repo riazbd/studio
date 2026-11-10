@@ -88,6 +88,17 @@ Sentences, with what each repeats and the ids of their facts:
 
 Facts:
 {facts}"""
+BRIDGE = """A viewer decides at the end of each chapter whether to keep watching. Below are the chapter endings of a
+documentary narration, each with how the next chapter begins. For each ending that gives no reason to keep watching (it
+sums up, or closes the matter), write one short spoken sentence to end that chapter: a question the next chapter answers,
+or a hint of what is coming. Under {words} words. No numbers, no names, no new facts. Leave endings that already pull the
+viewer on.
+Return JSON: {{"bridges": [{{"chapter": 0, "text": "..."}}]}}
+
+{endings}"""
+BRIDGE_WORDS = 14
+BRIDGED = {"type": "object", "properties": {"bridges": {"type": "array", "items": {"type": "object", "properties": {
+    "chapter": {"type": "integer"}, "text": {"type": "string"}}, "required": ["chapter", "text"]}}}, "required": ["bridges"]}
 EXTEND = """This documentary narration is about {words} words too short. Add sentences where the story needs more: explain what
 a fact means, why it mattered, what it led to, or bring in another fact from the list. Short spoken sentences, about 15 words,
 in the same voice. A sentence with a number or a name must cite the fact it comes from, with the number and name exactly as
@@ -212,6 +223,39 @@ def _rephrase(draft: dict, pack: list[dict], topic: dict) -> int:
     return sum(1 for s in _sentences(draft) if before[id(s)][0] != s["text"])
 
 
+def _bridges(draft: dict, pack: list[dict], topic: dict) -> int:
+    """A chapter that closes the matter gets one last line that gives a reason to keep watching: Japan's and Argentina's
+    chapters ended on summaries (10 Nov 2026). The line brings in no number, name or fact, and the film's last chapter
+    keeps its ending. How many chapters got one."""
+    chs = draft["chapters"]
+    endings = [{"chapter": i, "ends": [s["text"] for s in c["sentences"][-2:]], "next begins": [s["text"] for s in chs[i + 1]["sentences"][:2]]}
+               for i, c in enumerate(chs[:-1]) if c["sentences"]]
+    if not endings:
+        return 0
+    res = llm.complete(BRIDGE.format(words=BRIDGE_WORDS, endings=json.dumps(endings, ensure_ascii=False, indent=1)), json_schema=BRIDGED, temperature=0.5, models=CHEAP)
+    done = set()
+    for b in llm.keyed(res, "bridges").get("bridges", []):
+        i = b.get("chapter") if isinstance(b, dict) else None
+        text = str(b.get("text") or "").strip() if isinstance(b, dict) else ""
+        if not isinstance(i, int) or isinstance(i, bool) or not 0 <= i < len(chs) - 1 or i in done or not text or len(text.split()) > BRIDGE_WORDS:
+            continue
+        line = {"text": text, "sources": []}
+        if re.search(r"\d", text) or gates._proper(text) or verify.check({"chapters": [{"sentences": [line]}]}, pack, subject=topic["name"]):
+            continue
+        chs[i]["sentences"].append(line)
+        done.add(i)
+    return len(done)
+
+
+def _polish(step, *args) -> int:
+    """A polish that cannot reach its model is left out: the script is already right, and redoing the step would spend
+    the writer's scarce drafts again."""
+    try:
+        return step(*args)
+    except LLMError:
+        return 0
+
+
 def _extend(draft: dict, pack: list[dict], topic: dict) -> None:
     """A film cut short gets new explaining sentences, checked by code like the rest; ones that fail are dropped."""
     short = MIN_WORDS - _words(draft)
@@ -313,8 +357,9 @@ def run(store, p) -> dict:
     earlier = [jsonio.read(store.workdir(q) / "script.json", {}) for q in store.all() if q.id != p.id][-RECENT_FILMS:]
     avoid = stock_phrases(earlier)
     draft, attempts, cut, doubted = write(p.topic, pack, log, avoid)
-    rephrased = _rephrase(draft, pack, p.topic)
+    rephrased = _polish(_rephrase, draft, pack, p.topic)
+    bridged = _polish(_bridges, draft, pack, p.topic)
     for c in draft["chapters"]:
         c["text"] = " ".join(s["text"] for s in c["sentences"])
     jsonio.write(folder / "script.json", draft)
-    return {"attempts": attempts, "cut": cut, "doubted": doubted, "rephrased": rephrased, "words": _words(draft), "title": draft["title"], "avoided": len(avoid)}
+    return {"attempts": attempts, "cut": cut, "doubted": doubted, "rephrased": rephrased, "bridged": bridged, "words": _words(draft), "title": draft["title"], "avoided": len(avoid)}

@@ -133,10 +133,10 @@ def test_with_no_real_facts_the_video_holds(monkeypatch, store):
         evidence.run(store, p)
 
 
-def written(store, monkeypatch, drafts, doubts=(), fixes=(), adds=(), min_words=0):
+def written(store, monkeypatch, drafts, doubts=(), fixes=(), adds=(), min_words=0, bridges=()):
     """A fake model that answers by which job it was given: write, doubt, repair or lengthen. seen keeps every prompt."""
     monkeypatch.setattr(script, "MIN_WORDS", min_words)
-    queues = {"write": list(deepcopy(drafts)), "doubt": list(deepcopy(doubts)), "fix": list(deepcopy(fixes)), "add": list(deepcopy(adds))}
+    queues = {"write": list(deepcopy(drafts)), "doubt": list(deepcopy(doubts)), "fix": list(deepcopy(fixes)), "add": list(deepcopy(adds)), "bridge": list(deepcopy(bridges))}
     p = store.create("a-film", {**TOPIC, "name": "Suez Canal", "wikipedia": "Suez Canal"}, "T")
     jsonio.write(store.workdir(p) / "evidence.json", EV)
     seen = []
@@ -144,9 +144,9 @@ def written(store, monkeypatch, drafts, doubts=(), fixes=(), adds=(), min_words=
     def complete(prompt, **k):
         seen.append(prompt)
         job = ("write" if prompt.startswith("Write the narration") else "doubt" if prompt.startswith("Fact-check")
-               else "fix" if prompt.startswith("These sentences") else "add")
+               else "fix" if prompt.startswith("These sentences") else "bridge" if prompt.startswith("A viewer decides") else "add")
         q = queues[job]
-        return q.pop(0) if q else ({"unsupported": []} if job == "doubt" else {"fixed": []} if job == "fix" else {"added": []})
+        return q.pop(0) if q else ({"unsupported": []} if job == "doubt" else {"fixed": []} if job == "fix" else {"bridges": []} if job == "bridge" else {"added": []})
     monkeypatch.setattr(llm, "complete", complete)
     return p, seen
 
@@ -330,3 +330,42 @@ def test_a_rephrasing_that_breaks_a_fact_is_taken_back(store, monkeypatch):
     p, _ = written(store, monkeypatch, [{"title": "T", "chapters": [{"title": "One", "sentences": deepcopy(TOLLS)}]}], fixes=[fix])
     script.run(store, p)
     assert "Those shipping toll fees kept the state afloat." in saved(store, p) and "$99" not in saved(store, p)
+
+
+THREE = {"title": "T", "chapters": [{"title": "One", "sentences": [line("In 2023 the canal earned $10.25 billion.", "E1")]},
+                                   {"title": "Two", "sentences": [line("The Ever Given blocked the canal for 6 days.", "E2")]},
+                                   {"title": "Three", "sentences": [line("The canal is 193.30 km long.", "E3")]}]}
+
+
+def chapters(store, p):
+    return [[s["text"] for s in c["sentences"]] for c in jsonio.read(store.workdir(p) / "script.json", {})["chapters"]]
+
+
+def test_a_chapter_that_closes_the_matter_ends_on_a_reason_to_keep_watching(store, monkeypatch):
+    """Japan's and Argentina's chapters ended on summaries ("leaving behind a nation in total chaos"); a viewer decides
+    at each chapter's end whether to stay (10 Nov 2026)."""
+    p, seen = written(store, monkeypatch, [THREE], bridges=[{"bridges": [{"chapter": 0, "text": "So what could stop the money?"}]}])
+    got = script.run(store, p)
+    assert chapters(store, p)[0][-1] == "So what could stop the money?" and got["bridged"] == 1
+    asked = next(x for x in seen if x.startswith("A viewer decides"))
+    assert "In 2023 the canal earned $10.25 billion." in asked and "The Ever Given blocked" in asked
+
+
+def test_a_bridge_brings_in_no_fact_and_never_ends_the_film(store, monkeypatch):
+    bridges = {"bridges": [{"chapter": 0, "text": "Then came $99 billion of losses."}, {"chapter": 1, "text": "Why did Panama celebrate?"},
+                           {"chapter": 2, "text": "What happens next?"}, {"chapter": 1, "text": "But the worst was still to come, and it would come far sooner than anyone at the time expected."}]}
+    p, _ = written(store, monkeypatch, [THREE], bridges=[bridges])
+    got = script.run(store, p)
+    assert chapters(store, p) == [[s["text"] for s in c["sentences"]] for c in THREE["chapters"]] and got["bridged"] == 0
+
+
+def test_a_polish_whose_model_is_down_leaves_the_script_as_written(store, monkeypatch):
+    from studio.core.errors import QuotaExhausted
+    p, _ = written(store, monkeypatch, [THREE])
+
+    def down(*a, **k):
+        raise QuotaExhausted("no free tier answered")
+    monkeypatch.setattr(script, "_bridges", down)
+    monkeypatch.setattr(script, "_rephrase", down)
+    got = script.run(store, p)
+    assert got["bridged"] == got["rephrased"] == 0 and chapters(store, p)[2] == ["The canal is 193.30 km long."]
