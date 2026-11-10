@@ -39,11 +39,13 @@ def test_a_lead_image_that_is_not_free_or_missing_makes_a_name_card(store, monke
     monkeypatch.setattr(commons, "download", lambda title, path: True)
     monkeypatch.setattr(commons, "file_info", lambda title: page(title, "CC BY-SA 4.0"))
     monkeypatch.setattr(wikipedia, "portraits", lambda title: ["File:A.jpg"] if title == "John Major" else [])
-    p, wd = film(store, [{"kind": "portrait", "entity": "John Major", "start": 0, "end": 4}, {"kind": "map", "places": ["X"], "start": 4, "end": 6, "map": {}},
+    monkeypatch.setattr(wikipedia, "describe", lambda title: "German economist" if title == "Helmut Schlesinger" else "")
+    p, wd = film(store, [{"kind": "portrait", "entity": "John Major", "start": 0, "end": 4}, {"kind": "map", "places": ["X"], "start": 4, "end": 6, "map": {"drawn": True}},
                          {"kind": "portrait", "entity": "Helmut Schlesinger", "start": 6, "end": 10}])
     assets.run(store, p)
     shots = jsonio.read(wd / "shots.json", {})["shots"]
     assert (shots[0]["kind"], shots[0]["card"]) == ("paper", "John Major") and (shots[2]["kind"], shots[2]["card"]) == ("paper", "Helmut Schlesinger")
+    assert shots[2]["person"] and shots[2]["role"] == "German economist" and shots[0]["role"] == ""  # who they are, beside the name
 
 
 def test_a_person_shown_again_reuses_their_lead_image_without_a_second_download(store, monkeypatch):
@@ -52,7 +54,7 @@ def test_a_person_shown_again_reuses_their_lead_image_without_a_second_download(
     monkeypatch.setattr(commons, "file_info", lambda title: page(title, "Public domain"))
     got = []
     monkeypatch.setattr(commons, "download", lambda title, path: got.append(title) or True)
-    p, wd = film(store, [{"kind": "portrait", "entity": "John Major", "start": 0, "end": 4}, {"kind": "map", "places": ["X"], "start": 4, "end": 6, "map": {}},
+    p, wd = film(store, [{"kind": "portrait", "entity": "John Major", "start": 0, "end": 4}, {"kind": "map", "places": ["X"], "start": 4, "end": 6, "map": {"drawn": True}},
                          {"kind": "portrait", "entity": "John Major", "start": 6, "end": 10}])
     assets.run(store, p)
     shots = jsonio.read(wd / "shots.json", {})["shots"]

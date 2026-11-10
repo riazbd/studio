@@ -9,6 +9,7 @@ from studio.core.errors import CheckFailed
 MAX_SHARE = 0.25  # of the film's time, for any one kind
 KINDS_PER_MINUTE = 4
 LONGEST = 8.0  # seconds one scene may hold
+PLACE_AGAIN = 30.0  # seconds before the story's place may be drawn again as the filler of a long hold
 LAYOUTS = 3
 JUDGED_FROM = 60.0  # seconds: shares mean nothing in a film of a handful of scenes
 
@@ -81,10 +82,14 @@ def _split(states: list[dict], place: str) -> list[dict]:
     """A scene held past LONGEST, cut into equal parts that alternate with a map of the story's place: the one picture
     every film can always draw. A map is left whole (it moves), and so is a cut that would set a map beside a map."""
     out = []
+    key = place.split(",")[0].strip().lower()
     for i, s in enumerate(states):
         n = math.ceil((s["end"] - s["start"]) / LONGEST - 1e-9)
         after = states[i + 1] if i + 1 < len(states) else None
-        if n < 2 or s.get("kind") == "map" or not place or (n % 2 == 0 and after and after.get("kind") == "map"):
+        last = max((x["end"] for x in out + states[i:] if x.get("kind") == "map" and x["start"] < s["start"] + (s["end"] - s["start"]) / n
+                    and key in [str(q).split(",")[0].strip().lower() for q in x.get("places") or []]), default=-PLACE_AGAIN)
+        recent = s["start"] + (s["end"] - s["start"]) / n - last < PLACE_AGAIN  # the tenth pilot drew London at 0, 41 and 50 s
+        if n < 2 or s.get("kind") == "map" or not place or recent or (n % 2 == 0 and after and after.get("kind") == "map"):
             out.append(s)
             continue
         step = (s["end"] - s["start"]) / n

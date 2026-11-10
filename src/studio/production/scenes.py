@@ -25,6 +25,9 @@ MAX_LABEL = 40
 HEADLINE_EVERY = 15.0  # seconds between two headlines at least: the fourth pilot showed six in a minute, a wall of reading
 LEAD = 0.3  # an overlay with no word to land on arrives this long after its picture
 SCALE = re.compile(r"^(billion|million|trillion|percent|per)$", re.I)
+MONTH = re.compile(r"^(January|February|March|April|May|June|July|August|September|October|November|December)$")
+YEAR = re.compile(r"(1[5-9]|20)\d\d")
+UNIT = re.compile(r"^(days?|weeks?|months?|years?|hours?|minutes?|times|people|banks|countries|companies)$", re.I)
 
 PROMPT = """You are the motion designer of a documentary YouTube channel about money and economics. The picture is a
 drawing of the idea being said, made from the facts: a map, a chart, a counter, a timeline, money flowing, a quote from
@@ -270,12 +273,27 @@ def _spoken(script: dict, per: list[list[str]], times: list[list[float]]) -> lis
         raw = s["text"].split()
         if len(raw) != len(per[si]):
             continue
-        for j, w in enumerate(raw):
-            word = w.strip(".,;:!?\"'()")
-            if re.search(r"\d", word):
-                text = word + (" " + raw[j + 1].strip(".,;:!?\"'()") if j + 1 < len(raw) and SCALE.match(raw[j + 1].strip(".,;:!?")) else "")
-                style = "money" if re.search(r"[$£€]|billion|million", text) else "date" if re.fullmatch(r"(1[5-9]|20)\d\d", word) else "name"
-                out.append((times[si][j], text, style))
+        clean = [w.strip(".,;:!?\"'()") for w in raw]
+        used = set()
+        for j, word in enumerate(clean):
+            if j in used or not re.search(r"\d", word):
+                continue
+            nxt = clean[j + 1] if j + 1 < len(clean) else ""
+            if re.fullmatch(r"[0-3]?\d", word) and MONTH.match(nxt):  # "16 September 1992", never a bare "16"
+                k = j + 2 if j + 2 < len(clean) and YEAR.fullmatch(clean[j + 2]) else j + 1
+                used.update(range(j, k + 1))
+                out.append((times[si][j], " ".join(clean[j:k + 1]), "date"))
+            elif j and MONTH.match(clean[j - 1]) and re.fullmatch(r"[0-3]?\d", word):  # "September 16"
+                out.append((times[si][j - 1], f"{clean[j - 1]} {word}", "date"))
+            elif YEAR.fullmatch(word):
+                out.append((times[si][j], word, "date"))
+            elif SCALE.match(nxt) or re.search(r"[$£€%]", word):
+                text = word + (" " + nxt if SCALE.match(nxt) else "")
+                used.add(j + 1)
+                out.append((times[si][j], text, "money" if re.search(r"[$£€]|billion|million", text) else "name"))
+            elif UNIT.match(nxt):
+                out.append((times[si][j], f"{word} {nxt}", "name"))
+            # a bare number says nothing about what it counts: the tenth pilot showed "16"
     return out
 
 

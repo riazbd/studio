@@ -39,6 +39,16 @@ def monthly_views(title: str, now: datetime) -> int:
 WIKIDATA = "https://www.wikidata.org/w/api.php"
 
 
+def describe(title: str) -> str:
+    """Who or what the article is about, in its editors' words ("German economist (1924–2024)"); empty when unknown."""
+    try:
+        r = requests.get(TEXT_API, params={"action": "query", "format": "json", "prop": "pageprops", "redirects": 1, "titles": title}, headers=HEADERS, timeout=60)
+        pages = (r.json().get("query") or {}).get("pages") or {} if r.status_code == 200 else {}
+        return str((next(iter(pages.values()), {}).get("pageprops") or {}).get("wikibase-shortdesc") or "") if pages else ""
+    except (requests.RequestException, ValueError, KeyError):
+        return ""
+
+
 def portraits(title: str) -> list[str]:
     """The pictures editors chose for a person, best first, as "File:Name.jpg": the article's free lead image, then the
     images on their Wikidata item. Empty when there are none or the pages cannot be read. Never a search."""

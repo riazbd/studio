@@ -154,7 +154,7 @@ def cues(shots: list[dict]) -> list[tuple[float, str]]:
             out.append((s["start"] - 1.25, "swell"))
         if s.get("kind") == "map":
             out.append((s["start"] + .05, "whoosh"))
-        out += _drawn(s)
+        out += [(t if n == "swell" else max(t, 0.0), n) for t, n in _drawn(s)]  # a scene at 0 s still sounds
         for o in s.get("overlays") or []:
             at = o.get("at", s["start"])
             if o.get("type") == "label":
@@ -168,10 +168,13 @@ def cues(shots: list[dict]) -> list[tuple[float, str]]:
     return sorted((round(t, 3), name) for t, name in out if t >= 0)
 
 
+LEAD = 0.35  # seconds a drawn scene's clock runs ahead (reel.html): its sounds move with it
+
+
 def _drawn(s: dict) -> list[tuple[float, str]]:
     """The drawn scenes of visuals v3, timed as the page draws them (reel.html): ticks while a number counts, a knock
     as each bar or row lands, a pop as each event or actor appears, air as money flows, a swell into a chapter title."""
-    k, t0 = s.get("kind"), s["start"]
+    k, t0 = s.get("kind"), s["start"] - LEAD
     if k == "counter":
         return [(t0 + .3 + 1.1 * (i / 8) ** 1.6, "tick") for i in range(8)] if abs(s.get("value") or 0) >= 10 else [(t0 + .15, "pop")]
     if k == "bars":
@@ -179,7 +182,7 @@ def _drawn(s: dict) -> list[tuple[float, str]]:
     if k == "ranking":
         return [(t0 + .4 + i * .45, "thock") for i in range(len(s.get("items") or []))]
     if k == "timeline":
-        return [(e.get("at", t0 + .6 + i * .9), "pop") for i, e in enumerate(s.get("events") or [])]
+        return [(e.get("at", s["start"] + .6 + i * .9) - LEAD, "pop") for i, e in enumerate(s.get("events") or [])]
     if k == "icons":
         return [(t0 + .1 + i * .3, "pop") for i in range(len(s.get("actors") or []))]
     if k == "flow":

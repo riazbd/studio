@@ -17,6 +17,7 @@ HOME = (50.0, 40.0)  # degrees: a country bigger than this is framed around the 
 AROUND = 14.0  # degrees either side of a place in a country too big to show whole: New York alone filled the screen with amber
 WIDE = 2.6  # a flight in starts this much wider than where it lands
 PUSH = 1.08  # a route is drawn under a slow push instead of a flight
+ROLE = 90  # characters of who a person is, under their name on a card
 MARGIN = 1.3  # how far beyond the screen the drawn country shapes reach
 NAMES = 6  # country names on one map at most
 SEA, LAND, BORDER, LIT, LIT2, INK = "#24506e", "#e6dfcf", "#b4a98f", "#f2a31c", "#f7c873", "#7d735f"
@@ -392,6 +393,9 @@ def run(store, p) -> dict:
             done["photos"] += 1
         if not ok and kind in ("archive", "portrait", "footage"):
             plan["shots"][i] = shot = instead(shot, plan.get("place", ""))
+            if kind == "portrait":  # who they are beside their name: the tenth pilot held a bare name for 6.6 s
+                role = wikipedia.describe(shot["card"]) if shot.get("card") else ""
+                shot.update(person=True, role=role if len(role) <= ROLE else "")
             key = _map_key(shot)
             if shot["kind"] == "map" and maps_shown.get(key, 0) >= 2:
                 shot["gone"] = True  # a map is shown twice at most: the sixth pilot flew into London five times

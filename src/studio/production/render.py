@@ -78,8 +78,8 @@ def film_data(plan: dict, pack: list[dict]) -> dict:
 
 def build_page(wd: Path, plan: dict, pack: list[dict]) -> Path:
     html = (PAGE / "reel.html").read_text(encoding="utf-8")
-    from studio.production import icons
-    html = html.replace("__FILM__", json.dumps(film_data(plan, pack))).replace("__ICONS__", json.dumps(icons.inline())).replace("FONTS/", (PAGE / "fonts").as_uri() + "/").replace("url(PAPER)", f"url({_paper().as_uri()})")
+    from studio.production import icons, sound
+    html = html.replace("__FILM__", json.dumps(film_data(plan, pack))).replace("__ICONS__", json.dumps(icons.inline())).replace("__LEAD__", str(sound.LEAD)).replace("FONTS/", (PAGE / "fonts").as_uri() + "/").replace("url(PAPER)", f"url({_paper().as_uri()})")
     page = wd / "reel.html"
     page.write_text(html, encoding="utf-8")
     return page

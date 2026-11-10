@@ -62,6 +62,9 @@ html,body{width:1920px;height:1080px;overflow:hidden;background:var(--navy)}
 .card{position:absolute;left:150px;right:150px;top:380px;text-align:center;font:700 124px/1.05 var(--serif);color:var(--ink);letter-spacing:-.01em;opacity:0}
 .card-u{position:absolute;left:50%;top:560px;height:9px;width:0;background:var(--amber);transform:translateX(-50%)}
 .card.top{top:110px;font-size:88px}.card-u.top{top:236px}
+.card.person{top:540px;font-size:104px}.card-u.person{top:840px}
+.card-face{position:absolute;left:50%;top:230px;width:250px;height:250px;margin-left:-125px;border-radius:50%;background:var(--accent);color:#14171c;display:flex;align-items:center;justify-content:center;opacity:0}
+.card-role{position:absolute;left:210px;right:210px;top:700px;text-align:center;font:600 46px/1.2 var(--sans);letter-spacing:.05em;text-transform:uppercase;color:var(--fg2);opacity:0}
 .ov-counter.mid{position:relative;text-align:center;padding:40px 70px 46px}.ov-counter.mid .n{font-size:240px}
 .ov-center.side{justify-content:flex-end;padding-right:80px}.ov-headline.side{max-width:860px;padding:40px 50px 46px}.ov-headline.side .t{font-size:58px}
 .frame{position:absolute;top:150px;height:780px;border:14px solid #f1ede4;box-shadow:0 30px 70px rgba(0,0,0,.55);will-change:transform}
@@ -237,9 +240,14 @@ portrait(s,e){
     tag.style.left=(left-24)+'px';tag.style.top=(top+h-96)+'px';enter(tag,t,s.start+.3)}}},
 
 paper(s,e){if(!s.card)return{imgs:[],update(){}};
-  // a person or thing with no picture of its own: its name, set large, never someone else's photo
+  // a person or thing with no picture of its own: its name, set large, never someone else's photo; a person also as who
+  // they are, in their article's words (the tenth pilot held a bare name for 6.6 s). Already arriving on the first frame.
+  if(s.person){const face=el('div','card-face',e);icon('user',face,150);const c=el('div','card person',e,s.card),u=el('div','card-u person',e),
+      r=s.role?el('div','card-role',e,s.role):null;const prep=once(()=>{fitN(c,1500,1,104,56);if(r)fitN(r,1500,2,46,28)});
+    return{imgs:[],update(t){prep();enter(face,t,s.start-.3,.45,20);enter(c,t,s.start-.1,.45,20);if(r)enter(r,t,s.start+.4,.45,12);
+      u.style.width=(EIN(clamp((t-s.start-.3)/.5))*280).toFixed(1)+'px'}}}
   const c=el('div','card'+(s.cardTop?' top':''),e,s.card),u=el('div','card-u'+(s.cardTop?' top':''),e);
-  return{imgs:[],update(t){enter(c,t,s.start+.1,.45,20);u.style.width=(EIN(clamp((t-s.start-.35)/.5))*280).toFixed(1)+'px'}}},
+  return{imgs:[],update(t){enter(c,t,s.start-.25,.45,20);u.style.width=(EIN(clamp((t-s.start)/.5))*280).toFixed(1)+'px'}}},
 
 photo(s,e){
   const img=new Image();img.className='pic';e.appendChild(img);
@@ -248,6 +256,8 @@ photo(s,e){
     img.style.transform=`translate3d(${960-nw*k/2}px,${540-nh*k/2}px,0) scale(${k})`;if(chip)show(chip,t,s.start+.3,12,96,84)}}}
 };
 const ICONS=__ICONS__;
+// a drawn scene's clock runs this far ahead, so its first frame is already arriving: the tenth pilot opened each on empty paper
+const LEAD=__LEAD__;
 // Visuals v3 (10 Nov 2026): the picture is a drawing of the idea, made from the film's facts. Every kind has three
 // layouts (1 is on the dark ground), sizes its text to fit after the fonts load, and refuses to draw text that cannot
 // fit (a page error stops the render rather than shipping a clipped number).
@@ -394,7 +404,7 @@ window.seek=async t=>{
     if(!on){if(c.e.style.display!=='none'){c.e.style.display='none';if(t>=s.end+c.tail)c.imgs.forEach(([im])=>im.removeAttribute('src'))}continue}
     c.e.style.display='block';
     for(const[im,src]of c.imgs)if(!im.getAttribute('src')){im.src=src;await im.decode()}
-    if(c.frame)await c.frame(t);c.e.style.opacity=i&&s.dissolve?ease(ramp(t,s.start,DISSOLVE)):1;c.update(t);c.ov.forEach(f=>f(t))}
+    if(c.frame)await c.frame(t);c.e.style.opacity=i&&s.dissolve?ease(ramp(t,s.start,DISSOLVE)):1;c.update(V3.has(s.kind)?t+LEAD:t);c.ov.forEach(f=>f(t))}
   document.getElementById('black').style.opacity=ease(ramp(t,DUR+.1,.6));
 };
 </script></body></html>

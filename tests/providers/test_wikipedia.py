@@ -41,3 +41,11 @@ def test_an_odd_title_cannot_change_the_address(monkeypatch):
     monkeypatch.setattr(requests, "get", get)
     wikipedia.monthly_views("AC/DC ?x=1", NOW)
     assert "AC%2FDC_%3Fx%3D1" in seen["url"]
+
+
+def test_who_someone_is_comes_from_their_articles_short_description(monkeypatch):
+    """A person with no free photograph is shown as who they are: "German economist", not a bare name (tenth pilot)."""
+    monkeypatch.setattr(requests, "get", lambda url, **kw: Reply(200, {"query": {"pages": {"1": {"pageprops": {"wikibase-shortdesc": "German economist (1924–2024)"}}}}}))
+    assert wikipedia.describe("Helmut Schlesinger") == "German economist (1924–2024)"
+    monkeypatch.setattr(requests, "get", lambda url, **kw: (_ for _ in ()).throw(requests.ConnectionError("down")))
+    assert wikipedia.describe("Helmut Schlesinger") == ""

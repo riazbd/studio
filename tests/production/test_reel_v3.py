@@ -166,3 +166,24 @@ def test_names_in_one_scene_share_one_size(page):
     assert len(set(at(5.9, "[...document.querySelectorAll('.k-actor .name')].map(e => e.style.fontSize)"))) == 1
     at = page([{**LONGEST["timeline"], "start": 0, "end": 6, "layout": 0, "overlays": []}])
     assert len(set(at(5.9, "[...document.querySelectorAll('.k-event .date')].map(e => e.style.fontSize)"))) == 1
+
+
+SEEN = """(() => { let best = 0;
+  for (const e of document.querySelectorAll('.scene .v3:not(svg), .scene .card-n')) { const r = e.getBoundingClientRect(); if (r.width * r.height < 400) continue;
+    let o = 1; for (let n = e; n && !n.classList.contains('stage'); n = n.parentElement) o *= parseFloat(getComputedStyle(n).opacity);
+    best = Math.max(best, o); }
+  return best; })()"""
+
+
+@pytest.mark.parametrize("kind", sorted(SCENES))
+def test_a_drawn_scene_shows_something_on_its_first_frame(page, kind):
+    """The tenth pilot opened every drawn scene on half a second of empty paper: at a hard cut that reads as a gap."""
+    at = page(film(kind, start=0.0, end=6.0))
+    assert at(1 / 30, SEEN) >= 0.6
+
+
+def test_a_person_with_no_photograph_is_drawn_as_who_they_are(page):
+    at = page([{"kind": "paper", "card": "Helmut Schlesinger", "person": True, "role": "German economist (1924–2024)", "start": 0, "end": 6, "overlays": []}])
+    assert at(3.0, "document.querySelector('.card-role').textContent") == "German economist (1924–2024)"
+    assert at(3.0, "!!document.querySelector('.card-face svg')")
+    assert at(3.0, INSIDE.replace(".scene .v3", ".scene .card-face, .scene .card-role")) == []

@@ -305,3 +305,15 @@ def test_documents_are_spaced_like_headlines():
                 {"sentence": 2, "from": "By evening", "scene": {**doc, "mark": "promised 15%"}}])
     docs = [s for s in got if s["kind"] == "document"]
     assert len(docs) == 1 or all(b["start"] - a["start"] >= scenes.HEADLINE_EVERY for a, b in zip(docs, docs[1:]))
+
+
+def test_a_date_said_is_shown_whole_never_a_bare_day_number():
+    """The tenth pilot showed "16" on its map: the day of "16 September 1992" without its month."""
+    spoken = [(text, style) for _, text, style in scenes._spoken(SCRIPT, *scenes._token_times(SCRIPT, WORDS, SECONDS))]
+    assert ("16 September 1992", "date") in spoken and not any(text == "16" for text, _ in spoken)
+
+
+def test_a_number_is_shown_with_what_it_counts_and_a_bare_one_not_at_all():
+    script = {"title": "T", "chapters": [{"title": "One", "sentences": [{"text": "He waited 3 days and then 40 more.", "sources": []}]}]}
+    words, seconds = words_for(script)
+    assert [x[1] for x in scenes._spoken(script, *scenes._token_times(script, words, seconds))] == ["3 days"]

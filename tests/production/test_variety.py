@@ -91,3 +91,10 @@ def test_a_cut_timeline_keeps_its_events_inside_what_is_left():
                                                      {"date": "1992", "text": "c", "at": 10.0}])], place="London")
     t = got[0]
     assert all(t["start"] <= e["at"] <= t["end"] - 0.5 for e in t["events"]) and [e["at"] for e in t["events"]] == sorted(e["at"] for e in t["events"])
+
+
+def test_the_place_is_not_drawn_again_within_half_a_minute_of_its_last_map():
+    """The tenth pilot showed one London map at 0 s, 41 s and 50 s: twice as the filler of a long hold."""
+    got = variety.fix([st("title", 0, 10, text="x"), st("counter", 10, 13, value=3), st("bars", 13, 23, **{**BARS3, "bars": BARS3["bars"][:2]})], place="London")
+    maps = [s for s in got if s["kind"] == "map"]
+    assert len(maps) == 1 and maps[0]["start"] == 5.0
