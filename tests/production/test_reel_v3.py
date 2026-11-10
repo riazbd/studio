@@ -4,7 +4,7 @@ import pytest
 
 pytest.importorskip("playwright")
 
-INSIDE = """(() => { const bad = [];
+INSIDE = """(() => { const bad = []; document.querySelectorAll('.scene .cam').forEach(s => s.style.transform = 'none');  // the layout, not the camera
   for (const e of document.querySelectorAll('.scene .v3')) { const r = e.getBoundingClientRect();
     if (r.width && (r.left < -1 || r.top < -1 || r.right > 1921 || r.bottom > 1081)) bad.push(e.className + ' ' + [r.left, r.top, r.right, r.bottom].map(Math.round)); }
   return bad; })()"""
@@ -187,3 +187,67 @@ def test_a_person_with_no_photograph_is_drawn_as_who_they_are(page):
     assert at(3.0, "document.querySelector('.card-role').textContent") == "German economist (1924–2024)"
     assert at(3.0, "!!document.querySelector('.card-face svg')")
     assert at(3.0, INSIDE.replace(".scene .v3", ".scene .card-face, .scene .card-role")) == []
+
+
+SCALE = "(() => { const m = new DOMMatrix(getComputedStyle(document.querySelector('.scene .cam')).transform); return m.a; })()"
+COVER = "(() => { const r = document.querySelector('.scene .cam').getBoundingClientRect(); return r.left <= 0.5 && r.top <= 0.5 && r.right >= 1919.5 && r.bottom >= 1079.5; })()"
+
+
+@pytest.mark.parametrize("kind", sorted(SCENES))
+def test_every_scene_moves_and_never_shows_its_edge(page, kind):
+    """The top channels' picture moves about 75% of the time, the tenth pilot's 18% (measured 10 Nov 2026)."""
+    at = page(film(kind, start=0.0, end=6.0))
+    early, late = at(0.5, SCALE), at(5.9, SCALE)
+    assert late > early + 0.04
+    assert all(at(t, COVER) for t in (0.2, 2.5, 3.2, 4.0, 5.9))
+
+
+def test_the_camera_punches_in_on_what_matters_at_the_scenes_key_moment(page):
+    at = page(film("counter", start=0.0, end=6.0))
+    where = "(() => { const r = document.querySelector('.k-counter .n').getBoundingClientRect(); return [r.width, Math.abs(r.left + r.width / 2 - 960)]; })()"
+    before, after = at(2.5, where), at(4.5, where)
+    assert after[0] > before[0] * 1.12  # the number fills more of the frame
+
+
+CUT = """(() => { const bad = [];
+  for (const n of document.querySelectorAll('.scene *')) {
+    if (!n.offsetParent || ![...n.childNodes].some(c => c.nodeType === 3 && c.textContent.trim())) continue;
+    const g = document.createRange(); g.selectNodeContents(n); const r = g.getBoundingClientRect();
+    if (!r.width) continue;
+    const inside = r.left >= -1 && r.top >= -1 && r.right <= 1921 && r.bottom <= 1081, outside = r.right <= 0 || r.left >= 1920 || r.bottom <= 0 || r.top >= 1080;
+    if (!inside && !outside) bad.push(n.textContent.slice(0, 30)); }
+  return bad; })()"""
+
+
+@pytest.mark.parametrize("kind", sorted(SCENES))
+def test_the_camera_never_cuts_a_word_at_the_frames_edge(page, kind):
+    """The eleventh render's punch-in cut the bar chart's title to "est Rate Hike"."""
+    for layout in (0, 1, 2):
+        at = page(film(kind, layout, start=0.0, end=6.0))
+        for t in (1.0, 3.5, 4.5, 5.9):
+            assert at(t, CUT) == [], (layout, t)
+
+
+def test_credits_stay_still_while_the_camera_moves(page):
+    at = page(film("counter", start=0.0, end=6.0, cite="BBC"))
+    where = "(() => { const r = document.querySelector('.scene .credit').getBoundingClientRect(); return [Math.round(r.left), Math.round(r.bottom)]; })()"
+    assert at(1.0, where) == at(5.5, where)
+
+
+SQ = "M37000 26000L39000 26000L39000 28000L37000 28000Z"
+MAP = {"cam": {"a": [38000, 27000, .3], "b": [38000, 27000, .8]}, "shapes": [{"d": SQ, "lit": 1}], "names": [], "cities": [{"name": "London", "x": 38100, "y": 27100}]}
+ZOOM = "(() => { const m = /scale\(([\d.]+)\)/.exec(document.querySelector('.scene svg g').getAttribute('transform')); return +m[1]; })()"
+
+
+def test_a_map_keeps_moving_after_it_lands_and_one_come_back_to_moves_from_its_first_frame(page):
+    """The tenth pilot's maps landed and sat still: 5-6% of their quarter seconds changed, 54% on the top channels."""
+    at = page([{"kind": "map", "map": MAP, "places": ["London"], "start": 0, "end": 6, "overlays": []}])
+    assert at(5.9, ZOOM) / at(3.7, ZOOM) >= 1.06
+    at = page([{"kind": "map", "map": MAP, "places": ["London"], "again": True, "start": 0, "end": 6, "overlays": []}])
+    assert at(5.9, ZOOM) / at(0.1, ZOOM) >= 1.08
+
+
+def test_the_place_pulses_while_the_map_holds(page):
+    at = page([{"kind": "map", "map": MAP, "places": ["London"], "start": 0, "end": 6, "overlays": []}])
+    r = "+document.querySelector('.scene .pulse').getAttribute('r')"
+    assert at(4.2, r) != at(4.6, r)

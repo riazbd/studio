@@ -120,7 +120,8 @@ html,body{width:1920px;height:1080px;overflow:hidden;background:var(--navy)}
 .k-arrow{stroke:var(--fg);stroke-width:6;opacity:0}
 .k-head{fill:var(--fg)}
 .k-verb{position:absolute;text-align:center;font:800 54px/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--accent2);white-space:nowrap;opacity:0}
-#black{position:absolute;inset:0;background:#000;opacity:0;z-index:9999}</style></head><body><div id="stage"></div><div id="black"></div>
+#black{position:absolute;inset:0;background:#000;opacity:0;z-index:9999}
+.cam{position:absolute;inset:0}</style></head><body><div id="stage"></div><div id="black"></div>
 <script>
 const FILM=__FILM__;
 // the film's own look (look.py): palette and type, applied before anything is drawn
@@ -165,7 +166,7 @@ const KINDS={
 // A drawn map (research, 9 Nov 2026): flat land and sea, the place's own country lit in the channel's amber, a camera
 // that flies in for most of the shot and then holds and drifts. Shapes stay sharp at every zoom because they are vectors.
 map(s,e){
-  const m=s.map,B=m.cam.b,A=s.again?B:m.cam.a,d=s.end-s.start,fly=s.again?.01:Math.min(Math.max(d*.6,1.2),5);  // a map come back to is already landed
+  const m=s.map,B=m.cam.b,d=s.end-s.start,A=s.again?[B[0],B[1],B[2]*.88]:m.cam.a,fly=s.again?d:Math.min(Math.max(d*.6,1.2),5);  // a map come back to is landed, and drifts in all its length
   e.style.background='radial-gradient(ellipse at 50% 45%,color-mix(in srgb,var(--sea) 86%,white) 0%,var(--sea) 55%,color-mix(in srgb,var(--sea) 78%,black) 100%)';
   const svg=svgEl('svg',{width:1920,height:1080,viewBox:'0 0 1920 1080'},el('div','overlay',e)),g=svgEl('g',{},svg);
   const lit=[];m.shapes.forEach(x=>{svgEl('path',{d:x.d,'fill-rule':'evenodd',fill:'var(--land)',stroke:'var(--border)','stroke-width':1.1,'vector-effect':'non-scaling-stroke','stroke-linejoin':'round'},g);
@@ -175,17 +176,19 @@ map(s,e){
     paths=GLOW.map(st=>svgEl('path',{fill:'none',stroke:st.c,'stroke-opacity':st.a,'stroke-linecap':'round','stroke-linejoin':'round','stroke-width':st.w,'vector-effect':'non-scaling-stroke'},g))}
   const top=svgEl('g',{},svg);
   const names=m.names.map(n=>{const t=el('div','cname'+(n.lit?' lit':''),e,n.text);return{n,t}});
-  const cities=m.cities.map(c=>({c,ring:svgEl('circle',{r:13,fill:'#fff'},top),dot:svgEl('circle',{r:9,fill:'#c8372d'},top),t:el('div','ov-label name city',e,c.name)}));
+  const cities=m.cities.map(c=>({c,pulse:svgEl('circle',{r:13,fill:'none',stroke:'#c8372d','stroke-width':4,class:'pulse'},top),ring:svgEl('circle',{r:13,fill:'#fff'},top),dot:svgEl('circle',{r:9,fill:'#c8372d'},top),t:el('div','ov-label name city',e,c.name)}));
   credit(e,s.credit||'');
   return{imgs:[],update(t){
-    const p=EIN(clamp((t-s.start)/fly)),h=clamp((t-s.start-fly)/Math.max(d-fly,.1)),k=Math.exp(lerp(Math.log(A[2]),Math.log(B[2]),p))*lerp(1,1.025,h),
+    const p=EIN(clamp((t-s.start)/fly)),h=clamp((t-s.start-fly)/Math.max(d-fly,.1)),k=Math.exp(lerp(Math.log(A[2]),Math.log(B[2]),p))*lerp(1,1.1,h),  // after landing it keeps drifting in: the tenth pilot's maps sat still
+      
       cx=lerp(A[0],B[0],p),cy=lerp(A[1],B[1],p),sc=(x,y)=>[(x-cx)*k+960,(y-cy)*k+540];
     g.setAttribute('transform',`translate(960 540) scale(${k}) translate(${-cx} ${-cy})`);
     const glow=s.again?1:EIN(clamp((t-s.start-.25)/.6));lit.forEach(x=>{x.setAttribute('fill-opacity',glow);x.setAttribute('stroke-opacity',glow)});
     if(rp){const L=cum[cum.length-1]*ease(ramp(t,s.start+.3,d*.7));let dd=`M${rp[0][0]} ${rp[0][1]}`;for(let i=1;i<rp.length;i++){if(cum[i]<=L)dd+=`L${rp[i][0]} ${rp[i][1]}`;else{const f=(L-cum[i-1])/(cum[i]-cum[i-1]);dd+=`L${lerp(rp[i-1][0],rp[i][0],f).toFixed(1)} ${lerp(rp[i-1][1],rp[i][1],f).toFixed(1)}`;break}}paths.forEach(x=>x.setAttribute('d',dd))}
     names.forEach((o,i)=>{const[x,y]=sc(o.n.x,o.n.y);o.t.style.left=(x-o.t.offsetWidth/2)+'px';o.t.style.top=(y-18)+'px';o.t.style.opacity=EIN(clamp((t-s.start-fly*.5-i*.12)/.5))*(o.n.lit?1:.85)});
     cities.forEach((o,i)=>{const[x,y]=sc(o.c.x,o.c.y),at=s.start+Math.min(fly*.7,1.4)+i*.5,q=EIN(clamp((t-at)/.35));
-      [o.ring,o.dot].forEach(c=>{c.setAttribute('cx',x);c.setAttribute('cy',y);c.style.opacity=q});o.ring.setAttribute('r',13*(.6+.4*q));
+      [o.ring,o.dot,o.pulse].forEach(c=>{c.setAttribute('cx',x);c.setAttribute('cy',y);c.style.opacity=q});o.ring.setAttribute('r',13*(.6+.4*q));
+      const u=t>at+.35?((t-at-.35)%1.6)/1.6:0;o.pulse.setAttribute('r',(13+52*EIN(u)).toFixed(1));o.pulse.style.opacity=(q*(1-u)*.8).toFixed(3);  // the place pulses while the map holds
       const w=o.t.offsetWidth,left=x+w+60>1880;o.t.style.left=(left?x-w-30:x+30)+'px';o.t.style.top=(y-34)+'px';o.t.style.opacity=EIN(clamp((t-at-.15)/.35))})}}},
 
 chart(s,e){
@@ -233,7 +236,7 @@ archive(s,e){
 portrait(s,e){
   const bg=new Image();bg.className='pic';bg.style.filter='blur(26px) brightness(.38) saturate(.7)';e.appendChild(bg);
   const fr=new Image();fr.className='frame';e.appendChild(fr);const tag=el('div','ov-label name',e,s.name||s.entity||'');credit(e,s.credit||'');
-  return{imgs:[[bg,s.image],[fr,s.image]],update(t){const nw=bg.naturalWidth||1200,nh=bg.naturalHeight||1500,cover=Math.max(1920/nw,1080/nh)*1.1;
+  return{imgs:[[bg,s.image],[fr,s.image]],focus:()=>{const r=fr.getBoundingClientRect();return[r.left+r.width/2,r.top+r.height*.33]},update(t){const nw=bg.naturalWidth||1200,nh=bg.naturalHeight||1500,cover=Math.max(1920/nw,1080/nh)*1.1;
     bg.style.transform=`translate3d(${960-nw*cover/2}px,${540-nh*cover/2}px,0) scale(${cover})`;
     const h=Math.min(880,1180*nh/nw),w=h*nw/nh,left=Math.max(80,600-w/2),top=(1080-h)/2-6,z=EIN(clamp((t-s.start)/(s.end-s.start)));
     fr.style.height=h+'px';fr.style.left=left+'px';fr.style.top=top+'px';fr.style.transform=`scale(${lerp(1,1.035,z)})`;
@@ -244,7 +247,7 @@ paper(s,e){if(!s.card)return{imgs:[],update(){}};
   // they are, in their article's words (the tenth pilot held a bare name for 6.6 s). Already arriving on the first frame.
   if(s.person){const face=el('div','card-face',e);icon('user',face,150);const c=el('div','card person',e,s.card),u=el('div','card-u person',e),
       r=s.role?el('div','card-role',e,s.role):null;const prep=once(()=>{fitN(c,1500,1,104,56);if(r)fitN(r,1500,2,46,28)});
-    return{imgs:[],update(t){prep();enter(face,t,s.start-.3,.45,20);enter(c,t,s.start-.1,.45,20);if(r)enter(r,t,s.start+.4,.45,12);
+    return{imgs:[],focus:()=>mid(face),update(t){prep();enter(face,t,s.start-.3,.45,20);enter(c,t,s.start-.1,.45,20);if(r)enter(r,t,s.start+.4,.45,12);
       u.style.width=(EIN(clamp((t-s.start-.3)/.5))*280).toFixed(1)+'px'}}}
   const c=el('div','card'+(s.cardTop?' top':''),e,s.card),u=el('div','card-u'+(s.cardTop?' top':''),e);
   return{imgs:[],update(t){enter(c,t,s.start-.25,.45,20);u.style.width=(EIN(clamp((t-s.start)/.5))*280).toFixed(1)+'px'}}},
@@ -280,6 +283,30 @@ function fitH(e,maxH,px,minPx){e.style.fontSize=px+'px';while(e.scrollHeight>max
   if(e.scrollHeight>maxH+.5)throw new Error('text does not fit: '+e.textContent.slice(0,50));return px}
 const counted=(v,t,at,dur=1.1)=>Math.abs(v)<10?v:v*EIN(clamp((t-at)/dur));
 function lay(s){return (s.layout||0)%3}
+function mid(e){const r=e.getBoundingClientRect();return[r.left+r.width/2,r.top+r.height/2]}
+// The camera (eleventh pilot, 10 Nov 2026): the top channels' picture moves 75% of the time and ours 18%. Every scene
+// pushes in slowly; at its key moment the camera punches in on what matters (the number, the bar, the marked words,
+// the face) and brings it toward the centre, never far enough to show the scene's edge.
+const CAM={PUSH:.06,PUNCH:.2,TOWARD:.7,MIN:2.8};
+const CAMERA=new Set([...V3,'portrait','paper']);  // a map flies its own camera
+// Every word inside the camera is whole on screen or wholly off it: the eleventh render's punch-in cut a title to
+// "est Rate Hike". The camera's plan is made once per scene from its finished layout (every element arrived, the camera
+// off): how far it may push, the point it punches in on, and how far it may punch without cutting a word on the way.
+function words(root){const out=[];for(const n of root.querySelectorAll('*')){if(![...n.childNodes].some(x=>x.nodeType===3&&x.textContent.trim()))continue;
+  const g=document.createRange();g.selectNodeContents(n);const r=g.getBoundingClientRect();if(r.width)out.push(r)}return out}
+function view(push,k,fp){const z=1+push+CAM.PUNCH*k,hx=960/z,hy=540/z;
+  return[z,Math.min(Math.max(lerp(960,fp[0],k*CAM.TOWARD),hx),1920-hx),Math.min(Math.max(lerp(540,fp[1],k*CAM.TOWARD),hy),1080-hy)]}
+function cuts(rs,[z,fx,fy]){const L=fx-960/z,R=fx+960/z,T=fy-540/z,B=fy+540/z,m=6;
+  return rs.some(r=>!(r.left>=L+m&&r.right<=R-m&&r.top>=T+m&&r.bottom<=B-m)&&!(r.right<=L||r.left>=R||r.bottom<=T||r.top>=B))}
+function camPlan(c){const s=c.s,lead=V3.has(s.kind)?LEAD:0,was=c.cam.style.transform;c.cam.style.transform='none';
+  c.update(s.end-.02+lead);const rs=words(c.cam),fp=(c.focus&&c.focus())||[960,540];c.cam.style.transform=was;
+  let push=[1,.75,.5,.25,0].map(f=>f*CAM.PUSH).find(v=>!cuts(rs,view(v,0,fp))&&!cuts(rs,view(v*.5,0,fp)))||0,k=0;
+  if(c.focus&&s.end-s.start>=CAM.MIN)while(k<1&&[.4,.7,1].every(p=>!cuts(rs,view(push*p,k+.05,fp))))k+=.05;
+  return{push,k:Math.min(k,1),fp}}
+function camera(c,t){const s=c.s,d=s.end-s.start;if(!(d>0)||!CAMERA.has(s.kind)||!c.cam)return;
+  if(!c.plan){c.plan=camPlan(c);c.update(V3.has(s.kind)?t+LEAD:t)}  // measured at the end, then back to now
+  const tf=s.start+Math.min(Math.max(d*.5,1.4),d-1.3),q=c.plan.k*EIN(clamp((t-tf)/.6)),[z,fx,fy]=view(c.plan.push*EIN(clamp((t-s.start)/d)),q,c.plan.fp);
+  c.cam.style.transformOrigin='0 0';c.cam.style.transform=`translate(960px,540px) scale(${z.toFixed(4)}) translate(${(-fx).toFixed(2)}px,${(-fy).toFixed(2)}px)`}
 function heading(e,text){if(!text)return null;const h=el('div','k-title v3',e,text);return h}
 function sourced(e,s){credit(e,s.cite?'Source: '+s.cite:'')}  // cite, not source: a flow's source is its sending actor
 function once(f){let done=false;return()=>{if(!done){done=true;f()}}}
@@ -288,7 +315,7 @@ const DRAWN={
 counter(s,e){
   const L=lay(s),box=el('div','k-counter v3'+(L===2?' left':''),e),n=el('div','n',box,''),l=el('div','l',box,s.label||''),v=Number(s.value),dec=decimals([v]);
   const prep=once(()=>{n.textContent=s.number;fitW(n,1600,L===2?230:260,120);fitW(l,1600,56,30);n.textContent=''});sourced(e,s);
-  return{imgs:[],update(t){prep();enter(box,t,s.start+.15,.45,24);n.textContent=fmtv(counted(v,t,s.start+.3),s.unit,dec)}}},
+  return{imgs:[],focus:()=>mid(n),update(t){prep();enter(box,t,s.start+.15,.45,24);n.textContent=fmtv(counted(v,t,s.start+.3),s.unit,dec)}}},
 
 bars(s,e){
   const L=lay(s),bars=s.bars,n=bars.length,vals=bars.map(b=>b.value),top=Math.max(...vals.map(v=>Math.max(v,0)))||1,dec=decimals(vals),hz=L===2;
@@ -300,7 +327,7 @@ bars(s,e){
     else{const row=Math.min(130,600/n);items.forEach(o=>{const y=300+o.i*row;Object.assign(o.bar.style,{left:'560px',top:y+'px',height:(row*.62)+'px'});
       Object.assign(o.lab.style,{left:'120px',width:'410px',top:(y+row*.31-20)+'px',textAlign:'right'});fitW(o.lab,410,38,22);Object.assign(o.val.style,{top:(y+row*.31-26)+'px'})})}});
   sourced(e,s);
-  return{imgs:[],update(t){prep();if(t0)enter(t0,t,s.start+.1);items.forEach(o=>{const at=s.start+.4+o.i*.55,g=EIN(clamp((t-at)/.5)),f=Math.max(o.b.value,0)/top;
+  return{imgs:[],focus:()=>mid(items[items.length-1].val),update(t){prep();if(t0)enter(t0,t,s.start+.1);items.forEach(o=>{const at=s.start+.4+o.i*.55,g=EIN(clamp((t-at)/.5)),f=Math.max(o.b.value,0)/top;
     if(!hz){const h=f*560*g;o.bar.style.height=h.toFixed(1)+'px';o.val.style.top=(1080-200-h-72).toFixed(1)+'px'}
     else{const w=f*1000*g;o.bar.style.width=w.toFixed(1)+'px';o.val.style.left=(580+w).toFixed(1)+'px'}
     o.val.style.opacity=g;o.lab.style.opacity=clamp(g*3)})}}},
@@ -310,7 +337,7 @@ ranking(s,e){
   const t0=heading(e,s.title),row=Math.min(120,620/n),y0=Math.max(240,580-n*row/2),rows=items.map((it,i)=>{const r=el('div','k-row v3',e);r.style.top=(y0+i*row)+'px';r.style.height=row+'px';
     el('div','rank',r,String(i+1));const lab=el('div','lab',r,it.label),bar=el('div','bar'+(i===0?' accent':''),r),val=el('div','val',r,fmtv(it.value,s.unit,dec));return{it,r,lab,bar,val,i}});
   const prep=once(()=>{if(t0)fitW(t0,1640,64,40);rows.forEach(o=>fitW(o.lab,350,L===2?44:40,22))});sourced(e,s);
-  return{imgs:[],update(t){prep();if(t0)enter(t0,t,s.start+.1);rows.forEach(o=>{const at=s.start+.4+o.i*.45,g=EIN(clamp((t-at)/.45));o.r.style.opacity=clamp(g*2.5);
+  return{imgs:[],focus:()=>{const a=rows[0].lab.getBoundingClientRect(),b=rows[0].val.getBoundingClientRect();return[(a.left+b.right)/2,(a.top+a.bottom)/2]},update(t){prep();if(t0)enter(t0,t,s.start+.1);rows.forEach(o=>{const at=s.start+.4+o.i*.45,g=EIN(clamp((t-at)/.45));o.r.style.opacity=clamp(g*2.5);
     const w=Math.max(o.it.value,0)/top*900*g;o.bar.style.width=w.toFixed(1)+'px';o.val.style.left=(440+w+20).toFixed(1)+'px'})}}},
 
 line(s,e){
@@ -325,7 +352,7 @@ line(s,e){
   let len=0;const prep=once(()=>{if(t0)fitW(t0,1640,64,40);len=path.getTotalLength();path.style.strokeDasharray=len;labs.forEach(x=>fitW(x,240,32,20));
     const mx=X(s.mark),my=Y(P[s.mark].value);mv.style.left=Math.min(Math.max(mx-150,40),1580)+'px';mv.style.top=(my>360?my-110:my+40)+'px'});sourced(e,s);
   const draw=Math.min(3,(s.end-s.start)*.55),markAt=s.mark/(P.length-1);
-  return{imgs:[],update(t){prep();if(t0)enter(t0,t,s.start+.1);const q=EIN(clamp((t-s.start-.4)/draw));path.style.strokeDashoffset=(len*(1-q)).toFixed(2);
+  return{imgs:[],focus:()=>mid(mv),update(t){prep();if(t0)enter(t0,t,s.start+.1);const q=EIN(clamp((t-s.start-.4)/draw));path.style.strokeDashoffset=(len*(1-q)).toFixed(2);
     area.style.opacity=(.14*clamp((q-.6)/.4)).toFixed(3);const m=clamp((q-markAt)*8);mk.style.opacity=m;mv.style.opacity=m;labs.forEach(x=>x.style.opacity=clamp(q*3))}}},
 
 versus(s,e){
@@ -333,7 +360,7 @@ versus(s,e){
   const sides=[s.left,s.right].map((x,i)=>{const b=el('div','k-side v3 '+(i?'right':'left')+(stack?' stack':''),e);const nm=el('div','name',b,x.name);
     const nu=x.number?el('div','num',b,x.number):null;const no=x.note?el('div','note',b,x.note):null;return{b,nm,nu,no,i}});
   const prep=once(()=>{if(t0)fitW(t0,1640,64,40);sides.forEach(o=>{const W=stack?1500:760;fitW(o.nm,W,64,32);if(o.nu)fitW(o.nu,W,stack?150:170,60);if(o.no)fitW(o.no,W,42,24)})});
-  return{imgs:[],update(t){prep();if(t0)enter(t0,t,s.start+.1);sides.forEach(o=>{const p=EIN(clamp((t-s.start-.3-o.i*.7)/.45));o.b.style.opacity=p;
+  return{imgs:[],focus:()=>mid(sides[1].b),update(t){prep();if(t0)enter(t0,t,s.start+.1);sides.forEach(o=>{const p=EIN(clamp((t-s.start-.3-o.i*.7)/.45));o.b.style.opacity=p;
     o.b.style.transform=stack?`translate3d(0,${((1-p)*(o.i?40:-40)).toFixed(1)}px,0)`:`translate3d(${((1-p)*(o.i?60:-60)).toFixed(1)}px,0,0)`});
     const b=EIN(clamp((t-s.start-.2)/.4));badge.style.opacity=b;badge.style.transform=`translate(-50%,-50%) scale(${(.7+.3*b).toFixed(3)})`}}},
 
@@ -358,7 +385,7 @@ flow(s,e){
   let len=0;const prep=once(()=>{len=track.getTotalLength();fitAll(ends.map(o=>o.nm),360,3,44,24);const mid=track.getPointAtLength(len/2);
     if(amt){fitW(amt,900,96,48);amt.style.left=(mid.x-450)+'px';amt.style.top=(mid.y-(L===2?150:210))+'px'}if(lab){fitW(lab,900,40,24);lab.style.left=(mid.x-450)+'px';lab.style.top=(mid.y+(L===2?40:-100))+'px'}});
   sourced(e,s);
-  return{imgs:[],update(t){prep();ends.forEach(o=>enter(o.b,t,s.start+.1+o.i*.35,.45,20));const on=clamp((t-s.start-.8)/.3);track.style.opacity=.35*on;
+  return{imgs:[],focus:()=>amt?mid(amt):mid(ends[1].b),update(t){prep();ends.forEach(o=>enter(o.b,t,s.start+.1+o.i*.35,.45,20));const on=clamp((t-s.start-.8)/.3);track.style.opacity=.35*on;
     dots.forEach((c,i)=>{const u=((Math.max(t-s.start-.8,0))*.32+i/dots.length)%1,p=track.getPointAtLength(u*len);c.setAttribute('cx',p.x.toFixed(1));c.setAttribute('cy',p.y.toFixed(1));c.style.opacity=on*Math.sin(Math.PI*u)});
     if(amt)enter(amt,t,s.start+1.0,.45,16);if(lab)enter(lab,t,s.start+1.2,.45,12)}}},
 
@@ -370,7 +397,7 @@ icons(s,e){
   const arrows=actors.slice(1).map((o,i)=>svgEl('line',{x1:x0+i*sp+128,y1:y-40,x2:x0+(i+1)*sp-136,y2:y-40,class:'k-arrow','marker-end':`url(#k-head-${Math.round(s.start*1000)})`},svg));
   const verb=el('div','k-verb v3',e,s.action);verb.style.width=(sp-260)+'px';verb.style.left=(x0+130)+'px';verb.style.top=(y-118)+'px';
   const prep=once(()=>{fitAll(actors.map(o=>o.nm),aw,3,40,22);fitW(verb,sp-260,54,28)});
-  return{imgs:[],update(t){prep();actors.forEach(o=>enter(o.b,t,s.start+.1+o.i*.3,.4,20));const a=EIN(clamp((t-s.start-.3-n*.3)/.45));
+  return{imgs:[],focus:()=>mid(verb),update(t){prep();actors.forEach(o=>enter(o.b,t,s.start+.1+o.i*.3,.4,20));const a=EIN(clamp((t-s.start-.3-n*.3)/.45));
     arrows.forEach(l=>{l.style.opacity=a;l.style.strokeDasharray=sp;l.style.strokeDashoffset=((1-a)*sp).toFixed(1)});enter(verb,t,s.start+.5+n*.3,.4,10)}}},
 
 document(s,e){
@@ -379,7 +406,7 @@ document(s,e){
   p.appendChild(document.createTextNode(before));const words=s.mark.split(' ').map((w,i,x)=>{const n=el('span','w',p,w);if(i<x.length-1)p.appendChild(document.createTextNode(' '));return n});p.appendChild(document.createTextNode(after));
   credit(e,s.url||'');const tilt=[-.6,.5,-.3][L];
   const prep=once(()=>{fitH(p,560,q.length>240?44:56,28);p.style.lineHeight=1.45});
-  return{imgs:[],update(t){prep();const d=s.end-s.start,h=sh.offsetHeight,top=(1080-h)/2,z=ease(clamp((t-s.start)/(d+FADE)));
+  return{imgs:[],focus:()=>mid(words[0]),update(t){prep();const d=s.end-s.start,h=sh.offsetHeight,top=(1080-h)/2,z=ease(clamp((t-s.start)/(d+FADE)));
     sh.style.top=top+'px';sh.style.transform=`translate3d(0,${lerp(16,-10,z)}px,0) rotate(${(tilt*(1-z*.5)).toFixed(3)}deg) scale(${lerp(.97,1.03,z)})`;
     const c=ramp(t,s.start+Math.min(1,d*.2),Math.max(.8,d*.5))*words.length;words.forEach((w,i)=>{w.style.background=`rgba(242,183,40,${(.92*clamp(c-i)).toFixed(3)})`})}}},
 
@@ -395,8 +422,9 @@ const ground=s=>V3.has(s.kind)?(lay(s)===1?' dark':' paper'):(PAPER_KINDS.has(s.
 FILM.shots.forEach((s,i)=>{if(s.kind==='portrait')(s.overlays||[]).forEach(o=>{if(!o.place&&o.type!=='label')o.place='r'});
   if(s.kind==='paper'&&!s.card)(s.overlays||[]).forEach(o=>{if(!o.place&&o.type==='counter')o.place='c'});
   if(s.card&&(s.overlays||[]).some(o=>o.type==='headline'||o.type==='counter'))s.cardTop=true;const e=el('div','scene'+ground(s),stage);e.style.zIndex=i;const base=KINDS[s.kind](s,e);
+  let cam=null;if(CAMERA.has(s.kind)){cam=el('div','cam',e);for(const x of[...e.children])if(x!==cam&&!x.classList.contains('credit'))cam.appendChild(x)}
   const L=el('div','ov',e),ov=(s.overlays||[]).filter(o=>OVER[o.type]).map(o=>OVER[o.type](o,L));
-  const next=FILM.shots[i+1],tail=next&&next.dissolve?DISSOLVE:0;scenes.push({s,e,ov,tail,...base})});
+  const next=FILM.shots[i+1],tail=next&&next.dissolve?DISSOLVE:0;scenes.push({s,e,ov,tail,cam,...base})});
 const DUR=FILM.seconds;
 window.ready=(async()=>{const F=(FILM.look||{}).fonts||{sans:'Barlow Condensed',serif:'Source Serif 4'};await Promise.all(['500','600','700','800'].map(w=>`${w} 40px "${F.sans}"`).concat(['400','600','700'].map(w=>`${w} 40px "${F.serif}"`)).map(f=>document.fonts.load(f)));await document.fonts.ready;return true})();
 window.seek=async t=>{
@@ -404,7 +432,7 @@ window.seek=async t=>{
     if(!on){if(c.e.style.display!=='none'){c.e.style.display='none';if(t>=s.end+c.tail)c.imgs.forEach(([im])=>im.removeAttribute('src'))}continue}
     c.e.style.display='block';
     for(const[im,src]of c.imgs)if(!im.getAttribute('src')){im.src=src;await im.decode()}
-    if(c.frame)await c.frame(t);c.e.style.opacity=i&&s.dissolve?ease(ramp(t,s.start,DISSOLVE)):1;c.update(V3.has(s.kind)?t+LEAD:t);c.ov.forEach(f=>f(t))}
+    if(c.frame)await c.frame(t);c.e.style.opacity=i&&s.dissolve?ease(ramp(t,s.start,DISSOLVE)):1;c.update(V3.has(s.kind)?t+LEAD:t);camera(c,t);c.ov.forEach(f=>f(t))}
   document.getElementById('black').style.opacity=ease(ramp(t,DUR+.1,.6));
 };
 </script></body></html>
