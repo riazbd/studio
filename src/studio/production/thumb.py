@@ -118,6 +118,18 @@ def _backed(text: str, pack: list[dict]) -> bool:
     return all(value(t) in held for t in numbers(text))
 
 
+SPELLED = {w: n for n, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen "
+                                         "seventeen eighteen nineteen twenty".split())}
+SPELLED.update({w: n for w, n in (("thirty", 30), ("forty", 40), ("fifty", 50), ("sixty", 60), ("seventy", 70), ("eighty", 80), ("ninety", 90),
+                                   ("hundred", 100), ("thousand", 1000))})
+SPELLED.pop("one")  # "ONE MAN WON": in words "one" is how English says "a"
+
+
+def _as_digits(words: list[str]) -> str:
+    """The words with every spelled number written in digits, so it is checked like one: "FIFTEEN PERCENT" is 15."""
+    return " ".join(str(SPELLED[w.lower().strip(".,!?")]) if w.lower().strip(".,!?") in SPELLED else w for w in words)
+
+
 def design(raw: dict, mats: dict, pack: list[dict], title: str) -> dict | None:
     """A proposed thumbnail made safe to draw, or None: unknown material, too many words, a number no fact holds."""
     if not isinstance(raw, dict) or raw.get("layout") not in FAMILIES:
@@ -125,8 +137,10 @@ def design(raw: dict, mats: dict, pack: list[dict], title: str) -> dict | None:
     use = [mats[i] for i in raw.get("use") or [] if isinstance(i, str) and i in mats]
     kinds = [m["kind"] for m in use]
     words = re.sub(r"[^\w\s?!%$.,'’-]", "", str(raw.get("words", ""))).upper().split()
-    if len(words) > MAX_WORDS or " ".join(words) == title.upper().strip() or not _backed(" ".join(words), pack):
+    if len(words) > MAX_WORDS or " ".join(words) == title.upper().strip() or not _backed(_as_digits(words), pack):
         return None
+    if raw["layout"] == "number" and numbers(_as_digits(words)):
+        return None  # beside its big number the words name no other: "FIFTEEN PERCENT PANIC" stood beside 12% (10 Nov 2026)
     stress = str(raw.get("stress", "")).upper().strip()
     d = {"family": raw["layout"], "words": words, "stress": words.index(stress) if stress in words else -1}
     photos = [m for m in use if m["kind"] == "photo"]

@@ -175,3 +175,18 @@ def test_the_films_own_photographs_of_the_event_are_thumbnail_material(store):
     _, wd = film(store)
     got = thumb.material({"shots": [{"kind": "picture", "picture": "P1", "image": "assets/p0.jpg", "caption": "Bank of England"}]}, wd)
     assert got == [{"id": "P1", "kind": "photo", "path": "assets/p0.jpg", "about": "Bank of England"}]
+
+
+def test_the_words_of_a_big_number_never_name_another_number(store):
+    """A lab thumbnail of 10 Nov 2026 set "FIFTEEN PERCENT PANIC" beside a big 12%."""
+    _, wd = film(store)
+    for words in ("FIFTEEN PERCENT PANIC", "UP TO 15%", "TWELVE PERCENT"):
+        assert thumb.design({"layout": "number", "use": ["S1", "P1"], "words": words}, mats(wd), PACK, "T") is None, words
+    assert thumb.design({"layout": "number", "use": ["S1", "P1"], "words": "PURE PANIC"}, mats(wd), PACK, "T")["number"] == "15%"
+
+
+def test_a_number_spelled_in_words_must_be_in_the_facts_like_one_in_digits(store):
+    _, wd = film(store)
+    assert thumb.design({"layout": "photo", "use": ["P1"], "words": "THIRTY BILLION LOST"}, mats(wd), PACK, "T") is None
+    assert thumb.design({"layout": "photo", "use": ["P1"], "words": "FIFTEEN PERCENT"}, mats(wd), PACK, "T") is not None
+    assert thumb.design({"layout": "photo", "use": ["P1"], "words": "ONE MAN WON"}, mats(wd), PACK, "T") is not None  # "one" is how English says "a"
