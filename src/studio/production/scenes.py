@@ -176,6 +176,16 @@ def _face_on(states: list[dict], s: dict, at: float, person: str, place: str) ->
     """The person's face from the moment they are named: the scene before keeps its time up to the name."""
     drawn = s.get("kind") in kinds.DRAWN
     whole = at - s["start"] < MIN_STATE
+    times = [p.get("at") for p in variety.parts(s)]
+    first = min(times) if times and all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in times) else None
+    if drawn and whole and first is not None and first - s["start"] >= MIN_STATE and s["end"] - first >= MIN_STATE:
+        # named as the drawing begins, its first element said later: the face until then, the drawing on its own words
+        # (the server pilot of 10 Nov 2026 never showed Norman Lamont, named as a counter began)
+        k = states.index(s)
+        face = {"kind": "portrait", "entity": person, "place": place, "pan": s.get("pan", 1), "words": [], "start": s["start"], "end": first,
+                "dissolve": s.get("dissolve", False), "overlays": [o for o in s["overlays"] if o["at"] < first]}
+        states[k:k + 1] = [face, {**s, "start": first, "dissolve": False, "overlays": [o for o in s["overlays"] if o["at"] >= first]}]
+        return True
     if s["end"] - at < MIN_STATE or (whole and (drawn or s.get("kind") == "portrait")):
         return False  # named at the very end, or at the start of a scene that has its own things to show
     if drawn and any(not isinstance(p.get("at"), (int, float)) or p["at"] >= at for p in variety.parts(s)):

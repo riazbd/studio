@@ -417,3 +417,17 @@ def test_a_hold_the_films_own_source_can_fill_is_cut_by_code_without_asking_agai
     shots = jsonio.read(wd / "shots.json", {})["shots"]
     assert len([a for a in asked if a.startswith("You are the motion designer")]) == 1
     assert any(s["kind"] == "document" and s["mark"] == "about $1 billion" for s in shots)
+
+
+def test_a_person_named_as_a_drawn_scene_begins_is_shown_until_its_drawing_arrives():
+    """The server pilot of 10 Nov 2026 never showed Norman Lamont: "Chancellor Norman Lamont ordered the Bank to sell
+    $24 billion" began a counter whose number came later in the sentence, so no cut fitted."""
+    script = {**SCRIPT, "beats": {"people": "Norman Lamont"}}
+    counter = {"kind": "counter", "number": "12%", "label": "the new rate", "fact": "E1", "on": "12%"}
+    got = scenes.build({"place": "London", "beats": [{"sentence": 0, "from": "On", "scene": counter},
+                                                     {"sentence": 2, "from": "By evening", "scene": {"kind": "map", "places": ["London"]}}]},
+                       script, PACK, WORDS, SECONDS)
+    twelve = WORDS[[w["word"] for w in WORDS].index("12%")]["start"]
+    face, count = got[0], got[1]
+    assert (face["kind"], face["entity"], face["start"]) == ("portrait", "Norman Lamont", 0.0) and abs(face["end"] - twelve) < .01
+    assert count["kind"] == "counter" and abs(count["start"] - twelve) < .01 and count["number"] == "12%"
