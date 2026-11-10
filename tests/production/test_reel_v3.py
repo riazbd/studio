@@ -198,7 +198,7 @@ def test_every_scene_moves_and_never_shows_its_edge(page, kind):
     """The top channels' picture moves about 75% of the time, the tenth pilot's 18% (measured 10 Nov 2026)."""
     at = page(film(kind, start=0.0, end=6.0))
     early, late = at(0.5, SCALE), at(5.9, SCALE)
-    assert late > early + 0.04
+    assert late > early + 0.025  # the push starts part way in (11 Nov 2026), so the camera can drift from the first frame
     assert all(at(t, COVER) for t in (0.2, 2.5, 3.2, 4.0, 5.9))
 
 
@@ -359,3 +359,62 @@ def test_a_counter_never_shows_a_number_before_the_narrator_says_it(page):
     at = page(film("counter", start=0.0, end=6.0, at=3.0))
     assert at(1.5, "document.querySelector('.k-counter .n').textContent") == ""
     assert at(5.9, "document.querySelector('.k-counter .n').textContent") == "$24 billion"
+
+
+CENTRE = "(() => { const m = new DOMMatrix(getComputedStyle(document.querySelector('.scene .cam')).transform); return (960 - m.e) / m.a; })()"
+
+
+@pytest.mark.parametrize("kind", ["bars", "flow", "counter", "versus"])
+def test_the_camera_drifts_sideways_as_well_as_pushing_in(page, kind):
+    """A push alone moved only the edges near the frame's border: the eleventh pilot's bars and flow measured 22-25%
+    changing on flat paper. A drift moves every edge, words included (11 Nov 2026)."""
+    at = page(film(kind, start=0.0, end=6.0))
+    assert abs(at(2.9, CENTRE) - at(0.5, CENTRE)) > 8
+
+
+def _edge_steps(page_at, box, times):
+    """A word's left edge, frame by frame, to a fraction of a pixel: how it really moves on screen."""
+    import io
+
+    import numpy as np
+    from PIL import Image
+    x0, y0, x1, y1 = box
+    edges = []
+    for t in times:
+        g = np.asarray(Image.open(io.BytesIO(page_at(t))).convert("L"), float)[y0:y1, x0:x1]
+        prof = np.abs(g - np.median(g)).sum(axis=0)
+        cum = np.cumsum(prof)
+        th = cum[-1] * .05
+        i = int(np.searchsorted(cum, th))
+        edges.append(x0 + i - 1 + (th - cum[i - 1]) / max(cum[i] - cum[i - 1], 1e-9))
+    return np.diff(edges)
+
+
+def test_words_glide_under_the_camera_instead_of_jumping_whole_pixels(page, tmp_path):
+    """The owner saw the text tremble in the thirteenth pilot (11 Nov 2026): words moved in whole-pixel jumps (0, 0.4,
+    back 0.02) over a picture that moved smoothly."""
+    from studio.production import render
+    from playwright.sync_api import sync_playwright
+    f = render.build_page(tmp_path, {"seconds": 6, "shots": film("flow")}, [])
+    with sync_playwright() as pw:
+        b = pw.chromium.launch(headless=True, args=["--disable-gpu", "--allow-file-access-from-files"])
+        pg = b.new_page(viewport={"width": 1920, "height": 1080})
+        pg.goto(f.as_uri())
+        pg.evaluate("window.ready")
+        pg.evaluate("window.seek(5.0)")
+        r = pg.evaluate("(() => { const q = document.querySelector('.k-end .name').getBoundingClientRect(); return [q.left, q.top, q.right, q.bottom]; })()")
+        box = (max(int(r[0]) - 30, 0), max(int(r[1]), 0), min(int(r[2]) + 30, 1920), min(int(r[3]), 1080))
+
+        def shot(t):
+            pg.evaluate(f"window.seek({t})")
+            return pg.screenshot(type="png")
+        steps = _edge_steps(shot, box, [n / 30 for n in range(120, 150)])
+        b.close()
+    assert steps.std() < .09 and not ((steps[1:] * steps[:-1]) < 0).any()
+
+
+def test_map_labels_move_with_the_map_by_transform_not_by_whole_pixels(page):
+    at = page([{"kind": "map", "map": MAP, "places": ["London"], "start": 0, "end": 6, "overlays": []}])
+    css = "[...document.querySelectorAll('.ov-label.city, .ov-label.name')].map(e => [e.style.left, e.style.transform.startsWith('translate3d')])"
+    got = at(4.0, css)
+    assert got and all(left in ("", "0px") and moved for left, moved in got)

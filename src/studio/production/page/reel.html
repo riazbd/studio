@@ -77,6 +77,10 @@ html,body{width:1920px;height:1080px;overflow:hidden;background:var(--navy)}
 .k-band.lit{background:var(--accent)}
 .k-counter.on-band .l{color:#f4f1ea}.k-counter.on-lit .n,.k-counter.on-lit .l{color:#14171c}
 .k-counter .n{font:800 260px/1 var(--sans);color:var(--accent);white-space:nowrap}
+/* the camera's layer is drawn once and moved whole, so its words glide instead of jumping whole pixels (the owner
+   saw them tremble, 11 Nov 2026); a counting number keeps each digit's width, so it never shakes sideways */
+.cam{will-change:transform}
+.k-counter .n,.k-val,.k-row .val,.k-amount,.k-mark-val,.k-pt-val,.k-side .num,.barv,.statn{font-variant-numeric:tabular-nums}
 .k-counter .l{font:600 56px/1.1 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--fg);margin-top:14px;white-space:nowrap}
 .k-bar{position:absolute;background:var(--fg2);height:0}
 .k-bar.accent{background:var(--accent)}
@@ -205,11 +209,11 @@ map(s,e){
     g.setAttribute('transform',`translate(960 540) scale(${k}) translate(${-cx} ${-cy})`);
     const glow=s.again?1:EIN(clamp((t-s.start-.25)/.6));lit.forEach(x=>{x.setAttribute('fill-opacity',glow);x.setAttribute('stroke-opacity',glow)});
     if(rp){const L=cum[cum.length-1]*ease(ramp(t,s.start+.3,d*.7));let dd=`M${rp[0][0]} ${rp[0][1]}`;for(let i=1;i<rp.length;i++){if(cum[i]<=L)dd+=`L${rp[i][0]} ${rp[i][1]}`;else{const f=(L-cum[i-1])/(cum[i]-cum[i-1]);dd+=`L${lerp(rp[i-1][0],rp[i][0],f).toFixed(1)} ${lerp(rp[i-1][1],rp[i][1],f).toFixed(1)}`;break}}paths.forEach(x=>x.setAttribute('d',dd))}
-    names.forEach((o,i)=>{const[x,y]=sc(o.n.x,o.n.y);o.t.style.left=(x-o.t.offsetWidth/2)+'px';o.t.style.top=(y-18)+'px';o.t.style.opacity=EIN(clamp((t-s.start-fly*.5-i*.12)/.5))*(o.n.lit?1:.85)});
+    names.forEach((o,i)=>{const[x,y]=sc(o.n.x,o.n.y);glide(o.t,x-o.t.offsetWidth/2,y-18);o.t.style.opacity=EIN(clamp((t-s.start-fly*.5-i*.12)/.5))*(o.n.lit?1:.85)});
     cities.forEach((o,i)=>{const[x,y]=sc(o.c.x,o.c.y),at=s.start+Math.min(fly*.7,1.4)+i*.5,q=EIN(clamp((t-at)/.35));
       [o.ring,o.dot,o.pulse].forEach(c=>{c.setAttribute('cx',x);c.setAttribute('cy',y);c.style.opacity=q});o.ring.setAttribute('r',13*(.6+.4*q));
       const u=t>at+.35?((t-at-.35)%1.6)/1.6:0;o.pulse.setAttribute('r',(13+52*EIN(u)).toFixed(1));o.pulse.style.opacity=(q*(1-u)*.8).toFixed(3);  // the place pulses while the map holds
-      const w=o.t.offsetWidth,left=x+w+60>1880;o.t.style.left=(left?x-w-30:x+30)+'px';o.t.style.top=(y-34)+'px';o.t.style.opacity=EIN(clamp((t-at-.15)/.35))})}}},
+      const w=o.t.offsetWidth,left=x+w+60>1880;glide(o.t,left?x-w-30:x+30,y-34);o.t.style.opacity=EIN(clamp((t-at-.15)/.35))})}}},
 
 chart(s,e){
   el('div','title',e,s.title||'');el('div','base',e);
@@ -311,27 +315,34 @@ function mid(e){const r=e.getBoundingClientRect();return[r.left+r.width/2,r.top+
 // The camera (eleventh pilot, 10 Nov 2026): the top channels' picture moves 75% of the time and ours 18%. Every scene
 // pushes in slowly; at its key moment the camera punches in on what matters (the number, the bar, the marked words,
 // the face) and brings it toward the centre, never far enough to show the scene's edge.
-const CAM={PUSH:.06,PUNCH:.2,TOWARD:.7,MIN:2.8,SAFE:42};
+const CAM={PUSH:.06,PUNCH:.2,TOWARD:.7,MIN:2.8,SAFE:42,DRIFT:70,FROM:.35};
 const CAMERA=new Set([...V3,'portrait','paper']);  // a map flies its own camera
 // Every word inside the camera is whole on screen or wholly off it: the eleventh render's punch-in cut a title to
 // "est Rate Hike". The camera's plan is made once per scene from its finished layout (every element arrived, the camera
 // off): how far it may push, the point it punches in on, and how far it may punch without cutting a word on the way.
 function words(root){const out=[];for(const n of root.querySelectorAll('*')){if(![...n.childNodes].some(x=>x.nodeType===3&&x.textContent.trim()))continue;
   const g=document.createRange();g.selectNodeContents(n);const r=g.getBoundingClientRect();if(r.width)out.push(r)}return out}
-function view(push,k,fp){const z=1+push+CAM.PUNCH*k,hx=960/z,hy=540/z;
-  return[z,Math.min(Math.max(lerp(960,fp[0],k*CAM.TOWARD),hx),1920-hx),Math.min(Math.max(lerp(540,fp[1],k*CAM.TOWARD),hy),1080-hy)]}
+function view(push,k,fp,off=0){const z=1+push+CAM.PUNCH*k,hx=960/z,hy=540/z;
+  return[z,Math.min(Math.max(lerp(960,fp[0],k*CAM.TOWARD)+off,hx),1920-hx),Math.min(Math.max(lerp(540,fp[1],k*CAM.TOWARD),hy),1080-hy)]}
 // a word in the frame keeps a safe margin from its edge, on screen (the versus title was pushed against it)
 function cuts(rs,[z,fx,fy]){const L=fx-960/z,R=fx+960/z,T=fy-540/z,B=fy+540/z,m=CAM.SAFE/z;
   return rs.some(r=>!(r.left>=L+m&&r.right<=R-m&&r.top>=T+m&&r.bottom<=B-m)&&!(r.right<=L||r.left>=R||r.bottom<=T||r.top>=B))}
 function camPlan(c){const s=c.s,lead=V3.has(s.kind)?LEAD:0,was=c.cam.style.transform;c.cam.style.transform='none';
   c.update(s.end-.02+lead);const rs=words(c.cam),fp=(c.focus&&c.focus())||[960,540];c.cam.style.transform=was;
-  let push=[1,.75,.5,.25,0].map(f=>f*CAM.PUSH).find(v=>!cuts(rs,view(v,0,fp))&&!cuts(rs,view(v*.5,0,fp)))||0,k=0;
-  if(c.focus&&s.end-s.start>=CAM.MIN)while(k<1&&[.4,.7,1].every(p=>!cuts(rs,view(push*p,k+.05,fp))))k+=.05;
-  return{push,k:Math.min(k,1),fp}}
+  // the push starts part way in, so the camera can drift sideways from the first frame: a push alone moved only the
+  // edges near the border, and the eleventh pilot's bars and flow measured 22-25% changing on flat paper
+  const dir=s.pan||1,zp=p=>CAM.FROM+(1-CAM.FROM)*p;
+  let push=[1,.75,.5,.25,0].map(f=>f*CAM.PUSH).find(v=>[0,.5,1].every(p=>!cuts(rs,view(v*zp(p),0,fp))))||0,k=0;
+  const drift=[1,.75,.5,.25,0].map(f=>f*CAM.DRIFT).find(v=>[0,.5,1].every(p=>!cuts(rs,view(push*zp(p),0,fp,dir*v*(p-.5)))))||0;
+  if(c.focus&&s.end-s.start>=CAM.MIN)while(k<1&&[.4,.7,1].every(p=>!cuts(rs,view(push*zp(p),k+.05,fp,dir*drift*(p-.5)))))k+=.05;
+  return{push,k:Math.min(k,1),fp,drift,dir,zp}}
 function camera(c,t){const s=c.s,d=s.end-s.start;if(!(d>0)||!CAMERA.has(s.kind)||!c.cam)return;
   if(!c.plan){c.plan=camPlan(c);c.update(V3.has(s.kind)?t+LEAD:t)}  // measured at the end, then back to now
-  const tf=s.start+Math.min(Math.max(d*.5,1.4),d-1.3),q=c.plan.k*EIN(clamp((t-tf)/.6)),[z,fx,fy]=view(c.plan.push*EIN(clamp((t-s.start)/d)),q,c.plan.fp);
+  const tf=s.start+Math.min(Math.max(d*.5,1.4),d-1.3),q=c.plan.k*EIN(clamp((t-tf)/.6)),p=EIN(clamp((t-s.start)/d)),[z,fx,fy]=view(c.plan.push*c.plan.zp(p),q,c.plan.fp,c.plan.dir*c.plan.drift*(p-.5));
   c.cam.style.transformOrigin='0 0';c.cam.style.transform=`translate(960px,540px) scale(${z.toFixed(4)}) translate(${(-fx).toFixed(2)}px,${(-fy).toFixed(2)}px)`}
+// a label that moves with a moving picture is placed by transform, a fraction of a pixel at a time: placed by
+// left/top it jumped whole pixels over a map that glided, and the owner saw the text tremble (11 Nov 2026)
+function glide(e,x,y){e.style.left='0';e.style.top='0';e.style.willChange='transform';e.style.transform=`translate3d(${x.toFixed(2)}px,${y.toFixed(2)}px,0)`}
 function heading(e,text){if(!text)return null;const h=el('div','k-title v3',e,text);return h}
 function sourced(e,s){credit(e,s.cite?'Source: '+s.cite:'')}  // cite, not source: a flow's source is its sending actor
 function once(f){let done=false;return()=>{if(!done){done=true;f()}}}
