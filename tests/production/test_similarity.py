@@ -31,6 +31,32 @@ def test_the_same_order_of_scenes_is_held_even_with_new_pictures():
     assert "order of scenes" in check.similar(fp([0] * 5, kinds), [("other", fp([2 ** 64 - 1] * 5, kinds))])
 
 
+def _unlike(n, seed):
+    import random
+    r = random.Random(seed)
+    return [r.getrandbits(64) for _ in range(n)]  # pairwise ~32 bits apart: never "the same picture"
+
+
+def test_the_same_drawing_style_elsewhere_in_another_film_is_not_that_film():
+    """Measured 10 Nov 2026: two different stories matched on 24% of their frames when any frame was compared with any
+    other (shared grounds and maps), but 2% when compared only near the same place in the film."""
+    style = 0x0F0F0F0F0F0F0F0F
+    mine = fp([style] * 20 + _unlike(20, 1))
+    theirs = fp(_unlike(20, 2) + [style] * 20, "counter,line,versus,flow")
+    assert check.similar(mine, [("other", theirs)]) is None
+
+
+def test_a_film_whose_frames_match_another_at_the_same_places_is_held():
+    """Re-renders of one story matched on 19-39% of frames near the same place; different stories on 2-3%."""
+    mine = _unlike(40, 3)
+    assert "frames match" in check.similar(fp(mine), [("other", fp(mine[:8] + _unlike(32, 4), "counter,line,versus,flow"))])
+
+
+def test_a_longer_copy_of_a_film_is_still_held():
+    mine = _unlike(40, 5)
+    assert "frames match" in check.similar(fp(mine), [("other", fp([h for h in mine for _ in (0, 1)], "counter,line,versus,flow"))])
+
+
 def test_the_first_film_has_nothing_to_be_like():
     assert check.similar(fp([1, 2, 3]), []) is None
 

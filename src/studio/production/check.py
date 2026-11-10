@@ -87,7 +87,10 @@ def _length(film) -> float:
 
 FRAMES_EVERY = 2.0  # seconds between the frames a fingerprint hashes
 NEAR_BITS = 6  # of 64: two frames this close are the same picture
-SAME_FRAMES = 0.30  # a film whose frames match one other film's this often is that film again
+SAME_FRAMES = 0.15  # a film whose frames match one other film's this often, near the same places, is that film again
+WINDOW = 3  # frames either side of the same place in the other film (about 6 s); measured 10 Nov 2026: compared
+# anywhere, two different stories matched on 24% of frames (shared grounds, maps); near the same place, 2-3%,
+# while re-renders of one story matched 19-39%
 SAME_ORDER = 0.80  # the same scenes in the same order, with new pictures, is a template
 FLAT = 4.0  # grey levels: a frame this even (a fade, a bare page) says nothing about its film
 
@@ -113,12 +116,18 @@ def fingerprint(film, plan: dict) -> dict:
     return {"hashes": hashes, "kinds": ",".join(str(s.get("kind", "")) for s in plan.get("shots", []))}
 
 
+def _around(hashes: list[int], where: float) -> list[int]:
+    """The other film's frames near the same place, by share of the film, so films of different lengths line up."""
+    c = int(where * len(hashes))
+    return hashes[max(0, c - WINDOW):c + WINDOW + 1]
+
+
 def similar(mine: dict, others: list[tuple[str, dict]]) -> str | None:
     """Why this film is too like another, or None."""
     for name, other in others:
         theirs = other.get("hashes") or []
         if mine["hashes"] and theirs:
-            near = sum(1 for h in mine["hashes"] if any(bin(h ^ x).count("1") <= NEAR_BITS for x in theirs))
+            near = sum(1 for i, h in enumerate(mine["hashes"]) if any(bin(h ^ x).count("1") <= NEAR_BITS for x in _around(theirs, i / len(mine["hashes"]))))
             if near / len(mine["hashes"]) > SAME_FRAMES:
                 return f"too like {name}: {round(near / len(mine['hashes']) * 100)}% of its frames match"
         a, b = mine["kinds"].split(","), str(other.get("kinds", "")).split(",")
