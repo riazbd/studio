@@ -435,7 +435,7 @@ Narration:
 Items:
 {items}
 
-Return JSON: {{"unsupported": ["the ids of every item that is not supported"]}}"""
+Return JSON: {{"unsupported": ["the id of every item that is not supported, exactly as given (such as 3.label)"]}}"""
 
 
 def _claims(i: int, s: dict) -> list[tuple[str, str]]:
@@ -463,6 +463,17 @@ def _claims(i: int, s: dict) -> list[tuple[str, str]]:
     return out
 
 
+def _ids(named: list, ids: list[str]) -> set[str]:
+    """The ids the judge named. It answered with scene numbers alone ("8" for "8.label") in the lab pilot of 10 Nov 2026,
+    and every one was missed: a number alone means every claim of that scene."""
+    out = set()
+    for x in named:
+        x = str(x).strip()
+        whole = re.fullmatch(r"\D*?(\d+)\.?\s*", x)
+        out |= {x} & set(ids) or ({i for i in ids if i.split(".")[0] == whole.group(1)} if whole else set())
+    return out
+
+
 def true_words(planned: list[dict], pack: list[dict], script: dict) -> list[dict]:
     return judged(planned, pack, script)[0]
 
@@ -480,7 +491,7 @@ def judged(planned: list[dict], pack: list[dict], script: dict) -> tuple[list[di
     reply = llm.complete(TRUTH.format(facts=facts, said=said, items="\n".join(f"{a}: {b}" for a, b in items)), json_schema={}, temperature=0.0, models=TRUTH_MODELS)
     if not isinstance(reply, dict) or not isinstance(reply.get("unsupported", []), list):
         raise LLMError("the words judge gave no answer")
-    bad = {str(x) for x in reply.get("unsupported") or []}
+    bad = _ids(reply.get("unsupported") or [], [a for a, _ in items])
     out = []
     for i, s in enumerate(planned):
         s = dict(s)

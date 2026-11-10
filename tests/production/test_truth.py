@@ -52,3 +52,20 @@ def test_no_judge_means_the_film_waits_not_that_its_words_go_out_unchecked(monke
 def test_a_plan_with_no_words_to_check_asks_nobody(monkeypatch):
     monkeypatch.setattr(llm, "complete", lambda prompt, **k: (_ for _ in ()).throw(AssertionError("asked")))
     assert scenes.true_words([{"kind": "map", "places": ["London"], "start": 0, "end": 4, "overlays": []}], PACK, SCRIPT)[0]["kind"] == "map"
+
+
+@pytest.mark.parametrize("named", [["0", 1], [0, "1"], ["item 0", "1."]])
+def test_a_judge_naming_scenes_by_their_number_alone_still_takes_their_words_off(monkeypatch, named):
+    """Gemini answered {"unsupported": ["4", "6", "8"]} and every id was missed: "reserves remaining" went back on
+    screen in the lab pilot of 10 Nov 2026."""
+    monkeypatch.setattr(llm, "complete", lambda prompt, **k: {"unsupported": named})
+    got = scenes.true_words(plan(), PACK, SCRIPT)
+    assert got[0]["label"] == "" and got[1]["action"] == ""
+    assert next(s for s in got if s["kind"] == "bars")["title"] == "Rates jumped"
+
+
+def test_the_judge_is_asked_for_the_ids_exactly(monkeypatch):
+    asked = []
+    monkeypatch.setattr(llm, "complete", lambda prompt, **k: asked.append(prompt) or {"unsupported": []})
+    scenes.true_words(plan(), PACK, SCRIPT)
+    assert "exactly as given" in asked[0]
