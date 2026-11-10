@@ -89,14 +89,24 @@ Sentences, with what each repeats and the ids of their facts:
 Facts:
 {facts}"""
 BRIDGE = """A viewer decides at the end of each chapter whether to keep watching. Below are the chapter endings of a
-documentary narration, each with how the next chapter begins. For each ending that gives no reason to keep watching (it
-sums up, or closes the matter), write one short spoken sentence to end that chapter: a question the next chapter answers,
-or a hint of what is coming. Under {words} words. No numbers, no names, no new facts. Leave endings that already pull the
-viewer on.
+documentary narration, each with how the next chapter begins. Choose at most {most} endings, the ones that most close the
+matter (they sum up and give no reason to keep watching), and for each write one short spoken question that the next
+chapter answers, to end that chapter. Under {words} words. No numbers, no names, no new facts, and nothing the question
+takes as given that the narration has not said. Leave endings that already pull the viewer on. Ask as the narrator, never
+to the viewer: no "find out", "see", "watch", "discover", "stay tuned".
 Return JSON: {{"bridges": [{{"chapter": 0, "text": "..."}}]}}
 
 {endings}"""
 BRIDGE_WORDS = 14
+CLAIMS = """Each line below ends a chapter of a documentary and must only ask a question or say that something is coming.
+List every line that instead states something as having happened or as being so: an event, a cause, an effect, a
+number, a judgement. "Yet the worst was still ahead." and "So why did nobody stop it?" state nothing; "Rates climbed
+sharply." does.
+Return JSON: {{"states": [the numbers of those lines]}}
+
+{lines}"""
+STATES = {"type": "object", "properties": {"states": {"type": "array", "items": {"type": "integer"}}}, "required": ["states"]}
+TRAILER = re.compile(r"^\s*(find out|see|watch|discover|witness|learn|stay|join|let's|let us|keep watching|get ready|buckle)\b", re.I)
 BRIDGED = {"type": "object", "properties": {"bridges": {"type": "array", "items": {"type": "object", "properties": {
     "chapter": {"type": "integer"}, "text": {"type": "string"}}, "required": ["chapter", "text"]}}}, "required": ["bridges"]}
 EXTEND = """This documentary narration is about {words} words too short. Add sentences where the story needs more: explain what
@@ -226,25 +236,39 @@ def _rephrase(draft: dict, pack: list[dict], topic: dict) -> int:
 def _bridges(draft: dict, pack: list[dict], topic: dict) -> int:
     """A chapter that closes the matter gets one last line that gives a reason to keep watching: Japan's and Argentina's
     chapters ended on summaries (10 Nov 2026). The line brings in no number, name or fact, and the film's last chapter
-    keeps its ending. How many chapters got one."""
+    keeps its ending. A strict judge reads every line: one that states what happened is a new fact no code can check
+    (Japan's "Inter-bank lending rates climbed sharply…"), and is dropped. How many chapters got one."""
     chs = draft["chapters"]
     endings = [{"chapter": i, "ends": [s["text"] for s in c["sentences"][-2:]], "next begins": [s["text"] for s in chs[i + 1]["sentences"][:2]]}
                for i, c in enumerate(chs[:-1]) if c["sentences"]]
     if not endings:
         return 0
-    res = llm.complete(BRIDGE.format(words=BRIDGE_WORDS, endings=json.dumps(endings, ensure_ascii=False, indent=1)), json_schema=BRIDGED, temperature=0.5, models=CHEAP)
-    done = set()
+    most = max(1, len(endings) // 2)  # a question at every chapter's end would be one template
+    res = llm.complete(BRIDGE.format(most=most, words=BRIDGE_WORDS, endings=json.dumps(endings, ensure_ascii=False, indent=1)), json_schema=BRIDGED, temperature=0.5, models=CHEAP)
+    done, found = set(), []
     for b in llm.keyed(res, "bridges").get("bridges", []):
         i = b.get("chapter") if isinstance(b, dict) else None
         text = str(b.get("text") or "").strip() if isinstance(b, dict) else ""
-        if not isinstance(i, int) or isinstance(i, bool) or not 0 <= i < len(chs) - 1 or i in done or not text or len(text.split()) > BRIDGE_WORDS:
+        if (not isinstance(i, int) or isinstance(i, bool) or not 0 <= i < len(chs) - 1 or i in done or len(done) >= most
+                or not text.endswith("?") or len(text.split()) > BRIDGE_WORDS):
             continue
         line = {"text": text, "sources": []}
-        if re.search(r"\d", text) or gates._proper(text) or verify.check({"chapters": [{"sentences": [line]}]}, pack, subject=topic["name"]):
+        if re.search(r"\d", text) or TRAILER.search(text) or gates._proper(text) or verify.check({"chapters": [{"sentences": [line]}]}, pack, subject=topic["name"]):
             continue
-        chs[i]["sentences"].append(line)
+        found.append((i, line))
         done.add(i)
-    return len(done)
+    if not found:
+        return 0
+    lines = "\n".join(f"{n}: {line['text']}" for n, (_, line) in enumerate(found))
+    res = llm.complete(CLAIMS.format(lines=lines), json_schema=STATES, temperature=0.0, models=CHEAP)
+    states = llm.keyed(res, "states").get("states")
+    if not isinstance(states, list):
+        return 0  # no judge, no bridge: a line that may state a fact never goes in unread
+    claims = {str(x).strip() for x in states}
+    kept = [(i, line) for n, (i, line) in enumerate(found) if str(n) not in claims]
+    for i, line in kept:
+        chs[i]["sentences"].append(line)
+    return len(kept)
 
 
 def _polish(step, *args) -> int:

@@ -119,13 +119,15 @@ def _place_map(a: float, b: float, place: str, others: list[dict], beside_map: b
 def _split(states: list[dict], place: str, fill=None) -> list[dict]:
     """A scene held past LONGEST, cut into equal parts that alternate with something else: what the film offers for
     those seconds (fill(a, b, the other scenes): one of its photographs, its source's own words), else a map of the
-    story's place. A map is left whole (it moves), and so is a scene no part of which can be filled."""
+    story's place. A map is cut only by what the film offers, never by another map, and comes back landed; a scene a
+    part of which cannot be filled is left whole."""
     out = []
     for i, s in enumerate(states):
         n = math.ceil((s["end"] - s["start"]) / LONGEST - 1e-9)
-        if n < 2 or s.get("kind") == "map":
+        if n < 2:
             out.append(s)
             continue
+        is_map = s.get("kind") == "map"
         after = states[i + 1] if i + 1 < len(states) else None
         step, parts = (s["end"] - s["start"]) / n, []
         for k in range(n):
@@ -133,11 +135,12 @@ def _split(states: list[dict], place: str, fill=None) -> list[dict]:
             mine = [o for o in s.get("overlays") or [] if a <= o["at"] < b]
             if k % 2 == 0:
                 parts.append(inside({**s, "start": a, "end": b, "overlays": mine, "dissolve": bool(s.get("dissolve")) and k == 0,
-                                     **({"events": [dict(e) for e in s["events"]]} if s.get("events") else {})}))
+                                     **({"events": [dict(e) for e in s["events"]]} if s.get("events") else {}),
+                                     **({"again": True} if is_map and k else {})}))  # a map comes back already landed
                 continue
             around = out + parts + states[i + 1:]
-            other = (fill(a, b, around) if fill else None) or _place_map(a, b, place, out + parts + states[:i] + states[i + 1:],
-                                                                          k == n - 1 and bool(after) and after.get("kind") == "map")
+            other = (fill(a, b, around) if fill else None) or (None if is_map else _place_map(
+                a, b, place, out + parts + states[:i] + states[i + 1:], k == n - 1 and bool(after) and after.get("kind") == "map"))
             if other is None:
                 parts = None
                 break

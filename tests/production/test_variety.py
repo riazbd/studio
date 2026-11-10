@@ -142,3 +142,11 @@ def test_the_pace_is_the_top_channels_a_cut_every_four_to_five_seconds():
     assert any("minute 1 has 12 scenes" in p for p in variety.problems(twelve, 60))
     assert any("holds 6.5s" in p for p in variety.problems([st("title", 0, 6.5, text="x"), st("map", 6.5, 9, places=["A"])], 9))
     assert not variety.problems([st("title", 0, 6.0, text="x"), st("map", 6, 9, places=["A"])], 9)
+
+
+def test_a_long_map_is_cut_with_what_the_film_offers_and_comes_back_landed():
+    """The lab plan of 10 Nov 2026 opened on a 12 s map and was held: a map was never cut, so nothing could break it."""
+    doc = {"kind": "document", "fact": "E1", "mark": "m", "quote": "m", "source": "s"}
+    got = variety.fix([st("map", 0, 15, places=["London"])], place="London", fill=lambda a, b, around: dict(doc))
+    assert [s["kind"] for s in got] == ["map", "document", "map"] and got[2]["again"] and not got[0].get("again")
+    assert variety.fix([st("map", 0, 15, places=["London"])], place="London", fill=lambda a, b, around: None)[0]["end"] == 15  # never a map beside a map
