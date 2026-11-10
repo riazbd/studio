@@ -85,9 +85,65 @@ def _length(film) -> float:
     return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3)) if m else 0.0
 
 
+FRAMES_EVERY = 2.0  # seconds between the frames a fingerprint hashes
+NEAR_BITS = 6  # of 64: two frames this close are the same picture
+SAME_FRAMES = 0.30  # a film whose frames match one other film's this often is that film again
+SAME_ORDER = 0.80  # the same scenes in the same order, with new pictures, is a template
+FLAT = 4.0  # grey levels: a frame this even (a fade, a bare page) says nothing about its film
+
+
+def _dhash(px: bytes) -> int | None:
+    """64 bits, one per neighbouring pair in a 9x8 grey frame: is the left one brighter. None for an even frame."""
+    vals = list(px)
+    mean = sum(vals) / len(vals)
+    if (sum((v - mean) ** 2 for v in vals) / len(vals)) ** .5 < FLAT:
+        return None
+    bits = 0
+    for y in range(8):
+        for x in range(8):
+            bits = (bits << 1) | (vals[y * 9 + x] > vals[y * 9 + x + 1])
+    return bits
+
+
+def fingerprint(film, plan: dict) -> dict:
+    """The film as a frame every FRAMES_EVERY seconds, hashed, and its scenes' kinds in order."""
+    raw = subprocess.run([_ff(), "-loglevel", "error", "-i", str(film), "-vf", f"fps=1/{FRAMES_EVERY},scale=9:8:flags=area,format=gray", "-f", "rawvideo", "-"],
+                         capture_output=True, check=True).stdout
+    hashes = [h for h in (_dhash(raw[i:i + 72]) for i in range(0, len(raw) - 71, 72)) if h is not None]
+    return {"hashes": hashes, "kinds": ",".join(str(s.get("kind", "")) for s in plan.get("shots", []))}
+
+
+def similar(mine: dict, others: list[tuple[str, dict]]) -> str | None:
+    """Why this film is too like another, or None."""
+    for name, other in others:
+        theirs = other.get("hashes") or []
+        if mine["hashes"] and theirs:
+            near = sum(1 for h in mine["hashes"] if any(bin(h ^ x).count("1") <= NEAR_BITS for x in theirs))
+            if near / len(mine["hashes"]) > SAME_FRAMES:
+                return f"too like {name}: {round(near / len(mine['hashes']) * 100)}% of its frames match"
+        a, b = mine["kinds"].split(","), str(other.get("kinds", "")).split(",")
+        if len(a) >= 8 and SequenceMatcher(None, a, b, autojunk=False).ratio() > SAME_ORDER:
+            return f"too like {name}: the same order of scenes"
+    return None
+
+
+def alike(store, p, film, plan: dict) -> dict:
+    """Fingerprints the film, keeps the fingerprint for later films, and holds it when it is too like an earlier one."""
+    from studio.core import jsonio
+    mine = fingerprint(film, plan)
+    jsonio.write(store.workdir(p) / "fingerprint.json", mine)
+    others = [(q.id, jsonio.read(store.workdir(q) / "fingerprint.json", {})) for q in store.all() if q.id != p.id and (store.workdir(q) / "fingerprint.json").exists()]
+    why = similar(mine, others)
+    if why:
+        raise CheckFailed(why)
+    return {"frames_hashed": len(mine["hashes"]), "compared_with": len(others)}
+
+
 def run(store, p) -> dict:
     wd = store.workdir(p)
     film = wd / "final.mp4"
     if not film.exists():
         raise CheckFailed("the finished film is missing")
-    return {"chunks_checked": reading(wd / "audio" / "vo"), **picture_and_sound(film), **pace(film)}
+    from studio.core import jsonio
+    plan = jsonio.read(wd / "shots.json", {}) or {}
+    return {"chunks_checked": reading(wd / "audio" / "vo"), **picture_and_sound(film), **pace(film), **alike(store, p, film, plan)}
