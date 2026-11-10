@@ -78,6 +78,16 @@ Sentences, with why each was flagged and the ids of their facts:
 
 Facts:
 {facts}"""
+REPHRASE = """These sentences repeat words the narration said just before, which sounds clumsy aloud. Rewrite each so it says
+the same thing without the repeated words: a shorter name, "it", "that money", or another way of putting it. Same spoken
+style, about the same length. Keep every number and name exactly as it is, and add nothing.
+Return JSON: {{"fixed": [{{"sentence": "the original sentence", "text": "the rewrite", "sources": ["E1"]}}]}}
+
+Sentences, with what each repeats and the ids of their facts:
+{lines}
+
+Facts:
+{facts}"""
 EXTEND = """This documentary narration is about {words} words too short. Add sentences where the story needs more: explain what
 a fact means, why it mattered, what it led to, or bring in another fact from the list. Short spoken sentences, about 15 words,
 in the same voice. A sentence with a number or a name must cite the fact it comes from, with the number and name exactly as
@@ -171,19 +181,35 @@ def _wrong(draft: dict, pack: list[dict], topic: dict) -> list[dict]:
     return [{"sentence": s["text"], "why": "; ".join(w for w in found if f'"{s["text"]}"' in w)} for s in _sentences(draft) if any(f'"{s["text"]}"' in w for w in found)]
 
 
-def _repair(draft: dict, doubts: list[dict], pack: list[dict]) -> None:
-    """One cheap call rewrites only the listed sentences so they say no more than their facts."""
+def _repair(draft: dict, doubts: list[dict], pack: list[dict], prompt: str = REPAIR) -> None:
+    """One cheap call rewrites only the listed sentences so they say no more than their facts (or, with REPHRASE, so
+    they stop repeating what was just said)."""
     by_text = {s["text"]: s for s in _sentences(draft)}
     asked = [{"sentence": d["sentence"], "why": d.get("why", ""), "sources": by_text[d["sentence"]].get("sources", [])} for d in doubts if d["sentence"] in by_text]
     if not asked:
         return
     used = {i for a in asked for i in a["sources"]}
     facts = "\n".join(f'{e["id"]}: {e["quote"]}' for e in pack if e["id"] in used) or "(none)"
-    res = llm.complete(REPAIR.format(lines=json.dumps(asked, ensure_ascii=False), facts=facts), json_schema=FIXED, temperature=0.2, models=CHEAP)
+    res = llm.complete(prompt.format(lines=json.dumps(asked, ensure_ascii=False), facts=facts), json_schema=FIXED, temperature=0.2, models=CHEAP)
     for f in llm.keyed(res, "fixed").get("fixed", []):
         s = by_text.get(f.get("sentence")) if isinstance(f, dict) else None
         if s and isinstance(f.get("text"), str) and f["text"].strip():
             s["text"], s["sources"] = f["text"].strip(), [x for x in f.get("sources", []) if isinstance(x, str)]
+
+
+def _rephrase(draft: dict, pack: list[dict], topic: dict) -> int:
+    """Sentences that repeat what was just said are said again differently by the cheap model; a rewrite code then
+    proves wrong goes back to the sentence it replaced. How many were rephrased."""
+    asked = gates.repeats(draft)
+    if not asked:
+        return 0
+    before = {id(s): (s["text"], list(s.get("sources", []))) for s in _sentences(draft)}
+    _repair(draft, asked, pack, REPHRASE)
+    wrong = {w["sentence"] for w in _wrong(draft, pack, topic)}
+    for s in _sentences(draft):
+        if s["text"] in wrong and before[id(s)][0] != s["text"]:
+            s["text"], s["sources"] = before[id(s)]
+    return sum(1 for s in _sentences(draft) if before[id(s)][0] != s["text"])
 
 
 def _extend(draft: dict, pack: list[dict], topic: dict) -> None:
@@ -262,7 +288,8 @@ def write(topic: dict, pack: list[dict], log=None, avoid: list[str] = ()) -> tup
         if log:
             log(attempt, draft, problems)
         if not problems:
-            return draft, attempt, 0, []
+            return draft, attempt, 0, []  # repeated words are rephrased by run(), after every path: never a draft of their own
+        problems += [f'"{r["sentence"]}": {r["why"]}' for r in gates.repeats(draft)]
         fixes = ("\nYour last draft is below. Keep every sentence that is not listed as wrong, word for word, and change only these:\n"
                  + "\n".join(f"- {x}" for x in problems) + "\n\nLast draft:\n" + json.dumps(draft, ensure_ascii=False))
     story = gates.all_problems(draft)
@@ -286,7 +313,8 @@ def run(store, p) -> dict:
     earlier = [jsonio.read(store.workdir(q) / "script.json", {}) for q in store.all() if q.id != p.id][-RECENT_FILMS:]
     avoid = stock_phrases(earlier)
     draft, attempts, cut, doubted = write(p.topic, pack, log, avoid)
+    rephrased = _rephrase(draft, pack, p.topic)
     for c in draft["chapters"]:
         c["text"] = " ".join(s["text"] for s in c["sentences"])
     jsonio.write(folder / "script.json", draft)
-    return {"attempts": attempts, "cut": cut, "doubted": doubted, "words": _words(draft), "title": draft["title"], "avoided": len(avoid)}
+    return {"attempts": attempts, "cut": cut, "doubted": doubted, "rephrased": rephrased, "words": _words(draft), "title": draft["title"], "avoided": len(avoid)}

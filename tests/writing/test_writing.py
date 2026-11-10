@@ -310,3 +310,23 @@ def test_a_possessive_is_the_same_name():
     ev = EV + [{"id": "E9", "quote": "George Soros made a profit of about $1 billion.", "url": "u", "source": "s"}]
     assert verify.check(doc(line("Soros's bet paid off.", "E9")), ev) == []
     assert verify.check(doc(line("George Soros’s bet paid off.", "E9")), ev) == []
+
+
+TOLLS = [line("In 2023 the canal earned $10.25 billion from shipping toll fees.", "E1"), line("Those shipping toll fees kept the state afloat."),
+         line("Shipping toll fees became a lifeline.")]
+
+
+def test_a_phrase_repeated_close_together_is_said_again_differently(store, monkeypatch):
+    fix = {"fixed": [{"sentence": "Those shipping toll fees kept the state afloat.", "text": "That money kept the state afloat.", "sources": []},
+                     {"sentence": "Shipping toll fees became a lifeline.", "text": "It became a lifeline.", "sources": []}]}
+    p, seen = written(store, monkeypatch, [{"title": "T", "chapters": [{"title": "One", "sentences": deepcopy(TOLLS)}]}], fixes=[fix])
+    got = script.run(store, p)
+    assert "That money kept the state afloat. It became a lifeline." in saved(store, p) and got["rephrased"] == 2
+    assert any(s.startswith("These sentences repeat") and "shipping toll fees" in s for s in seen)
+
+
+def test_a_rephrasing_that_breaks_a_fact_is_taken_back(store, monkeypatch):
+    fix = {"fixed": [{"sentence": "Those shipping toll fees kept the state afloat.", "text": "That $99 billion kept the state afloat.", "sources": ["E1"]}]}
+    p, _ = written(store, monkeypatch, [{"title": "T", "chapters": [{"title": "One", "sentences": deepcopy(TOLLS)}]}], fixes=[fix])
+    script.run(store, p)
+    assert "Those shipping toll fees kept the state afloat." in saved(store, p) and "$99" not in saved(store, p)

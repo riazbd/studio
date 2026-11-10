@@ -76,7 +76,7 @@ def test_a_long_hold_is_cut_and_its_second_half_goes_back_to_the_storys_place():
 
 
 def test_a_hold_twice_too_long_alternates_with_the_place():
-    got = variety.fix([st("counter", 0, 20, value=3)], place="London")
+    got = variety.fix([st("counter", 0, 14, value=3)], place="London")
     assert [s["kind"] for s in got] == ["counter", "map", "counter"] and all(s["end"] - s["start"] <= variety.LONGEST for s in got)
 
 
@@ -104,7 +104,7 @@ def test_a_minute_with_too_few_scenes_is_reported():
     """The top channels cut 13-15 times a minute; the tenth pilot's plan had 12 scenes in 62 s and sat still between."""
     slow = [st(k, i * 6.0, i * 6.0 + 6) for i, k in enumerate(["map", "title", "counter", "bars", "icons", "flow", "line", "versus", "document", "ranking"])]
     assert any("scenes" in p and "minute 1" in p for p in variety.problems(slow, 60))
-    quick = [st(k, i * 5.0, i * 5.0 + 5) for i, k in enumerate(["map", "title", "counter", "bars", "icons", "flow", "line", "versus", "document", "ranking", "map", "title"])]
+    quick = [st(k, i * 4.6, i * 4.6 + 4.6) for i, k in enumerate(["map", "title", "counter", "bars", "icons", "flow", "line", "versus", "document", "ranking", "map", "title", "counter"])]
     assert not any("scenes" in p for p in variety.problems(quick, 60))
 
 
@@ -116,9 +116,9 @@ def test_a_long_hold_is_cut_with_what_the_film_offers_for_those_seconds_before_i
     def fill(a, b, around):
         asked.append((a, b, len(around)))
         return {"kind": "document", "fact": "E1", "mark": "m", "quote": "q m", "source": "BBC"}
-    got = variety.fix([st("map", 0, 3, places=["London"]), st("counter", 3, 16, value=3)], place="London", fill=fill)
-    assert [(s["kind"], s["start"], s["end"]) for s in got] == [("map", 0, 3), ("counter", 3, 9.5), ("document", 9.5, 16)]
-    assert asked == [(9.5, 16, 2)] and got[2]["overlays"] == [] and not got[2]["dissolve"]
+    got = variety.fix([st("map", 0, 3, places=["London"]), st("counter", 3, 14, value=3)], place="London", fill=fill)
+    assert [(s["kind"], s["start"], s["end"]) for s in got] == [("map", 0, 3), ("counter", 3, 8.5), ("document", 8.5, 14)]
+    assert asked == [(8.5, 14, 2)] and got[2]["overlays"] == [] and not got[2]["dissolve"]
 
 
 def test_with_nothing_to_offer_the_place_is_drawn_and_with_neither_the_hold_stays_for_the_planner():
@@ -132,4 +132,13 @@ def test_with_nothing_to_offer_the_place_is_drawn_and_with_neither_the_hold_stay
 def test_a_hold_three_times_too_long_gets_a_different_filler_each_time():
     shown = iter([{"kind": "picture", "picture": "P1"}, {"kind": "document", "fact": "E1", "mark": "m", "quote": "m", "source": "s"}])
     got = variety.fix([st("counter", 0, 30, value=3)], place="", fill=lambda a, b, around: next(shown, None))
-    assert [s["kind"] for s in got] == ["counter", "picture", "counter", "document"] and all(s["end"] - s["start"] <= variety.LONGEST for s in got)
+    assert [s["kind"] for s in got] == ["counter", "picture", "counter", "document", "counter"] and all(s["end"] - s["start"] <= variety.LONGEST for s in got)
+
+
+def test_the_pace_is_the_top_channels_a_cut_every_four_to_five_seconds():
+    """They cut 13 to 15 times a minute (measured 10 Nov 2026). The lab pilot held drawn scenes 7 to 8 s and they
+    measured 20 to 33% moving against the channels' 75%."""
+    twelve = [st(k, i * 5.0, i * 5.0 + 5) for i, k in enumerate(["map", "title", "counter", "bars", "icons", "flow", "line", "versus", "document", "ranking", "map", "title"])]
+    assert any("minute 1 has 12 scenes" in p for p in variety.problems(twelve, 60))
+    assert any("holds 6.5s" in p for p in variety.problems([st("title", 0, 6.5, text="x"), st("map", 6.5, 9, places=["A"])], 9))
+    assert not variety.problems([st("title", 0, 6.0, text="x"), st("map", 6, 9, places=["A"])], 9)

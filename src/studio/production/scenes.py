@@ -35,7 +35,7 @@ the source. Real photographs only of the people the narration names and the film
 Something new arrives every 3 to 4 seconds, and every number, date and name appears as the narrator says it.
 
 Plan "beats" for the narration below. A beat starts at a word of a sentence and lasts until the next beat: a new beat
-every 6 to 9 words. Never the same kind twice in a row; use many kinds. Each beat has:
+every 5 to 7 words. Never the same kind twice in a row; use many kinds. Each beat has:
 - "sentence": the sentence number; "from": the first 2 to 4 words of the beat, copied exactly from that sentence.
 - "scene", one of:
   {{"kind":"portrait","entity":"full name of a person the narration names"}}

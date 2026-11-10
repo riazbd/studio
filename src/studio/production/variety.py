@@ -8,8 +8,8 @@ from studio.core.errors import CheckFailed
 
 MAX_SHARE = 0.25  # of the film's time, for any one kind
 KINDS_PER_MINUTE = 4
-SCENES_PER_MINUTE = 11  # the top channels cut 13-15 times a minute; the tenth pilot planned 12 in 62 s and sat still
-LONGEST = 8.0  # seconds one scene may hold
+SCENES_PER_MINUTE = 13  # the top channels cut 13-15 times a minute; the tenth pilot planned 12 in 62 s and sat still
+LONGEST = 6.0  # seconds one scene may hold: drawn scenes held 7-8 s measured 20-33% moving (lab pilot, 10 Nov 2026)
 PLACE_AGAIN = 30.0  # seconds before the story's place may be drawn again as the filler of a long hold
 LAYOUTS = 3
 JUDGED_FROM = 60.0  # seconds: shares mean nothing in a film of a handful of scenes
@@ -40,7 +40,7 @@ def problems(states: list[dict], seconds: float) -> list[str]:
             out.append(f"minute {m + 1} uses {len(seen)} kinds ({', '.join(sorted(seen))}); use at least {KINDS_PER_MINUTE} kinds in every minute")
         began = sum(1 for s in states if lo <= s["start"] < hi)
         if began < SCENES_PER_MINUTE:
-            out.append(f"minute {m + 1} has {began} scenes; plan at least {SCENES_PER_MINUTE} scenes in every minute, a new beat every 6 to 9 words")
+            out.append(f"minute {m + 1} has {began} scenes; plan at least {SCENES_PER_MINUTE} scenes in every minute, a new beat every 5 to 7 words")
     for s in states:
         if s["end"] - s["start"] > LONGEST:
             out.append(f"the {s['kind']} at {s['start']:.1f}s holds {s['end'] - s['start']:.1f}s; at most {LONGEST:.0f}s, add a beat inside it")
