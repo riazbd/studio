@@ -150,3 +150,13 @@ def test_a_long_map_is_cut_with_what_the_film_offers_and_comes_back_landed():
     got = variety.fix([st("map", 0, 15, places=["London"])], place="London", fill=lambda a, b, around: dict(doc))
     assert [s["kind"] for s in got] == ["map", "document", "map"] and got[2]["again"] and not got[0].get("again")
     assert variety.fix([st("map", 0, 15, places=["London"])], place="London", fill=lambda a, b, around: None)[0]["end"] == 15  # never a map beside a map
+
+
+def test_the_parts_of_a_cut_scene_never_share_their_elements():
+    """A lab plan's bars cut around a photograph arrived at 13.7 s in a part that ended at 9.6 s: both parts held the same
+    list, and timing the second moved the first (10 Nov 2026)."""
+    bars = {**BARS3, "bars": [{"label": "a", "value": 3, "at": 1.0}, {"label": "b", "value": 2, "at": 9.5}]}
+    doc = {"kind": "document", "fact": "E1", "mark": "m", "quote": "m", "source": "s"}
+    got = variety.fix([st("bars", 0, 13, **bars)], place="", fill=lambda a, b, around: dict(doc))
+    first, last = got[0], got[-1]
+    assert first["bars"] is not last["bars"] and all(first["start"] <= x["at"] <= first["end"] for x in first["bars"])

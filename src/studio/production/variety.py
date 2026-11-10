@@ -2,6 +2,7 @@
 that are one template repeated, and the pilots showed what a model's plan does when nothing checks it: five flights
 into one map, six headlines in a minute, one photo held for 11 s. Every plan is measured against these rules; the
 planner is asked again with what broke, code fixes what its data allows, and a film that still breaks them is held."""
+import copy
 import math
 
 from studio.core.errors import CheckFailed
@@ -134,9 +135,8 @@ def _split(states: list[dict], place: str, fill=None) -> list[dict]:
             a, b = round(s["start"] + k * step, 3), (s["end"] if k == n - 1 else round(s["start"] + (k + 1) * step, 3))
             mine = [o for o in s.get("overlays") or [] if a <= o["at"] < b]
             if k % 2 == 0:
-                parts.append(inside({**s, "start": a, "end": b, "overlays": mine, "dissolve": bool(s.get("dissolve")) and k == 0,
-                                     **({"events": [dict(e) for e in s["events"]]} if s.get("events") else {}),
-                                     **({"again": True} if is_map and k else {})}))  # a map comes back already landed
+                parts.append(inside({**copy.deepcopy(s), "start": a, "end": b, "overlays": mine, "dissolve": bool(s.get("dissolve")) and k == 0,
+                                     **({"again": True} if is_map and k else {})}))  # its own elements; a map comes back already landed
                 continue
             around = out + parts + states[i + 1:]
             other = (fill(a, b, around) if fill else None) or (None if is_map else _place_map(
