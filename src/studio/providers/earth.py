@@ -31,6 +31,8 @@ def _load() -> dict:
 
 @functools.lru_cache(maxsize=1)
 def countries() -> tuple[dict, ...]:
+    """Every country with its outline. "sovereign": its own sovereign, so it is named on a map; Natural Earth types the
+    Isle of Man "Country", like Denmark, and the tenth pilot named it over Northern Ireland."""
     out = []
     for f in _load()["features"]:
         g, p = f.get("geometry") or {}, f["properties"]
@@ -41,7 +43,7 @@ def countries() -> tuple[dict, ...]:
             continue
         allp = np.concatenate(rings)
         out.append({"name": p.get("NAME") or p.get("ADMIN"), "code": p.get("ADM0_A3"), "label": (p.get("LABEL_X"), p.get("LABEL_Y")),
-                    "rank": p.get("LABELRANK") or 9, "sovereign": (p.get("ADMIN") or "") == (p.get("SOVEREIGNT") or "-"),  # TYPE "Country" also covers the Isle of Man "rings": rings, "outer": [np.asarray(poly[0], dtype=np.float64)[:, :2] for poly in polys if len(poly[0]) >= 3],
+                    "rank": p.get("LABELRANK") or 9, "sovereign": (p.get("ADMIN") or "") == (p.get("SOVEREIGNT") or "-"), "rings": rings, "outer": [np.asarray(poly[0], dtype=np.float64)[:, :2] for poly in polys if len(poly[0]) >= 3],
                     "box": [allp[:, 0].min(), allp[:, 1].min(), allp[:, 0].max(), allp[:, 1].max()]})
     return tuple(out)
 

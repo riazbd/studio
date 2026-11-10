@@ -17,3 +17,13 @@ def test_a_dependency_is_not_named_as_a_country(monkeypatch):
         assert {c["name"]: c["sovereign"] for c in earth.countries()} == {"Isle of Man": False, "Denmark": True, "Ireland": True}
     finally:
         earth.countries.cache_clear()
+
+
+def test_a_point_is_found_in_its_country(monkeypatch):
+    """The sovereign rule's comment once swallowed the rest of its line, and with it every country's outline."""
+    monkeypatch.setattr(earth, "_load", lambda: {"features": [_feature("Denmark", "Denmark", "Country")]})
+    earth.countries.cache_clear()
+    try:
+        assert earth.country_at(0.5, 0.25)["name"] == "Denmark" and earth.country_at(5, 5) is None
+    finally:
+        earth.countries.cache_clear()
