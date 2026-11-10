@@ -402,3 +402,35 @@ def test_a_bridge_is_a_question_and_at_most_half_the_chapters_get_one(store, mon
     p, seen = written(store, monkeypatch, [FIVE], bridges=[bridges])
     assert script.run(store, p)["bridged"] == 2 and [c[-1] for c in chapters(store, p)][1:3] == ["So who would blink first?", "What could stop it now?"]
     assert "at most 2" in next(x for x in seen if x.startswith("A viewer decides"))
+
+
+def test_a_writer_that_fails_after_a_draft_finishes_that_draft_instead_of_starting_over(store, monkeypatch):
+    """The Argentina pilot of 11 Nov 2026 lost its draft twice: the re-draft timed out, then met a 503, and each retry
+    began again from nothing on the writer's twenty drafts a day."""
+    from studio.core.errors import LLMError
+    bad = line("In 2023 the canal earned $99 billion.", "E1")
+    fix = {"fixed": [{"sentence": "In 2023 the canal earned $99 billion.", "text": "That year it earned a record $10.25 billion.", "sources": ["E1"]}]}
+    p, seen = written(store, monkeypatch, [_film(bad)], fixes=[fix])
+    real = llm.complete
+    drafts = []
+
+    def complete(prompt, **k):
+        if prompt.startswith("Write the narration"):
+            drafts.append(prompt)
+            if len(drafts) > 1:
+                raise LLMError("the writer's Gemini models failed: gemini gemini-3.8-flash 503")
+        return real(prompt, **k)
+    monkeypatch.setattr(llm, "complete", complete)
+    got = script.run(store, p)
+    assert len(drafts) == 2 and "a record $10.25 billion" in saved(store, p) and "$99" not in saved(store, p) and got["attempts"] == 1
+
+
+def test_a_writer_that_fails_on_its_first_draft_still_waits_and_tries_later(store, monkeypatch):
+    from studio.core.errors import LLMError
+    p, _ = written(store, monkeypatch, [GOOD])
+
+    def down(prompt, **k):
+        raise LLMError("the writer's Gemini models failed: 503")
+    monkeypatch.setattr(llm, "complete", down)
+    with pytest.raises(LLMError):
+        script.run(store, p)

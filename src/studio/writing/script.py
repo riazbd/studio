@@ -349,8 +349,17 @@ def write(topic: dict, pack: list[dict], log=None, avoid: list[str] = ()) -> tup
     angle = topic.get("angle") or f"why {topic['name']} matters more than anyone thinks"
     fixes, draft, hard, doubts = "", None, [], []
     habit = ("\nEarlier films on this channel already used these phrases; say it differently this time: " + "; ".join(f'"{x}"' for x in avoid) + "\n") if avoid else ""
+    made = 0
     for attempt in range(1, TRIES + 1):
-        draft = llm.complete(PROMPT.format(name=topic["name"], angle=angle, facts=facts, fixes=habit + fixes), json_schema=SCHEMA, temperature=0.8, models=MODELS, fallback=False)
+        try:
+            new = llm.complete(PROMPT.format(name=topic["name"], angle=angle, facts=facts, fixes=habit + fixes), json_schema=SCHEMA, temperature=0.8, models=MODELS, fallback=False)
+        except LLMError:
+            # the writer down after a draft: that draft is repaired and finished rather than begun again (the Argentina
+            # pilot of 11 Nov 2026 lost its draft to a timeout, then to a 503); with no draft, or one whose story fails, wait
+            if draft is None or gates.all_problems(draft):
+                raise
+            break
+        draft, made = new, attempt
         hard, doubts = _review(draft, pack, topic)
         problems = hard or [f'"{d["sentence"]}": {d.get("why", "")}' for d in doubts]
         if log:
@@ -362,9 +371,9 @@ def write(topic: dict, pack: list[dict], log=None, avoid: list[str] = ()) -> tup
                  + "\n".join(f"- {x}" for x in problems) + "\n\nLast draft:\n" + json.dumps(draft, ensure_ascii=False))
     story = gates.all_problems(draft)
     if story:  # facts can be repaired after the last try; a story with no hook, no people or a recap ending cannot
-        raise CheckFailed("the script failed the story gates after " + str(TRIES) + " drafts: " + "; ".join(story)[:500])
+        raise CheckFailed("the script failed the story gates after " + str(made) + " drafts: " + "; ".join(story)[:500])
     draft, cut, left = _finish(draft, None if hard else doubts, pack, topic)
-    return draft, TRIES, cut, left
+    return draft, made, cut, left
 
 
 def run(store, p) -> dict:
