@@ -352,3 +352,34 @@ def test_words_the_facts_do_not_hold_are_judged_inside_each_try_and_named_in_the
     scenes.run(store, p)
     planner = [a for a in asked if a.startswith("You are the motion designer")]
     assert len(planner) == 2 and "Traders send to Soros (profits paid)" in planner[1] and "not what the facts say" in planner[1]
+
+
+def _versus(right_on):
+    return {"kind": "versus", "title": "Rate fight", "left": {"name": "Lamont", "note": "Raised rates", "on": "Lamont"},
+            "right": {"name": "Traders", "note": "Sold pounds", "on": right_on}}
+
+
+def test_a_name_said_during_a_drawn_scene_cuts_to_the_face_and_keeps_the_scene():
+    """The lab pilot of 10 Nov 2026 lost its "Intervention Battle" scene: Soros was named in it, so the whole scene
+    became his photo."""
+    script = {**SCRIPT, "beats": {"people": "George Soros"}}
+    got = scenes.build({"place": "London", "beats": [{"sentence": 0, "from": "On", "scene": _versus("12%")},
+                                                     {"sentence": 2, "from": "By evening", "scene": {"kind": "map", "places": ["London"]}}]},
+                       script, PACK, WORDS, SECONDS)
+    soros_at = WORDS[[w["word"] for w in WORDS].index("Soros")]["start"]
+    fight = next(s for s in got if s.get("title") == "Rate fight")
+    face = next(s for s in got if s["kind"] == "portrait" and s["entity"] == "George Soros")
+    assert fight["kind"] == "versus" and abs(fight["end"] - soros_at) < .01 and abs(face["start"] - soros_at) < .01
+    assert fight["left"]["at"] < fight["right"]["at"] < fight["end"]
+
+
+def test_a_drawn_scene_still_to_show_its_parts_waits_and_the_face_comes_on_a_later_naming():
+    script = {**SCRIPT, "beats": {"people": "George Soros"}}
+    got = scenes.build({"place": "London", "beats": [{"sentence": 0, "from": "On", "scene": _versus("pound,")},
+                                                     {"sentence": 2, "from": "By evening", "scene": {"kind": "map", "places": ["London"]}}]},
+                       script, PACK, WORDS, SECONDS)
+    names = [i for i, w in enumerate(WORDS) if w["word"] == "Soros"]
+    fight = next(s for s in got if s.get("title") == "Rate fight")
+    face = next(s for s in got if s["kind"] == "portrait" and s["entity"] == "George Soros")
+    assert fight["kind"] == "versus" and fight["end"] > WORDS[names[0]]["start"]
+    assert fight["end"] <= face["start"] <= WORDS[names[1]]["start"] < face["end"]

@@ -154,30 +154,41 @@ def _overlay(raw, pack: list[dict], sentence: str) -> dict | None:
 
 
 def _faces(states: list[dict], people: list[str], per: list[list[str]], times: list[list[float]], place: str) -> list[dict]:
-    """The moment the story first says one of its people's names, the picture is that person. The fourth and sixth
-    pilots named John Major over buildings and maps: the plan had no beat starting on his sentence."""
+    """When the story names one of its people, the picture is that person. The fourth and sixth pilots named John Major
+    over buildings and maps: the plan had no beat starting on his sentence. A scene the name falls in is cut on the
+    name, never replaced whole when it has its own things to show: the lab pilot of 10 Nov 2026 lost its "Intervention
+    Battle" to Soros's photo. Where no cut fits, the face waits for the next time the name is said."""
     for person in people:
         last = _tokens(person.split()[-1])
-        at = next((times[i][j] for i, toks in enumerate(per) for j, t in enumerate(toks) if last and t == last[0]), None)
-        if at is None:
-            continue
-        s = next((x for x in states if x["start"] <= at < x["end"]), None)
-        if not s or (s.get("kind") == "portrait" and s.get("entity") == person):
-            continue
-        if any(x.get("kind") == "portrait" and x.get("entity") == person and x["end"] <= s["start"] for x in states):
-            continue  # already shown
-        if s.get("kind") == "portrait" and at - s["start"] >= MIN_STATE and s["end"] - at >= MIN_STATE:
-            # someone else is on screen: cut on the name (the seventh pilot labelled John Major's photo "Norman Lamont")
-            k = states.index(s)
-            first = {**s, "end": at, "overlays": [o for o in s["overlays"] if o["at"] < at]}
-            s = {**s, "start": at, "dissolve": False, "overlays": [o for o in s["overlays"] if o["at"] >= at]}
-            states[k:k + 1] = [first, s]
-        elif s.get("kind") == "portrait" and s["end"] - at < MIN_STATE:
-            continue  # named at the very end of someone else's shot: the next shot carries on
-        for k in ("search", "places", "route", "card", "image"):
-            s.pop(k, None)
-        s.update(kind="portrait", entity=person, place=place)
+        said = [times[i][j] for i, toks in enumerate(per) for j, t in enumerate(toks) if last and t == last[0]]
+        for at in said:
+            s = next((x for x in states if x["start"] <= at < x["end"]), None)
+            if s and s.get("kind") == "portrait" and s.get("entity") == person:
+                break
+            if any(x.get("kind") == "portrait" and x.get("entity") == person and x["end"] <= at for x in states):
+                break  # already shown
+            if s and _face_on(states, s, at, person, place):
+                break
     return states
+
+
+def _face_on(states: list[dict], s: dict, at: float, person: str, place: str) -> bool:
+    """The person's face from the moment they are named: the scene before keeps its time up to the name."""
+    drawn = s.get("kind") in kinds.DRAWN
+    whole = at - s["start"] < MIN_STATE
+    if s["end"] - at < MIN_STATE or (whole and (drawn or s.get("kind") == "portrait")):
+        return False  # named at the very end, or at the start of a scene that has its own things to show
+    if drawn and any(not isinstance(p.get("at"), (int, float)) or p["at"] >= at for p in variety.parts(s)):
+        return False  # its chart or sides are still to arrive
+    face = {"kind": "portrait", "entity": person, "place": place, "pan": s.get("pan", 1), "words": [],
+            "start": s["start"] if whole else at, "end": s["end"], "dissolve": s.get("dissolve", False) if whole else False,
+            "overlays": [o for o in s["overlays"] if whole or o["at"] >= at]}
+    k = states.index(s)
+    if whole:
+        states[k] = face
+    else:
+        states[k:k + 1] = [{**s, "end": at, "overlays": [o for o in s["overlays"] if o["at"] < at]}, face]
+    return True
 
 
 def _no_wrong_names(states: list[dict], people: list[str]) -> list[dict]:
