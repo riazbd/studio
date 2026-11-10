@@ -162,7 +162,9 @@ const GLOW=[{w:20,c:'#f2a31c',a:.16},{w:9,c:'#f2a31c',a:.42},{w:3.4,c:'#ffe0a3',
 // Entrances 0.3-0.5 s on the motion curve of the design systems the research measured.
 const bez=(x1,y1,x2,y2)=>t=>{if(t<=0)return 0;if(t>=1)return 1;let a=0,b=1,u=t;for(let k=0;k<30;k++){u=(a+b)/2;const x=3*(1-u)*(1-u)*u*x1+3*(1-u)*u*u*x2+u*u*u;if(x<t)a=u;else b=u}return 3*(1-u)*(1-u)*u*y1+3*(1-u)*u*u*y2+u*u*u};
 const EIN=bez(0,0,.38,.9);
-function enter(e,t,at,dur=.4,dy=18){const p=EIN(clamp((t-at)/dur));e.style.opacity=p;e.style.transform=`translate3d(0,${((1-p)*dy).toFixed(2)}px,0)`;return p}
+// once arrived, no transform is left behind: a leftover translate3d made each word its own layer, snapped to whole
+// pixels while the camera moved it (the owner saw the text tremble, 11 Nov 2026)
+function enter(e,t,at,dur=.4,dy=18){const p=EIN(clamp((t-at)/dur));e.style.opacity=p;e.style.transform=p<1?`translate3d(0,${((1-p)*dy).toFixed(2)}px,0)`:'';return p}
 const PLACES={tl:{left:'90px',top:'90px'},tr:{right:'90px',top:'90px'},bl:{left:'90px',bottom:'140px'}};
 function place(e,where){Object.assign(e.style,PLACES[where]||PLACES.tl)}
 function fmtv(x,unit,dec){const u=unit||'';const v=(dec?x.toFixed(dec):Math.round(x)).toLocaleString('en-US');return u.startsWith('$')||u.startsWith('£')||u.startsWith('€')?u[0]+v+(/^[a-z]{3,}/i.test(u.slice(1))?' ':'')+u.slice(1):v+(u?(u==='%'?'%':' '+u):'')}
@@ -339,7 +341,7 @@ function camPlan(c){const s=c.s,lead=V3.has(s.kind)?LEAD:0,was=c.cam.style.trans
 function camera(c,t){const s=c.s,d=s.end-s.start;if(!(d>0)||!CAMERA.has(s.kind)||!c.cam)return;
   if(!c.plan){c.plan=camPlan(c);c.update(V3.has(s.kind)?t+LEAD:t)}  // measured at the end, then back to now
   const tf=s.start+Math.min(Math.max(d*.5,1.4),d-1.3),q=c.plan.k*EIN(clamp((t-tf)/.6)),p=EIN(clamp((t-s.start)/d)),[z,fx,fy]=view(c.plan.push*c.plan.zp(p),q,c.plan.fp,c.plan.dir*c.plan.drift*(p-.5));
-  c.cam.style.transformOrigin='0 0';c.cam.style.transform=`translate(960px,540px) scale(${z.toFixed(4)}) translate(${(-fx).toFixed(2)}px,${(-fy).toFixed(2)}px)`}
+  c.cam.style.transformOrigin='0 0';c.cam.style.transform=`translate(960px,540px) scale(${z.toFixed(6)}) translate(${(-fx).toFixed(3)}px,${(-fy).toFixed(3)}px)`}
 // a label that moves with a moving picture is placed by transform, a fraction of a pixel at a time: placed by
 // left/top it jumped whole pixels over a map that glided, and the owner saw the text tremble (11 Nov 2026)
 function glide(e,x,y){e.style.left='0';e.style.top='0';e.style.willChange='transform';e.style.transform=`translate3d(${x.toFixed(2)}px,${y.toFixed(2)}px,0)`}
@@ -412,7 +414,7 @@ versus(s,e){
   const prep=once(()=>{if(t0)fitW(t0,1640,64,40);sides.forEach(o=>{const W=stack?1500:760;fitW(o.nm,W,64,32);if(o.nu)fitW(o.nu,W,stack?150:170,60);if(o.no)fitW(o.no,W,42,24)})});
   return{imgs:[],focus:()=>mid(sides[1].b),update(t){prep();if(t0)enter(t0,t,s.start+.1);sides.forEach(o=>{const p=EIN(clamp((t-o.at)/.45));o.b.style.opacity=p;
     const w=EIN(clamp((t-o.at+.25)/.5)),far=(1-w)*(stack?1920:960)*(o.i?1:-1);panels[o.i].style.transform=`translate3d(${far.toFixed(1)}px,0,0)`;
-    o.b.style.transform=stack?`translate3d(0,${((1-p)*(o.i?40:-40)).toFixed(1)}px,0)`:`translate3d(${((1-p)*(o.i?60:-60)).toFixed(1)}px,0,0)`});
+    o.b.style.transform=p>=1?'':stack?`translate3d(0,${((1-p)*(o.i?40:-40)).toFixed(1)}px,0)`:`translate3d(${((1-p)*(o.i?60:-60)).toFixed(1)}px,0,0)`});
     const b=EIN(clamp((t-s.start-.2)/.4));badge.style.opacity=b;badge.style.transform=`translate(-50%,-50%) scale(${(.7+.3*b).toFixed(3)})`}}},
 
 timeline(s,e){
@@ -475,7 +477,7 @@ title(s,e){
   q.style.textWrap='balance';  // two even lines at most: the thirteenth pilot left "England?" alone on a third
   const prep=once(()=>fitN(q,1440,2,s.text.length>60?96:130,48));
   return{imgs:[],update(t){prep();const o=EIN(clamp((t-s.start-.05)/.45)),z=ease(clamp((t-s.start)/(s.end-s.start+FADE)));a.style.opacity=o;a.style.transform=`scale(${lerp(.99,1.06,z)})`;
-    spans.forEach((sp,i)=>{const p=EIN(clamp((t-s.start-.05-i*step)/.3));sp.style.opacity=p;sp.style.transform=`translate3d(0,${((1-p)*22).toFixed(1)}px,0)`});
+    spans.forEach((sp,i)=>{const p=EIN(clamp((t-s.start-.05-i*step)/.3));sp.style.opacity=p;sp.style.transform=p<1?`translate3d(0,${((1-p)*22).toFixed(1)}px,0)`:''});
     u.style.width=(EIN(clamp((t-s.start-.4)/.5))*240).toFixed(1)+'px'}}}
 };
 Object.assign(KINDS,DRAWN);

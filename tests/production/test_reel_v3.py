@@ -432,3 +432,51 @@ def test_a_title_takes_at_most_two_even_lines(page):
 def _two_even_lines(at, kind_of_type):
     tops = at(5.9, "(() => { const t = {}; document.querySelectorAll('.ask .w').forEach(w => { const k = Math.round(w.getBoundingClientRect().top / 10); t[k] = (t[k] || 0) + w.textContent.length; }); return Object.values(t); })()")
     assert len(tops) <= 2 and (len(tops) == 1 or min(tops) >= max(tops) * .5), (kind_of_type, tops)
+
+
+def _shift(a, b):
+    """How far picture b moved from a, to a tenth of a pixel (phase correlation)."""
+    import numpy as np
+    A, B = np.fft.fft2(a - a.mean()), np.fft.fft2(b - b.mean())
+    R = A * B.conj()
+    r = np.fft.ifft2(R / (np.abs(R) + 1e-9)).real
+    h, w = r.shape
+    y, x = np.unravel_index(r.argmax(), r.shape)
+    py = .5 * (r[(y - 1) % h, x] - r[(y + 1) % h, x]) / (r[(y - 1) % h, x] - 2 * r[y, x] + r[(y + 1) % h, x] + 1e-12)
+    px = .5 * (r[y, (x - 1) % w] - r[y, (x + 1) % w]) / (r[y, (x - 1) % w] - 2 * r[y, x] + r[y, (x + 1) % w] + 1e-12)
+    return ((x + px + w / 2) % w - w / 2), ((y + py + h / 2) % h - h / 2)
+
+
+@pytest.mark.parametrize("kind", ["bars", "flow", "versus", "portrait", "map"])
+def test_text_moves_smoothly_from_frame_to_frame(page, tmp_path, kind):
+    """The owner saw the text tremble (11 Nov 2026): in the thirteenth pilot's code a word's motion changed by 0.37 to
+    0.47 px from one frame to the next, up and down. A glide changes by hundredths."""
+    import io
+
+    import numpy as np
+    from PIL import Image
+    from playwright.sync_api import sync_playwright
+
+    from studio.production import render
+    Image.new("RGB", (1200, 1500), "#556677").save(tmp_path / "assets" / "face.jpg")
+    scene = {"portrait": {"kind": "portrait", "entity": "John Major", "name": "John Major", "image": "assets/face.jpg", "credit": "A / CC BY"},
+             "map": {"kind": "map", "map": MAP, "places": ["London"]}}.get(kind) or SCENES[kind]
+    sel = {"portrait": ".ov-label", "map": ".ov-label.city"}.get(kind, ".scene .cam .v3")
+    f = render.build_page(tmp_path, {"seconds": 6, "shots": [{**scene, "start": 0, "end": 6, "layout": 0, "overlays": []}]}, [])
+    with sync_playwright() as pw:
+        b = pw.chromium.launch(headless=True, args=["--disable-gpu", "--allow-file-access-from-files"])
+        pg = b.new_page(viewport={"width": 1920, "height": 1080})
+        pg.goto(f.as_uri())
+        pg.evaluate("window.ready")
+        pg.evaluate("window.seek(5.0)")
+        r = pg.evaluate("(q) => { const n = [...document.querySelectorAll(q)].find(e => e.textContent.trim().length > 3 && e.getBoundingClientRect().width > 40);"
+                        " const r = n.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }", sel)
+        x0, y0, x1, y1 = max(int(r[0]) - 60, 0), max(int(r[1]) - 60, 0), min(int(r[2]) + 60, 1920), min(int(r[3]) + 60, 1080)
+        frames = []
+        for n in range(120, 150):
+            pg.evaluate(f"window.seek({n / 30})")
+            frames.append(np.asarray(Image.open(io.BytesIO(pg.screenshot(type="png"))).convert("L"), float)[y0:y1, x0:x1])
+        b.close()
+    moves = np.array([_shift(frames[i], frames[i + 1]) for i in range(len(frames) - 1)])
+    jerk = np.diff(moves, axis=0)
+    assert jerk[:, 0].std() < .15 and jerk[:, 1].std() < .1, jerk.std(axis=0)
