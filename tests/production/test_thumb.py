@@ -168,3 +168,10 @@ def test_drawn_scenes_are_thumbnail_material(store):
              {"kind": "counter", "number": "$24 billion", "value": 24, "unit": "$billion", "label": "reserves"}]
     got = {m["id"]: m for m in thumb.material({"shots": shots}, wd)}
     assert sorted(got) == ["C1", "C2", "S1"] and got["S1"]["number"] == "$24 billion" and got["C2"]["bars"][0]["value"] == 3
+
+
+def test_the_films_own_photographs_of_the_event_are_thumbnail_material(store):
+    """Step 3 (10 Nov 2026) gave films photographs Wikipedia's editors chose; the thumbnail could not see them."""
+    _, wd = film(store)
+    got = thumb.material({"shots": [{"kind": "picture", "picture": "P1", "image": "assets/p0.jpg", "caption": "Bank of England"}]}, wd)
+    assert got == [{"id": "P1", "kind": "photo", "path": "assets/p0.jpg", "about": "Bank of England"}]

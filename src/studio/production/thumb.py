@@ -88,7 +88,7 @@ def material(plan: dict, wd: Path) -> list[dict]:
         if s.get("gone"):
             continue
         k = s.get("kind")
-        if k in ("photo", "archive", "portrait") and s.get("image") and (wd / s["image"]).exists():
+        if k in ("photo", "archive", "portrait", "picture") and s.get("image") and (wd / s["image"]).exists():
             n["photo"] += 1
             out.append({"id": f"P{n['photo']}", "kind": "photo", "path": s["image"], "about": s.get("caption") or s.get("entity") or s.get("search", "")})
         elif k == "map" and s.get("still") and s.get("pins") and (wd / s["still"]).exists():
