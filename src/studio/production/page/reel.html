@@ -78,7 +78,7 @@ html,body{width:1920px;height:1080px;overflow:hidden;background:var(--navy)}
 .k-lab{position:absolute;text-align:center;font:600 34px/1.1 var(--sans);color:var(--fg2);white-space:nowrap;opacity:0}
 .k-row{position:absolute;left:120px;right:120px;opacity:0}
 .k-row .rank{position:absolute;left:0;top:50%;transform:translateY(-50%);font:800 52px/1 var(--sans);color:var(--accent)}
-.k-row .lab{position:absolute;left:70px;max-width:400px;top:50%;transform:translateY(-50%);font:600 40px/1.1 var(--sans);color:var(--fg);white-space:nowrap}
+.k-row .lab{position:absolute;left:70px;max-width:350px;top:50%;transform:translateY(-50%);font:600 40px/1.1 var(--sans);color:var(--fg);white-space:nowrap}
 .k-row .bar{position:absolute;left:440px;top:24%;height:52%;width:0;background:var(--fg2)}
 .k-row .bar.accent{background:var(--accent)}
 .k-row .val{position:absolute;top:50%;transform:translateY(-50%);font:700 46px/1 var(--sans);color:var(--fg);white-space:nowrap}
@@ -258,6 +258,14 @@ function icon(name,parent,size,cls){const d=el('div','icon'+(cls?' '+cls:''),par
 function textW(e){const r=document.createRange();r.selectNodeContents(e);return r.getBoundingClientRect().width}
 function fitW(e,maxW,px,minPx){e.style.fontSize=px+'px';while(textW(e)>maxW+.5&&px>minPx){px-=2;e.style.fontSize=px+'px'}
   if(textW(e)>maxW+.5)throw new Error('text does not fit: '+e.textContent.slice(0,50));return px}
+// a name or date too long for one line wraps to at most n lines first (review, 10 Nov 2026: "International Monetary
+// Fund" stopped the render in the modern type)
+function lineCount(e){const r=document.createRange();r.selectNodeContents(e);return new Set([...r.getClientRects()].filter(x=>x.width>0).map(x=>Math.round(x.top))).size}
+function fitN(e,maxW,n,px,minPx){e.style.whiteSpace='normal';e.style.maxWidth=maxW+'px';const ok=()=>textW(e)<=maxW+.5&&lineCount(e)<=n;
+  e.style.fontSize=px+'px';while(!ok()&&px>minPx){px-=2;e.style.fontSize=px+'px'}
+  if(!ok())throw new Error('text does not fit: '+e.textContent.slice(0,50));return px}
+// every name of one scene at the size the longest needs: one tiny name beside large ones read as a mistake
+function fitAll(es,maxW,n,px,minPx){if(!es.length)return px;const size=Math.min(...es.map(e=>fitN(e,maxW,n,px,minPx)));es.forEach(e=>fitN(e,maxW,n,size,size));return size}
 function fitH(e,maxH,px,minPx){e.style.fontSize=px+'px';while(e.scrollHeight>maxH+.5&&px>minPx){px-=2;e.style.fontSize=px+'px'}
   if(e.scrollHeight>maxH+.5)throw new Error('text does not fit: '+e.textContent.slice(0,50));return px}
 const counted=(v,t,at,dur=1.1)=>Math.abs(v)<10?v:v*EIN(clamp((t-at)/dur));
@@ -291,7 +299,7 @@ ranking(s,e){
   const L=lay(s),items=[...s.items].sort((a,b)=>b.value-a.value),n=items.length,top=Math.max(...items.map(x=>Math.max(x.value,0)))||1,dec=decimals(items.map(x=>x.value));
   const t0=heading(e,s.title),row=Math.min(120,620/n),y0=Math.max(240,580-n*row/2),rows=items.map((it,i)=>{const r=el('div','k-row v3',e);r.style.top=(y0+i*row)+'px';r.style.height=row+'px';
     el('div','rank',r,String(i+1));const lab=el('div','lab',r,it.label),bar=el('div','bar'+(i===0?' accent':''),r),val=el('div','val',r,fmtv(it.value,s.unit,dec));return{it,r,lab,bar,val,i}});
-  const prep=once(()=>{if(t0)fitW(t0,1640,64,40);rows.forEach(o=>fitW(o.lab,400,L===2?44:40,22))});sourced(e,s);
+  const prep=once(()=>{if(t0)fitW(t0,1640,64,40);rows.forEach(o=>fitW(o.lab,350,L===2?44:40,22))});sourced(e,s);
   return{imgs:[],update(t){prep();if(t0)enter(t0,t,s.start+.1);rows.forEach(o=>{const at=s.start+.4+o.i*.45,g=EIN(clamp((t-at)/.45));o.r.style.opacity=clamp(g*2.5);
     const w=Math.max(o.it.value,0)/top*900*g;o.bar.style.width=w.toFixed(1)+'px';o.val.style.left=(440+w+20).toFixed(1)+'px'})}}},
 
@@ -324,8 +332,9 @@ timeline(s,e){
   const items=E.map((ev,i)=>{const g=el('div','k-event v3'+(vert?' vert':''),e);el('div','dot',g);const dt=el('div','date v3',g,ev.date),tx=el('div','text v3',g,ev.text);
     const at=ev.at!=null?ev.at:s.start+.6+i*.9;return{g,dt,tx,at,i}});
   const prep=once(()=>{items.forEach(o=>{if(!vert){const sp=1600/n,x=160+sp*(o.i+.5);Object.assign(o.g.style,{left:(x-Math.min(220,sp/2-10))+'px',width:Math.min(440,sp-20)+'px'});
-      fitW(o.dt,Math.min(440,sp-20),46,24);fitH(o.tx,Math.min(440,sp-20)>300?150:200,38,22)}
-    else{const row=760/n;Object.assign(o.g.style,{top:(170+o.i*row)+'px'});fitW(o.dt,1300,46,24);fitH(o.tx,Math.max(row-62,44),34,20)}})});
+      fitH(o.tx,Math.min(440,sp-20)>300?150:200,38,22)}
+    else{const row=760/n;Object.assign(o.g.style,{top:(170+o.i*row)+'px'});fitW(o.dt,1300,46,24);fitH(o.tx,Math.max(row-62,44),34,20)}});
+    if(!vert){const one=fitAll(items.map(o=>o.dt),Math.min(440,1600/n-20),3,46,24);items.forEach(o=>o.dt.style.top=(150+one-o.dt.offsetHeight)+'px')}});  // dates after their boxes are placed
   return{imgs:[],update(t){prep();const a=EIN(clamp((t-s.start)/.6));axis.style.transform=vert?`scaleY(${a})`:`scaleX(${a})`;
     items.forEach(o=>enter(o.g,t,o.at,.4,vert?0:16))}}},
 
@@ -336,7 +345,7 @@ flow(s,e){
   const lift=L===2?0:-220,d=`M560 ${y-40}C860 ${y-40+lift} 1060 ${y-40+lift} 1360 ${y-40}`,track=svgEl('path',{d,class:'k-track'},svg);
   const dots=Array.from({length:9},(_,i)=>svgEl('circle',{r:i%3?9:13,class:'k-dot'},svg));
   const amt=s.amount?el('div','k-amount v3',e,s.amount):null,lab=s.label?el('div','k-flow-lab v3',e,s.label):null;
-  let len=0;const prep=once(()=>{len=track.getTotalLength();ends.forEach(o=>fitW(o.nm,360,44,24));const mid=track.getPointAtLength(len/2);
+  let len=0;const prep=once(()=>{len=track.getTotalLength();fitAll(ends.map(o=>o.nm),360,3,44,24);const mid=track.getPointAtLength(len/2);
     if(amt){fitW(amt,900,96,48);amt.style.left=(mid.x-450)+'px';amt.style.top=(mid.y-(L===2?150:210))+'px'}if(lab){fitW(lab,900,40,24);lab.style.left=(mid.x-450)+'px';lab.style.top=(mid.y+(L===2?40:-100))+'px'}});
   sourced(e,s);
   return{imgs:[],update(t){prep();ends.forEach(o=>enter(o.b,t,s.start+.1+o.i*.35,.45,20));const on=clamp((t-s.start-.8)/.3);track.style.opacity=.35*on;
@@ -350,7 +359,7 @@ icons(s,e){
   const aw=Math.min(320,sp-20),actors=A.map((a,i)=>{const b=el('div','k-actor v3'+(L===2?' square':''),e);b.style.left=(x0+i*sp-aw/2)+'px';b.style.width=aw+'px';b.style.top=(y-160)+'px';icon(a.icon,el('div','disc',b),120);const nm=el('div','name',b,a.name);return{b,nm,i}});
   const arrows=actors.slice(1).map((o,i)=>svgEl('line',{x1:x0+i*sp+128,y1:y-40,x2:x0+(i+1)*sp-136,y2:y-40,class:'k-arrow','marker-end':`url(#k-head-${Math.round(s.start*1000)})`},svg));
   const verb=el('div','k-verb v3',e,s.action);verb.style.width=(sp-260)+'px';verb.style.left=(x0+130)+'px';verb.style.top=(y-118)+'px';
-  const prep=once(()=>{actors.forEach(o=>fitW(o.nm,aw,40,22));fitW(verb,sp-260,54,28)});
+  const prep=once(()=>{fitAll(actors.map(o=>o.nm),aw,3,40,22);fitW(verb,sp-260,54,28)});
   return{imgs:[],update(t){prep();actors.forEach(o=>enter(o.b,t,s.start+.1+o.i*.3,.4,20));const a=EIN(clamp((t-s.start-.3-n*.3)/.45));
     arrows.forEach(l=>{l.style.opacity=a;l.style.strokeDasharray=sp;l.style.strokeDashoffset=((1-a)*sp).toFixed(1)});enter(verb,t,s.start+.5+n*.3,.4,10)}}},
 

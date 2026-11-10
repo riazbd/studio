@@ -115,3 +115,54 @@ def test_the_films_look_is_applied_before_drawing(page):
     assert at(5.9, "getComputedStyle(document.documentElement).getPropertyValue('--accent2').trim()") == "#2e8b6e"
     assert "Lora" in at(5.9, "getComputedStyle(document.querySelector('.k-title')).fontFamily")
     assert at(5.9, "document.fonts.check('700 40px \"Oswald\"')") is True
+
+
+# The longest text the planner lets through, in real words (review, 10 Nov 2026: "International Monetary Fund" in a flow
+# threw in the modern type and a 23-character date in a six-event timeline threw in press, so the render failed).
+NAME30 = "Chancellor of the Exchequer UK"
+LONGEST = {
+    "flow": {"kind": "flow", "source": {"name": NAME30, "icon": "building-bank"}, "target": {"name": "International Monetary Fund", "icon": "users"},
+             "amount": "£3,300,000,000 marks", "label": "reserves sold to defend the pound sterl"},
+    "icons": {"kind": "icons", "actors": [{"name": n, "icon": "users"} for n in (NAME30, "International Monetary Fund", "Deutsche Bundesbank Council", "Bank of England traders")],
+              "action": "compete"},
+    "timeline": {"kind": "timeline", "events": [{"date": d, "text": "The Bank of England raises rates to fifteen per c", "at": 1 + i * .5}
+                                                for i, d in enumerate(["16 September 1992 night", "Wednesday 16 September", "22 September 1992 noon"] * 2)]},
+    "versus": {"kind": "versus", "title": "Who won and who lost on the day the pound left the ERM",
+               "left": {"name": NAME30, "number": "£3,300,000,000 marks", "note": "REPORTED LOSSES OF THE TREASURY IN 199"},
+               "right": {"name": "International Monetary Fund", "number": "$1,000,000,000 profit", "note": "profit"}},
+    "line": {"kind": "line", "title": "The pound in Deutsche Marks from October 1990 to January 19", "unit": "",
+             "points": [{"label": "16 September 1992 am", "value": 2.95}, {"label": "Wednesday afternoon", "value": 2.8},
+                        {"label": "16 September 1992 pm", "value": 2.5}, {"label": "Thursday 17 September", "value": 2.4}], "mark": 2},
+    "bars": {"kind": "bars", "title": "Interest rates promised by the Bank of England on that Wedn", "unit": "%",
+             "bars": [{"label": "Bank of England 1992", "value": v} for v in (10, 12, 15, 12, 10)]},
+    "ranking": {"kind": "ranking", "title": "Interest rates promised by the Bank of England on that Wedn", "unit": "$bn",
+                "items": [{"label": "Bank of England 1992", "value": v} for v in (6, 5, 4, 3, 2, 1)]},
+    "counter": {"kind": "counter", "number": "£3,300,000,000 marks", "value": 3300000000, "unit": "£marks", "label": "REPORTED LOSSES OF THE TREASURY IN 1992"},
+}
+
+
+@pytest.mark.parametrize("kind", sorted(LONGEST))
+def test_the_longest_text_the_planner_allows_draws_inside_the_frame_in_every_type_and_layout(page, kind):
+    from studio.production import look
+    for kind_of_type in ("classic", "press", "modern"):
+        for layout in (0, 1, 2):
+            at = page([{**LONGEST[kind], "start": 0, "end": 6, "layout": layout, "overlays": []}], look=look.look("slate", kind_of_type))
+            assert at(5.9, INSIDE) == [], (kind_of_type, layout)
+
+
+def test_a_ranking_label_never_runs_under_its_bar(page):
+    """Seen on the contact sheet, 10 Nov 2026: "BANK OF ENGLAND 1992" ran under the bar, which starts 370 px after it."""
+    from studio.production import look
+    for kind_of_type in ("classic", "press", "modern"):
+        at = page([{**LONGEST["ranking"], "start": 0, "end": 6, "layout": 0, "overlays": []}], look=look.look("slate", kind_of_type))
+        gaps = at(5.9, """[...document.querySelectorAll('.k-row')].map(r => { const g = document.createRange(); g.selectNodeContents(r.querySelector('.lab'));
+            return Math.round(r.querySelector('.bar').getBoundingClientRect().left - g.getBoundingClientRect().right); })""")
+        assert min(gaps) >= 8, (kind_of_type, gaps)
+
+
+def test_names_in_one_scene_share_one_size(page):
+    """Seen on the contact sheet: one actor's name set tiny on one line beside others large on three."""
+    at = page([{**LONGEST["icons"], "start": 0, "end": 6, "layout": 0, "overlays": []}])
+    assert len(set(at(5.9, "[...document.querySelectorAll('.k-actor .name')].map(e => e.style.fontSize)"))) == 1
+    at = page([{**LONGEST["timeline"], "start": 0, "end": 6, "layout": 0, "overlays": []}])
+    assert len(set(at(5.9, "[...document.querySelectorAll('.k-event .date')].map(e => e.style.fontSize)"))) == 1
