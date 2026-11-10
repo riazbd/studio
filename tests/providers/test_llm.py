@@ -223,3 +223,13 @@ def test_gemini_is_given_long_enough_to_write_a_whole_script_again(rt, monkeypat
     monkeypatch.setattr(llm.requests, "post", post)
     assert llm.complete("x", models=["gemini-3.6-flash"]) == '{"a": 1}'
     assert waited and min(waited) >= 400
+
+
+def test_a_writer_failure_names_every_models_failure_not_only_the_last(rt, monkeypatch):
+    """The Argentina pilot reported only "gemini-3.8-flash 503"; what 3.6 had answered was lost (11 Nov 2026)."""
+    _keys(rt, gemini_key="one")
+    monkeypatch.setattr(llm.time, "sleep", lambda s: None)
+    monkeypatch.setattr(llm.requests, "post", lambda url, headers, json, timeout: _R(503 if "3.8" in url else 500))
+    with pytest.raises(llm.LLMError) as e:
+        llm.complete("x", models=["gemini-3.6-flash", "gemini-3.8-flash"], fallback=False)
+    assert "gemini-3.6-flash 500" in str(e.value) and "gemini-3.8-flash 503" in str(e.value)
