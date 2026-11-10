@@ -24,7 +24,7 @@ def no_search(monkeypatch):
 
 def test_a_portrait_is_the_wikipedia_lead_image_when_its_licence_is_free(store, monkeypatch):
     no_search(monkeypatch)
-    monkeypatch.setattr(wikipedia, "portraits", lambda title: ["File:A.jpg"])
+    monkeypatch.setattr(wikipedia, "lead_images", lambda title: ["File:A.jpg"])
     monkeypatch.setattr(commons, "file_info", lambda title: page(title, "CC BY 3.0"))
     got = []
     monkeypatch.setattr(commons, "download", lambda title, path: got.append(title) or True)
@@ -38,21 +38,23 @@ def test_a_lead_image_that_is_not_free_or_missing_makes_a_name_card(store, monke
     no_search(monkeypatch)
     monkeypatch.setattr(commons, "download", lambda title, path: True)
     monkeypatch.setattr(commons, "file_info", lambda title: page(title, "CC BY-SA 4.0"))
-    monkeypatch.setattr(wikipedia, "portraits", lambda title: ["File:A.jpg"] if title == "John Major" else [])
-    p, wd = film(store, [{"kind": "portrait", "entity": "John Major", "start": 0, "end": 4}, {"kind": "map", "places": ["X"], "start": 4, "end": 6, "map": {}},
+    monkeypatch.setattr(wikipedia, "lead_images", lambda title: ["File:A.jpg"] if title == "John Major" else [])
+    monkeypatch.setattr(wikipedia, "describe", lambda title: "German economist" if title == "Helmut Schlesinger" else "")
+    p, wd = film(store, [{"kind": "portrait", "entity": "John Major", "start": 0, "end": 4}, {"kind": "map", "places": ["X"], "start": 4, "end": 6, "map": {"drawn": True}},
                          {"kind": "portrait", "entity": "Helmut Schlesinger", "start": 6, "end": 10}])
     assets.run(store, p)
     shots = jsonio.read(wd / "shots.json", {})["shots"]
     assert (shots[0]["kind"], shots[0]["card"]) == ("paper", "John Major") and (shots[2]["kind"], shots[2]["card"]) == ("paper", "Helmut Schlesinger")
+    assert shots[2]["person"] and shots[2]["role"] == "German economist" and shots[0]["role"] == ""  # who they are, beside the name
 
 
 def test_a_person_shown_again_reuses_their_lead_image_without_a_second_download(store, monkeypatch):
     no_search(monkeypatch)
-    monkeypatch.setattr(wikipedia, "portraits", lambda title: ["File:A.jpg"])
+    monkeypatch.setattr(wikipedia, "lead_images", lambda title: ["File:A.jpg"])
     monkeypatch.setattr(commons, "file_info", lambda title: page(title, "Public domain"))
     got = []
     monkeypatch.setattr(commons, "download", lambda title, path: got.append(title) or True)
-    p, wd = film(store, [{"kind": "portrait", "entity": "John Major", "start": 0, "end": 4}, {"kind": "map", "places": ["X"], "start": 4, "end": 6, "map": {}},
+    p, wd = film(store, [{"kind": "portrait", "entity": "John Major", "start": 0, "end": 4}, {"kind": "map", "places": ["X"], "start": 4, "end": 6, "map": {"drawn": True}},
                          {"kind": "portrait", "entity": "John Major", "start": 6, "end": 10}])
     assets.run(store, p)
     shots = jsonio.read(wd / "shots.json", {})["shots"]
@@ -72,12 +74,12 @@ def test_the_free_lead_image_comes_first_then_the_wikidata_images(monkeypatch):
                wikipedia.WIKIDATA: {"claims": {"P18": [{"mainsnak": {"datavalue": {"value": "Prime Minister John Major (cropped).jpg"}}},
                                                         {"mainsnak": {"datavalue": {"value": "John Major 1993 (3).jpg"}}}]}}}
     monkeypatch.setattr(wikipedia.requests, "get", lambda url, params, headers, timeout: R(answers[url]))
-    assert wikipedia.portraits("John Major") == ["File:John Major 1993 (3).jpg", "File:Prime Minister John Major (cropped).jpg"]
+    assert wikipedia.lead_images("John Major") == ["File:John Major 1993 (3).jpg", "File:Prime Minister John Major (cropped).jpg"]
 
 
 def test_a_free_second_choice_is_used_when_the_first_is_share_alike(store, monkeypatch):
     no_search(monkeypatch)
-    monkeypatch.setattr(wikipedia, "portraits", lambda title: ["File:SA.jpg", "File:CC0.jpg"])
+    monkeypatch.setattr(wikipedia, "lead_images", lambda title: ["File:SA.jpg", "File:CC0.jpg"])
     monkeypatch.setattr(commons, "file_info", lambda title: page(title, "CC BY-SA 3.0" if "SA" in title else "CC0"))
     monkeypatch.setattr(commons, "download", lambda title, path: True)
     p, wd = film(store, [{"kind": "portrait", "entity": "Margaret Thatcher", "start": 0, "end": 4}])
@@ -89,4 +91,4 @@ def test_unreadable_pages_mean_no_portrait_not_a_crash(monkeypatch):
     def boom(*a, **k):
         raise wikipedia.requests.ConnectionError("down")
     monkeypatch.setattr(wikipedia.requests, "get", boom)
-    assert wikipedia.portraits("Anyone") == []
+    assert wikipedia.lead_images("Anyone") == []

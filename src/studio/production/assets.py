@@ -17,6 +17,8 @@ HOME = (50.0, 40.0)  # degrees: a country bigger than this is framed around the 
 AROUND = 14.0  # degrees either side of a place in a country too big to show whole: New York alone filled the screen with amber
 WIDE = 2.6  # a flight in starts this much wider than where it lands
 PUSH = 1.08  # a route is drawn under a slow push instead of a flight
+ROLE = 90  # characters of who a person is, under their name on a card
+REGION = 2.5  # degrees: a place wider than this is a country or region, lit rather than dotted
 MARGIN = 1.3  # how far beyond the screen the drawn country shapes reach
 NAMES = 6  # country names on one map at most
 SEA, LAND, BORDER, LIT, LIT2, INK = "#24506e", "#e6dfcf", "#b4a98f", "#f2a31c", "#f7c873", "#7d735f"
@@ -127,13 +129,16 @@ def _map(shot: dict, i: int, folder) -> bool:
         a, b = geo.locate(route[0]), geo.locate(route[1])
         if a and b:
             line = geo.sea_route(a, b)
-    cities = []
+    cities, pts = [], []
     for p in places:
         x, y = earth.project(p["lon"], p["lat"])
+        pts.append((round(float(x), 1), round(float(y), 1)))
+        w, so, e, n = p.get("box") or (0, 0, 0, 0)
+        if e - w > REGION or n - so > REGION:
+            continue  # a whole country is lit, not marked like a city: a lab pilot dotted "United Kingdom" in the Irish Sea
         if any(abs(c["x"] - float(x)) < 1 and abs(c["y"] - float(y)) < 1 for c in cities):
             continue  # "London, UK" and "London" are one place
         cities.append({"name": p["name"].split(",")[0].strip(), "x": round(float(x), 1), "y": round(float(y), 1)})
-    pts = [(c["x"], c["y"]) for c in cities]
     if line:
         xs, ys = earth.project(np.array([q[0] for q in line]), np.array([q[1] for q in line]))
         pts += list(zip(xs.tolist(), ys.tolist()))
@@ -209,7 +214,7 @@ def _portrait(shot: dict, i: int, folder, faces: dict) -> bool:
     who = shot.get("entity", "")
     if who not in faces:
         found, name = {}, f"portrait_{i:03d}.jpg"
-        for title in wikipedia.portraits(who) if who else []:
+        for title in wikipedia.lead_images(who) if who else []:
             info = commons.file_info(title)
             free = commons.choose([info], portrait=True) if info else []
             if free and commons.download(title, folder / name):
@@ -385,13 +390,21 @@ def run(store, p) -> dict:
         elif kind == "archive":
             ok = bool(shot.get("image")) or _archive(shot, i, folder, seen=seen)
             done["photos"] += ok
+        elif kind == "picture":  # the film's own photograph (production.pictures), already fetched; never searched for
+            ok = bool(shot.get("image"))
+            done["photos"] += ok
         else:
             ok = True
         if not ok and kind == "footage" and _archive(shot, i, folder, seen=seen):
             shot["kind"], ok = "archive", True  # no fitting video: a photograph of the same subject
             done["photos"] += 1
-        if not ok and kind in ("archive", "portrait", "footage"):
+        if not ok and kind in ("archive", "portrait", "footage", "picture"):
+            if kind == "picture" and not shot.get("place"):
+                shot["place"] = plan.get("place", "")  # a lost photograph of the event is its place, never a blank page
             plan["shots"][i] = shot = instead(shot, plan.get("place", ""))
+            if kind == "portrait":  # who they are beside their name: the tenth pilot held a bare name for 6.6 s
+                role = wikipedia.describe(shot["card"]) if shot.get("card") else ""
+                shot.update(person=True, role=role if len(role) <= ROLE else "")
             key = _map_key(shot)
             if shot["kind"] == "map" and maps_shown.get(key, 0) >= 2:
                 shot["gone"] = True  # a map is shown twice at most: the sixth pilot flew into London five times

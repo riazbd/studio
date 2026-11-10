@@ -78,6 +78,37 @@ Sentences, with why each was flagged and the ids of their facts:
 
 Facts:
 {facts}"""
+REPHRASE = """These sentences repeat words the narration said just before, which sounds clumsy aloud. Rewrite each so it says
+the same thing without the repeated words: a shorter name, "it", "that money", or another way of putting it. Same spoken
+style, about the same length. Keep every number and name exactly as it is, and add nothing.
+Return JSON: {{"fixed": [{{"sentence": "the original sentence", "text": "the rewrite", "sources": ["E1"]}}]}}
+
+Sentences, with what each repeats and the ids of their facts:
+{lines}
+
+Facts:
+{facts}"""
+BRIDGE = """A viewer decides at the end of each chapter whether to keep watching. Below are the chapter endings of a
+documentary narration, each with how the next chapter begins. Choose at most {most} endings, the ones that most close the
+matter (they sum up and give no reason to keep watching), and for each write one short spoken question that the next
+chapter answers, to end that chapter. Under {words} words. No numbers, no names, no new facts, and nothing the question
+takes as given that the narration has not said. Leave endings that already pull the viewer on. Ask as the narrator, never
+to the viewer: no "find out", "see", "watch", "discover", "stay tuned".
+Return JSON: {{"bridges": [{{"chapter": 0, "text": "..."}}]}}
+
+{endings}"""
+BRIDGE_WORDS = 14
+CLAIMS = """Each line below ends a chapter of a documentary and must only ask a question or say that something is coming.
+List every line that instead states something as having happened or as being so: an event, a cause, an effect, a
+number, a judgement. "Yet the worst was still ahead." and "So why did nobody stop it?" state nothing; "Rates climbed
+sharply." does.
+Return JSON: {{"states": [the numbers of those lines]}}
+
+{lines}"""
+STATES = {"type": "object", "properties": {"states": {"type": "array", "items": {"type": "integer"}}}, "required": ["states"]}
+TRAILER = re.compile(r"^\s*(find out|see|watch|discover|witness|learn|stay|join|let's|let us|keep watching|get ready|buckle)\b", re.I)
+BRIDGED = {"type": "object", "properties": {"bridges": {"type": "array", "items": {"type": "object", "properties": {
+    "chapter": {"type": "integer"}, "text": {"type": "string"}}, "required": ["chapter", "text"]}}}, "required": ["bridges"]}
 EXTEND = """This documentary narration is about {words} words too short. Add sentences where the story needs more: explain what
 a fact means, why it mattered, what it led to, or bring in another fact from the list. Short spoken sentences, about 15 words,
 in the same voice. A sentence with a number or a name must cite the fact it comes from, with the number and name exactly as
@@ -171,19 +202,82 @@ def _wrong(draft: dict, pack: list[dict], topic: dict) -> list[dict]:
     return [{"sentence": s["text"], "why": "; ".join(w for w in found if f'"{s["text"]}"' in w)} for s in _sentences(draft) if any(f'"{s["text"]}"' in w for w in found)]
 
 
-def _repair(draft: dict, doubts: list[dict], pack: list[dict]) -> None:
-    """One cheap call rewrites only the listed sentences so they say no more than their facts."""
+def _repair(draft: dict, doubts: list[dict], pack: list[dict], prompt: str = REPAIR) -> None:
+    """One cheap call rewrites only the listed sentences so they say no more than their facts (or, with REPHRASE, so
+    they stop repeating what was just said)."""
     by_text = {s["text"]: s for s in _sentences(draft)}
     asked = [{"sentence": d["sentence"], "why": d.get("why", ""), "sources": by_text[d["sentence"]].get("sources", [])} for d in doubts if d["sentence"] in by_text]
     if not asked:
         return
     used = {i for a in asked for i in a["sources"]}
     facts = "\n".join(f'{e["id"]}: {e["quote"]}' for e in pack if e["id"] in used) or "(none)"
-    res = llm.complete(REPAIR.format(lines=json.dumps(asked, ensure_ascii=False), facts=facts), json_schema=FIXED, temperature=0.2, models=CHEAP)
+    res = llm.complete(prompt.format(lines=json.dumps(asked, ensure_ascii=False), facts=facts), json_schema=FIXED, temperature=0.2, models=CHEAP)
     for f in llm.keyed(res, "fixed").get("fixed", []):
         s = by_text.get(f.get("sentence")) if isinstance(f, dict) else None
         if s and isinstance(f.get("text"), str) and f["text"].strip():
             s["text"], s["sources"] = f["text"].strip(), [x for x in f.get("sources", []) if isinstance(x, str)]
+
+
+def _rephrase(draft: dict, pack: list[dict], topic: dict) -> int:
+    """Sentences that repeat what was just said are said again differently by the cheap model; a rewrite code then
+    proves wrong goes back to the sentence it replaced. How many were rephrased."""
+    asked = gates.repeats(draft)
+    if not asked:
+        return 0
+    before = {id(s): (s["text"], list(s.get("sources", []))) for s in _sentences(draft)}
+    _repair(draft, asked, pack, REPHRASE)
+    wrong = {w["sentence"] for w in _wrong(draft, pack, topic)}
+    for s in _sentences(draft):
+        if s["text"] in wrong and before[id(s)][0] != s["text"]:
+            s["text"], s["sources"] = before[id(s)]
+    return sum(1 for s in _sentences(draft) if before[id(s)][0] != s["text"])
+
+
+def _bridges(draft: dict, pack: list[dict], topic: dict) -> int:
+    """A chapter that closes the matter gets one last line that gives a reason to keep watching: Japan's and Argentina's
+    chapters ended on summaries (10 Nov 2026). The line brings in no number, name or fact, and the film's last chapter
+    keeps its ending. A strict judge reads every line: one that states what happened is a new fact no code can check
+    (Japan's "Inter-bank lending rates climbed sharply…"), and is dropped. How many chapters got one."""
+    chs = draft["chapters"]
+    endings = [{"chapter": i, "ends": [s["text"] for s in c["sentences"][-2:]], "next begins": [s["text"] for s in chs[i + 1]["sentences"][:2]]}
+               for i, c in enumerate(chs[:-1]) if c["sentences"]]
+    if not endings:
+        return 0
+    most = max(1, len(endings) // 2)  # a question at every chapter's end would be one template
+    res = llm.complete(BRIDGE.format(most=most, words=BRIDGE_WORDS, endings=json.dumps(endings, ensure_ascii=False, indent=1)), json_schema=BRIDGED, temperature=0.5, models=CHEAP)
+    done, found = set(), []
+    for b in llm.keyed(res, "bridges").get("bridges", []):
+        i = b.get("chapter") if isinstance(b, dict) else None
+        text = str(b.get("text") or "").strip() if isinstance(b, dict) else ""
+        if (not isinstance(i, int) or isinstance(i, bool) or not 0 <= i < len(chs) - 1 or i in done or len(done) >= most
+                or not text.endswith("?") or len(text.split()) > BRIDGE_WORDS):
+            continue
+        line = {"text": text, "sources": []}
+        if re.search(r"\d", text) or TRAILER.search(text) or gates._proper(text) or verify.check({"chapters": [{"sentences": [line]}]}, pack, subject=topic["name"]):
+            continue
+        found.append((i, line))
+        done.add(i)
+    if not found:
+        return 0
+    lines = "\n".join(f"{n}: {line['text']}" for n, (_, line) in enumerate(found))
+    res = llm.complete(CLAIMS.format(lines=lines), json_schema=STATES, temperature=0.0, models=CHEAP)
+    states = llm.keyed(res, "states").get("states")
+    if not isinstance(states, list):
+        return 0  # no judge, no bridge: a line that may state a fact never goes in unread
+    claims = {str(x).strip() for x in states}
+    kept = [(i, line) for n, (i, line) in enumerate(found) if str(n) not in claims]
+    for i, line in kept:
+        chs[i]["sentences"].append(line)
+    return len(kept)
+
+
+def _polish(step, *args) -> int:
+    """A polish that cannot reach its model is left out: the script is already right, and redoing the step would spend
+    the writer's scarce drafts again."""
+    try:
+        return step(*args)
+    except LLMError:
+        return 0
 
 
 def _extend(draft: dict, pack: list[dict], topic: dict) -> None:
@@ -262,7 +356,8 @@ def write(topic: dict, pack: list[dict], log=None, avoid: list[str] = ()) -> tup
         if log:
             log(attempt, draft, problems)
         if not problems:
-            return draft, attempt, 0, []
+            return draft, attempt, 0, []  # repeated words are rephrased by run(), after every path: never a draft of their own
+        problems += [f'"{r["sentence"]}": {r["why"]}' for r in gates.repeats(draft)]
         fixes = ("\nYour last draft is below. Keep every sentence that is not listed as wrong, word for word, and change only these:\n"
                  + "\n".join(f"- {x}" for x in problems) + "\n\nLast draft:\n" + json.dumps(draft, ensure_ascii=False))
     story = gates.all_problems(draft)
@@ -286,7 +381,9 @@ def run(store, p) -> dict:
     earlier = [jsonio.read(store.workdir(q) / "script.json", {}) for q in store.all() if q.id != p.id][-RECENT_FILMS:]
     avoid = stock_phrases(earlier)
     draft, attempts, cut, doubted = write(p.topic, pack, log, avoid)
+    rephrased = _polish(_rephrase, draft, pack, p.topic)
+    bridged = _polish(_bridges, draft, pack, p.topic)
     for c in draft["chapters"]:
         c["text"] = " ".join(s["text"] for s in c["sentences"])
     jsonio.write(folder / "script.json", draft)
-    return {"attempts": attempts, "cut": cut, "doubted": doubted, "words": _words(draft), "title": draft["title"], "avoided": len(avoid)}
+    return {"attempts": attempts, "cut": cut, "doubted": doubted, "rephrased": rephrased, "bridged": bridged, "words": _words(draft), "title": draft["title"], "avoided": len(avoid)}

@@ -76,3 +76,31 @@ def test_a_script_that_keeps_failing_holds_the_film(monkeypatch):
     with pytest.raises(CheckFailed) as e:
         script.write({"name": "Black Wednesday"}, [{"id": "E1", "quote": "q", "url": "u", "source": "s"}])
     assert "opens the film" in str(e.value) or "first sentence" in str(e.value)
+
+
+REPEATED = ["The Bank sold its foreign currency reserves to buy pounds.",
+            "Those foreign currency reserves were meant to last for months.",
+            "By noon, foreign currency reserves were nearly gone."]
+OTHERS = ["Rates rose.", "Markets fell sharply.", "Traders waited nervously.", "Ministers argued late.", "Newspapers printed extra editions."]
+
+
+def test_a_phrase_said_three_times_close_together_is_flagged_after_its_first_saying():
+    """The Black Wednesday script said "foreign currency reserves" in three sentences running (10 Nov 2026)."""
+    got = gates.repeats(draft(REPEATED + OTHERS))
+    assert [g["sentence"] for g in got] == REPEATED[1:] and all('"foreign currency reserves"' in g["why"] for g in got)
+
+
+def test_a_phrase_in_two_sentences_running_is_flagged():
+    """Japan's script: "long-term government bonds" in two sentences running."""
+    got = gates.repeats(draft(["Japan bought long-term government bonds every month.", "Those long-term government bonds paid almost nothing."] + OTHERS))
+    assert [g["sentence"] for g in got] == ["Those long-term government bonds paid almost nothing."]
+
+
+def test_names_and_phrases_said_far_apart_are_not_repetition():
+    names = ["The Bank of England raised rates.", "The Bank of England sold reserves.", "The Bank of England gave up."]
+    apart = [REPEATED[0], *OTHERS[:5], REPEATED[1], *OTHERS[:0], "Ministers met the press.", "Prices rose.", "Wages stalled.", "Banks waited.", "Buyers vanished.", REPEATED[2]]
+    assert gates.repeats(draft(names + OTHERS)) == [] and gates.repeats(draft(apart)) == []
+
+
+def test_repetition_is_not_a_story_gate_that_holds_the_film():
+    assert gates.all_problems(draft(GOOD_OPEN + REPEATED, GOOD_END)) == gates.all_problems(draft(GOOD_OPEN + OTHERS[:3], GOOD_END))

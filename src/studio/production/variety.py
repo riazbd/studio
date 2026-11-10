@@ -2,13 +2,16 @@
 that are one template repeated, and the pilots showed what a model's plan does when nothing checks it: five flights
 into one map, six headlines in a minute, one photo held for 11 s. Every plan is measured against these rules; the
 planner is asked again with what broke, code fixes what its data allows, and a film that still breaks them is held."""
+import copy
 import math
 
 from studio.core.errors import CheckFailed
 
 MAX_SHARE = 0.25  # of the film's time, for any one kind
 KINDS_PER_MINUTE = 4
-LONGEST = 8.0  # seconds one scene may hold
+SCENES_PER_MINUTE = 13  # the top channels cut 13-15 times a minute; the tenth pilot planned 12 in 62 s and sat still
+LONGEST = 6.0  # seconds one scene may hold: drawn scenes held 7-8 s measured 20-33% moving (lab pilot, 10 Nov 2026)
+PLACE_AGAIN = 30.0  # seconds before the story's place may be drawn again as the filler of a long hold
 LAYOUTS = 3
 JUDGED_FROM = 60.0  # seconds: shares mean nothing in a film of a handful of scenes
 
@@ -36,6 +39,9 @@ def problems(states: list[dict], seconds: float) -> list[str]:
         seen = {s["kind"] for s in states if s["start"] < hi and s["end"] > lo}
         if len(seen) < KINDS_PER_MINUTE:
             out.append(f"minute {m + 1} uses {len(seen)} kinds ({', '.join(sorted(seen))}); use at least {KINDS_PER_MINUTE} kinds in every minute")
+        began = sum(1 for s in states if lo <= s["start"] < hi)
+        if began < SCENES_PER_MINUTE:
+            out.append(f"minute {m + 1} has {began} scenes; plan at least {SCENES_PER_MINUTE} scenes in every minute, a new beat every 5 to 7 words")
     for s in states:
         if s["end"] - s["start"] > LONGEST:
             out.append(f"the {s['kind']} at {s['start']:.1f}s holds {s['end'] - s['start']:.1f}s; at most {LONGEST:.0f}s, add a beat inside it")
@@ -62,46 +68,88 @@ def _convert(a: dict, b: dict) -> dict | None:
     return None
 
 
+PARTS = {"timeline": "events", "bars": "bars", "ranking": "items", "icons": "actors"}
+FIRST_AT_ONCE = ("bars", "ranking", "icons", "versus")  # the beat starts on the words of its first element
+STEP = 1.2  # seconds between elements no words time
+
+
+def parts(s: dict) -> list[dict]:
+    """The elements of a drawn scene that arrive one by one, in order."""
+    k = s.get("kind")
+    if k in PARTS:
+        return [x for x in s.get(PARTS[k]) or [] if isinstance(x, dict)]
+    if k == "versus":
+        return [x for x in (s.get("left"), s.get("right")) if isinstance(x, dict)]
+    return [s] if k in ("counter", "flow") else []
+
+
 def inside(s: dict) -> dict:
-    """A timeline's events inside its own time, in order and apart: an event timed to a word sentences later arrived
-    after its scene had gone, its sound over the next (review, 10 Nov 2026)."""
-    events = s.get("events") or []
-    if s.get("kind") != "timeline" or not events:
+    """Each element arrives inside its own scene, in order and apart: on its words when they were found, else spread
+    through the scene. The tenth pilot's elements all arrived in a scene's first second and then sat still, and a
+    timeline event timed to words sentences later arrived after its scene had gone (review, 10 Nov 2026)."""
+    ps = parts(s)
+    if not ps:
         return s
-    lo, hi = s["start"] + .3, max(s["start"] + .3, s["end"] - .6)
-    at = sorted(min(max(e.get("at", lo), lo), hi) for e in events)
+    lo = s["start"] + (0 if s["kind"] in FIRST_AT_ONCE else .3)
+    hi = max(lo, s["end"] - .6)
+    step = min(STEP, (hi - lo) / max(len(ps) - 1, 1))
+    spread = [lo + k * step for k in range(len(ps))]
+    at = [min(max(p["at"], lo), hi) if isinstance(p.get("at"), (int, float)) and not isinstance(p.get("at"), bool) else spread[k] for k, p in enumerate(ps)]
+    if s["kind"] in FIRST_AT_ONCE:
+        at[0] = lo
+    at = sorted(at)
     if any(b - a < .35 for a, b in zip(at, at[1:])):
-        at = [round(lo + k * (hi - lo) / max(len(events) - 1, 1), 3) for k in range(len(events))]
-    for e, t in zip(events, at):
-        e["at"] = round(t, 3)
+        at = spread
+    for p, t in zip(ps, at):
+        p["at"] = round(t, 3)
     return s
 
 
-def _split(states: list[dict], place: str) -> list[dict]:
-    """A scene held past LONGEST, cut into equal parts that alternate with a map of the story's place: the one picture
-    every film can always draw. A map is left whole (it moves), and so is a cut that would set a map beside a map."""
+def _place_map(a: float, b: float, place: str, others: list[dict], beside_map: bool) -> dict | None:
+    """The story's place for the seconds a..b, or None: no place, a map would sit beside a map, or the place was drawn
+    within PLACE_AGAIN of them (the tenth pilot drew London at 0, 41 and 50 s)."""
+    key = place.split(",")[0].strip().lower()
+    if not key or beside_map:
+        return None
+    mine = [x for x in others if x.get("kind") == "map" and key in [str(q).split(",")[0].strip().lower() for q in x.get("places") or []]]
+    if any(max(0.0, x["start"] - b, a - x["end"]) < PLACE_AGAIN for x in mine):
+        return None
+    return {"kind": "map", "places": [place], **({"again": True} if any(x["end"] <= a for x in mine) else {})}
+
+
+def _split(states: list[dict], place: str, fill=None) -> list[dict]:
+    """A scene held past LONGEST, cut into equal parts that alternate with something else: what the film offers for
+    those seconds (fill(a, b, the other scenes): one of its photographs, its source's own words), else a map of the
+    story's place. A map is cut only by what the film offers, never by another map, and comes back landed; a scene a
+    part of which cannot be filled is left whole."""
     out = []
     for i, s in enumerate(states):
         n = math.ceil((s["end"] - s["start"]) / LONGEST - 1e-9)
-        after = states[i + 1] if i + 1 < len(states) else None
-        if n < 2 or s.get("kind") == "map" or not place or (n % 2 == 0 and after and after.get("kind") == "map"):
+        if n < 2:
             out.append(s)
             continue
-        step = (s["end"] - s["start"]) / n
+        is_map = s.get("kind") == "map"
+        after = states[i + 1] if i + 1 < len(states) else None
+        step, parts = (s["end"] - s["start"]) / n, []
         for k in range(n):
             a, b = round(s["start"] + k * step, 3), (s["end"] if k == n - 1 else round(s["start"] + (k + 1) * step, 3))
             mine = [o for o in s.get("overlays") or [] if a <= o["at"] < b]
             if k % 2 == 0:
-                out.append(inside({**s, "start": a, "end": b, "overlays": mine, "dissolve": bool(s.get("dissolve")) and k == 0,
-                                   **({"events": [dict(e) for e in s["events"]]} if s.get("events") else {})}))
-            else:
-                key = place.split(",")[0].strip().lower()
-                seen = any(x.get("kind") == "map" and key in [str(q).split(",")[0].strip().lower() for q in x.get("places") or []] for x in out + states[:i])
-                out.append({"kind": "map", "places": [place], "start": a, "end": b, "overlays": mine, "dissolve": False, "pan": s.get("pan", 1), **({"again": True} if seen else {})})
+                parts.append(inside({**copy.deepcopy(s), "start": a, "end": b, "overlays": mine, "dissolve": bool(s.get("dissolve")) and k == 0,
+                                     **({"again": True} if is_map and k else {})}))  # its own elements; a map comes back already landed
+                continue
+            around = out + parts + states[i + 1:]
+            other = (fill(a, b, around) if fill else None) or (None if is_map else _place_map(
+                a, b, place, out + parts + states[:i] + states[i + 1:], k == n - 1 and bool(after) and after.get("kind") == "map"))
+            if other is None:
+                parts = None
+                break
+            parts.append({**other, "start": a, "end": b, "overlays": mine, "dissolve": False, "pan": s.get("pan", 1)})
+        out += parts if parts else [s]
     return out
 
 
-def fix(states: list[dict], place: str = "") -> list[dict]:
+def fix(states: list[dict], place: str = "", fill=None) -> list[dict]:
     """Repeats redrawn as another kind where their data allows; otherwise joined to the scene before (two maps become
     one map of both places). Then a scene held too long is cut with the story's place. One pass, so it always ends."""
     out = []
@@ -119,7 +167,7 @@ def fix(states: list[dict], place: str = "") -> list[dict]:
                 prev["places"] = list(dict.fromkeys((prev.get("places") or []) + (s.get("places") or [])))
             continue
         out.append(s)
-    return [inside(s) for s in _split(out, place)]
+    return [inside(s) for s in _split(out, place, fill)]
 
 
 def layouts(states: list[dict]) -> None:
@@ -131,9 +179,9 @@ def layouts(states: list[dict]) -> None:
         count[s["kind"]] = k + 1
 
 
-def settle(states: list[dict], seconds: float, place: str = "") -> list[dict]:
+def settle(states: list[dict], seconds: float, place: str = "", fill=None) -> list[dict]:
     """The plan fixed and laid out, or CheckFailed naming every rule it still breaks."""
-    out = fix(states, place)
+    out = fix(states, place, fill)
     layouts(out)
     left = problems(out, seconds)
     if left:

@@ -251,10 +251,12 @@ def test_a_plan_that_breaks_the_variety_rules_is_asked_for_again_with_what_broke
                                           {"sentence": 1, "from": "But", "scene": {"kind": "portrait", "entity": "George Soros"}},
                                           {"sentence": 2, "from": "By evening", "scene": {"kind": "counter", "number": "$1 billion", "label": "profit", "fact": "E2"}}]}
     p, wd, asked = _planning(store, monkeypatch, [bad, good])
+    monkeypatch.setattr(scenes, "filler", lambda *a, **k: (lambda a, b, around: None))  # nothing of the film's own to cut the hold with
     from studio.core import jsonio
     got = scenes.run(store, p)
     plan = jsonio.read(wd / "shots.json", {})
-    assert len(asked) == 2 and "broke these rules" in asked[1] and "holds" in asked[1]
+    planner = [a for a in asked if a.startswith("You are the motion designer")]  # the words judge is asked too
+    assert len(planner) == 2 and "broke these rules" in planner[1] and "holds" in planner[1]
     assert got["shots"] == len(plan["shots"]) and plan["look"]["palette"] and all("layout" in s for s in plan["shots"])
 
 
@@ -305,3 +307,113 @@ def test_documents_are_spaced_like_headlines():
                 {"sentence": 2, "from": "By evening", "scene": {**doc, "mark": "promised 15%"}}])
     docs = [s for s in got if s["kind"] == "document"]
     assert len(docs) == 1 or all(b["start"] - a["start"] >= scenes.HEADLINE_EVERY for a, b in zip(docs, docs[1:]))
+
+
+def test_a_date_said_is_shown_whole_never_a_bare_day_number():
+    """The tenth pilot showed "16" on its map: the day of "16 September 1992" without its month."""
+    spoken = [(text, style) for _, text, style in scenes._spoken(SCRIPT, *scenes._token_times(SCRIPT, WORDS, SECONDS))]
+    assert ("16 September 1992", "date") in spoken and not any(text == "16" for text, _ in spoken)
+
+
+def test_a_number_is_shown_with_what_it_counts_and_a_bare_one_not_at_all():
+    script = {"title": "T", "chapters": [{"title": "One", "sentences": [{"text": "He waited 3 days and then 40 more.", "sources": []}]}]}
+    words, seconds = words_for(script)
+    assert [x[1] for x in scenes._spoken(script, *scenes._token_times(script, words, seconds))] == ["3 days"]
+
+
+def test_each_element_of_a_drawn_scene_arrives_as_its_words_are_said():
+    """The tenth pilot's elements all arrived in a scene's first second and then sat still: 9.6 stills a minute against 3."""
+    got = plan([{"sentence": 0, "from": "On", "scene": {"kind": "bars", "title": "Rates", "unit": "%", "bars": [
+        {"label": "Before", "value": 10, "fact": "E1", "on": "On 16 September"}, {"label": "After", "value": 12, "fact": "E1", "on": "to 12%"}]}},
+        {"sentence": 1, "from": "But George", "scene": {"kind": "map", "places": ["London"]}}])
+    bars = next(s for s in got if s["kind"] == "bars")
+    said = WORDS[[w["word"] for w in WORDS].index("12%") - 1]["start"]  # "to 12%": the phrase starts on "to"
+    assert abs(bars["bars"][1]["at"] - said) < .01 and bars["start"] <= bars["bars"][0]["at"] < bars["bars"][1]["at"]
+
+
+def test_elements_with_no_words_named_arrive_spread_through_their_scene():
+    got = plan([{"sentence": 0, "from": "On", "scene": {"kind": "icons", "action": "sell", "actors": [
+        {"name": "Traders", "icon": "users"}, {"name": "Banks", "icon": "building-bank"}, {"name": "The pound", "icon": "currency-pound"}]}},
+        {"sentence": 1, "from": "But George", "scene": {"kind": "map", "places": ["London"]}}])
+    s = next(x for x in got if x["kind"] == "icons")
+    at = [a["at"] for a in s["actors"]]
+    assert at == sorted(at) and at[0] >= s["start"] and at[-1] <= s["end"] - .5 and at[-1] - at[0] >= min(2.0, (s["end"] - s["start"]) * .4)
+
+
+def test_words_the_facts_do_not_hold_are_judged_inside_each_try_and_named_in_the_re_ask(store, monkeypatch):
+    """A lab pilot lost scenes to the words judge after its plan had passed the variety rules, and was held."""
+    wrong = {"place": "", "beats": [{"sentence": 0, "from": "On", "scene": {"kind": "map", "places": ["London"]}},
+                                    {"sentence": 1, "from": "But George", "scene": {"kind": "flow", "source": {"name": "Traders", "icon": "users"},
+                                                                                   "target": {"name": "Soros", "icon": "user"}, "label": "profits paid"}}]}
+    good = {"place": "London", "beats": [{"sentence": 0, "from": "On", "scene": {"kind": "map", "places": ["London"]}},
+                                          {"sentence": 0, "from": "raised Britain's", "scene": {"kind": "title", "text": "Rates"}},
+                                          {"sentence": 1, "from": "But", "scene": {"kind": "portrait", "entity": "George Soros"}},
+                                          {"sentence": 2, "from": "By evening", "scene": {"kind": "counter", "number": "$1 billion", "label": "profit", "fact": "E2"}}]}
+    p, wd, asked = _planning(store, monkeypatch, [wrong, {"unsupported": ["1.claim"]}, good, {"unsupported": []}])
+    scenes.run(store, p)
+    planner = [a for a in asked if a.startswith("You are the motion designer")]
+    assert len(planner) == 2 and "Traders send to Soros (profits paid)" in planner[1] and "not what the facts say" in planner[1]
+
+
+def _versus(right_on):
+    return {"kind": "versus", "title": "Rate fight", "left": {"name": "Lamont", "note": "Raised rates", "on": "Lamont"},
+            "right": {"name": "Traders", "note": "Sold pounds", "on": right_on}}
+
+
+def test_a_name_said_during_a_drawn_scene_cuts_to_the_face_and_keeps_the_scene():
+    """The lab pilot of 10 Nov 2026 lost its "Intervention Battle" scene: Soros was named in it, so the whole scene
+    became his photo."""
+    script = {**SCRIPT, "beats": {"people": "George Soros"}}
+    got = scenes.build({"place": "London", "beats": [{"sentence": 0, "from": "On", "scene": _versus("12%")},
+                                                     {"sentence": 2, "from": "By evening", "scene": {"kind": "map", "places": ["London"]}}]},
+                       script, PACK, WORDS, SECONDS)
+    soros_at = WORDS[[w["word"] for w in WORDS].index("Soros")]["start"]
+    fight = next(s for s in got if s.get("title") == "Rate fight")
+    face = next(s for s in got if s["kind"] == "portrait" and s["entity"] == "George Soros")
+    assert fight["kind"] == "versus" and abs(fight["end"] - soros_at) < .01 and abs(face["start"] - soros_at) < .01
+    assert fight["left"]["at"] < fight["right"]["at"] < fight["end"]
+
+
+def test_a_drawn_scene_still_to_show_its_parts_waits_and_the_face_comes_on_a_later_naming():
+    script = {**SCRIPT, "beats": {"people": "George Soros"}}
+    got = scenes.build({"place": "London", "beats": [{"sentence": 0, "from": "On", "scene": _versus("pound,")},
+                                                     {"sentence": 2, "from": "By evening", "scene": {"kind": "map", "places": ["London"]}}]},
+                       script, PACK, WORDS, SECONDS)
+    names = [i for i, w in enumerate(WORDS) if w["word"] == "Soros"]
+    fight = next(s for s in got if s.get("title") == "Rate fight")
+    face = next(s for s in got if s["kind"] == "portrait" and s["entity"] == "George Soros")
+    assert fight["kind"] == "versus" and fight["end"] > WORDS[names[0]]["start"]
+    assert fight["end"] <= face["start"] <= WORDS[names[1]]["start"] < face["end"]
+
+
+LAMONT = {"id": "P1", "caption": "Norman Lamont at the Treasury", "image": "assets/picture_01.jpg", "credit": "A / CC BY 2.0", "source_title": "File:L.jpg"}
+
+
+def test_a_long_hold_is_filled_first_with_an_unshown_photograph_of_what_is_said():
+    fill = scenes.filler(SCRIPT, PACK, WORDS, SECONDS, [{**LAMONT, "id": "P2", "caption": "Tokyo skyline"}, LAMONT])
+    got = fill(0.0, 4.0, [])
+    assert got["kind"] == "picture" and got["picture"] == "P1" and got["image"] == "assets/picture_01.jpg"
+
+
+def test_then_with_the_source_itself_marked_where_the_narration_says_it():
+    fill = scenes.filler(SCRIPT, PACK, WORDS, SECONDS, [LAMONT])
+    got = fill(0.0, 4.0, [{"kind": "picture", "picture": "P1", "start": 30, "end": 34}])
+    assert got["kind"] == "document" and got["fact"] == "E1" and got["mark"] == "On 16 September 1992" and got["mark"] in got["quote"]
+    assert got["source"] == "BBC"
+
+
+def test_never_a_document_within_fifteen_seconds_of_another():
+    fill = scenes.filler(SCRIPT, PACK, WORDS, SECONDS, [])
+    assert fill(0.0, 4.0, [{"kind": "document", "start": 10, "end": 14}]) is None
+    assert fill(0.0, 4.0, [{"kind": "paper", "start": 10, "end": 14, "overlays": [{"type": "headline", "at": 11}]}]) is None
+
+
+def test_a_hold_the_films_own_source_can_fill_is_cut_by_code_without_asking_again(store, monkeypatch):
+    held = {"place": "London", "beats": [{"sentence": 0, "from": "On", "scene": {"kind": "map", "places": ["London"]}},  # London too recent to draw again
+                                         {"sentence": 1, "from": "But", "scene": {"kind": "title", "text": "Who bet against the pound?"}}]}
+    p, wd, asked = _planning(store, monkeypatch, [held])
+    from studio.core import jsonio
+    scenes.run(store, p)
+    shots = jsonio.read(wd / "shots.json", {})["shots"]
+    assert len([a for a in asked if a.startswith("You are the motion designer")]) == 1
+    assert any(s["kind"] == "document" and s["mark"] == "about $1 billion" for s in shots)

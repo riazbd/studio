@@ -94,15 +94,29 @@ def test_drawn_scenes_sound_on_what_arrives_in_them():
              {"kind": "icons", "start": 32, "end": 36, "actors": [{}, {}], "overlays": []},
              {"kind": "document", "start": 36, "end": 40, "overlays": []}]
     got = sound.cues(shots)
-    at = lambda name, lo, hi: [t for t, n in got if n == name and lo <= t < hi]
+    lead = sound.LEAD  # a drawn scene's clock runs ahead of the film's, and its sounds with it
+    at = lambda name, lo, hi: [t for t, n in got if n == name and lo - lead <= t < hi - lead]
+    near = lambda xs: [round(x - lead, 3) for x in xs]
     assert len(at("tick", 0, 4)) == 8
-    assert at("thock", 4, 8) == [4.4, 4.95, 5.5]
-    assert at("pop", 8, 12) == [9.0, 10.5]
-    assert at("whoosh", 12, 16) == [12.8]
-    assert at("thock", 16, 20) == [16.3, 17.0]
-    assert at("swell", 18, 20) == [18.75]
-    assert at("swish", 24, 28) == [24.4] and len(at("thock", 28, 32)) == 3 and len(at("pop", 32, 36)) == 2 and at("swish", 36, 40) == [36.0]
+    assert at("thock", 4, 8) == near([4.4, 4.95, 5.5])
+    assert at("pop", 8, 12) == near([9.0, 10.5])
+    assert at("whoosh", 12, 16) == near([12.8])
+    assert at("thock", 16, 20) == near([16.3, 17.0])
+    assert at("swell", 18, 20) == near([18.75])
+    assert at("swish", 24, 28) == near([24.4]) and len(at("thock", 28, 32)) == 3 and len(at("pop", 32, 36)) == 2 and at("swish", 36, 40) == near([36.0])
+
+
+def test_a_drawn_scene_at_the_very_start_still_sounds():
+    assert sound.cues([{"kind": "versus", "start": 0, "end": 4, "overlays": []}])[0] == (0.0, "thock")
 
 
 def test_a_small_counter_pops_instead_of_counting():
     assert [n for _, n in sound.cues([{"kind": "counter", "start": 0, "end": 4, "value": 3, "overlays": []}])] == ["pop"]
+
+
+def test_drawn_sounds_follow_each_elements_own_time():
+    shots = [{"kind": "bars", "start": 0, "end": 6, "bars": [{"at": 0.0}, {"at": 2.0}, {"at": 4.0}], "overlays": []},
+             {"kind": "icons", "start": 6, "end": 12, "actors": [{"at": 6.0}, {"at": 9.0}], "overlays": []}]
+    got = sound.cues(shots)
+    assert [t for t, n in got if n == "thock"] == [round(max(x - sound.LEAD, 0), 3) for x in (0.0, 2.0, 4.0)]  # the page runs LEAD ahead
+    assert [t for t, n in got if n == "pop"] == [round(x - sound.LEAD, 3) for x in (6.0, 9.0)]

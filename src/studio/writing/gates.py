@@ -118,5 +118,47 @@ def lint(draft: dict) -> list[str]:
     return problems
 
 
+REPEAT_WINDOW = 5  # sentences: about 20 seconds of narration
+COMMON = STOP | {"that", "this", "with", "from", "were", "have", "they", "what", "when", "them", "been", "into", "than", "then", "only", "just",
+                 "more", "most", "over", "some", "very", "will", "your", "also", "each", "many", "much", "such", "even", "both", "here",
+                 "said", "made", "make", "like", "back", "down", "away"}
+
+
+def _phrases(text: str) -> dict[str, bool]:
+    """Every three-word phrase of a sentence that says something (two words that are not names, numbers or little words),
+    mapped to whether all three do. A name is never repetition: the story keeps saying "the Bank of England"."""
+    toks = []
+    for i, w in enumerate(text.split()):
+        c = w.strip(".,;:!?'\"()")
+        toks.append((c.lower(), i > 0 and c[:1].isupper()))
+    out = {}
+    for i in range(len(toks) - 2):
+        g = toks[i:i + 3]
+        if any(name for _, name in g):
+            continue
+        content = [w for w, _ in g if len(w) >= 4 and w not in COMMON and not any(ch.isdigit() for ch in w)]
+        if len(content) >= 2:
+            out[" ".join(w for w, _ in g)] = len(content) == 3
+    return out
+
+
+def repeats(draft: dict) -> list[dict]:
+    """Sentences that say again a phrase just said, as {"sentence", "why"}: its third saying within REPEAT_WINDOW
+    sentences, or its second in the very next sentence when every word of it carries meaning. The Black Wednesday
+    script said "foreign currency reserves" three sentences running (10 Nov 2026). Not a story gate: the writer is
+    told, and what is left is said again differently by a cheaper model."""
+    seen, out = {}, []
+    for i, text in enumerate(_lines(draft)):
+        why = []
+        for phrase, dense in _phrases(text).items():
+            before = seen.setdefault(phrase, [])
+            if sum(1 for j in before if j >= i - REPEAT_WINDOW + 1) >= 2 or (dense and before and before[-1] == i - 1):
+                why.append(f'"{phrase}"')
+            before.append(i)
+        if why:
+            out.append({"sentence": text, "why": f"repeats {', '.join(why)} said just before: say it differently, or call it something shorter"})
+    return out
+
+
 def all_problems(draft: dict) -> list[str]:
     return hook(draft) + characters(draft) + ending(draft) + lint(draft)

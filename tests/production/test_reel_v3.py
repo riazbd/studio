@@ -4,7 +4,7 @@ import pytest
 
 pytest.importorskip("playwright")
 
-INSIDE = """(() => { const bad = [];
+INSIDE = """(() => { const bad = []; document.querySelectorAll('.scene .cam').forEach(s => s.style.transform = 'none');  // the layout, not the camera
   for (const e of document.querySelectorAll('.scene .v3')) { const r = e.getBoundingClientRect();
     if (r.width && (r.left < -1 || r.top < -1 || r.right > 1921 || r.bottom > 1081)) bad.push(e.className + ' ' + [r.left, r.top, r.right, r.bottom].map(Math.round)); }
   return bad; })()"""
@@ -166,3 +166,177 @@ def test_names_in_one_scene_share_one_size(page):
     assert len(set(at(5.9, "[...document.querySelectorAll('.k-actor .name')].map(e => e.style.fontSize)"))) == 1
     at = page([{**LONGEST["timeline"], "start": 0, "end": 6, "layout": 0, "overlays": []}])
     assert len(set(at(5.9, "[...document.querySelectorAll('.k-event .date')].map(e => e.style.fontSize)"))) == 1
+
+
+SEEN = """(() => { let best = 0;
+  for (const e of document.querySelectorAll('.scene .v3:not(svg), .scene .card-n')) { const r = e.getBoundingClientRect(); if (r.width * r.height < 400) continue;
+    let o = 1; for (let n = e; n && !n.classList.contains('stage'); n = n.parentElement) o *= parseFloat(getComputedStyle(n).opacity);
+    best = Math.max(best, o); }
+  return best; })()"""
+
+
+@pytest.mark.parametrize("kind", sorted(SCENES))
+def test_a_drawn_scene_shows_something_on_its_first_frame(page, kind):
+    """The tenth pilot opened every drawn scene on half a second of empty paper: at a hard cut that reads as a gap."""
+    at = page(film(kind, start=0.0, end=6.0))
+    assert at(1 / 30, SEEN) >= 0.6
+
+
+def test_a_person_with_no_photograph_is_drawn_as_who_they_are(page):
+    at = page([{"kind": "paper", "card": "Helmut Schlesinger", "person": True, "role": "German economist (1924–2024)", "start": 0, "end": 6, "overlays": []}])
+    assert at(3.0, "document.querySelector('.card-role').textContent") == "German economist (1924–2024)"
+    assert at(3.0, "!!document.querySelector('.card-face svg')")
+    assert at(3.0, INSIDE.replace(".scene .v3", ".scene .card-face, .scene .card-role")) == []
+
+
+SCALE = "(() => { const m = new DOMMatrix(getComputedStyle(document.querySelector('.scene .cam')).transform); return m.a; })()"
+COVER = "(() => { const r = document.querySelector('.scene .cam').getBoundingClientRect(); return r.left <= 0.5 && r.top <= 0.5 && r.right >= 1919.5 && r.bottom >= 1079.5; })()"
+
+
+@pytest.mark.parametrize("kind", sorted(SCENES))
+def test_every_scene_moves_and_never_shows_its_edge(page, kind):
+    """The top channels' picture moves about 75% of the time, the tenth pilot's 18% (measured 10 Nov 2026)."""
+    at = page(film(kind, start=0.0, end=6.0))
+    early, late = at(0.5, SCALE), at(5.9, SCALE)
+    assert late > early + 0.04
+    assert all(at(t, COVER) for t in (0.2, 2.5, 3.2, 4.0, 5.9))
+
+
+def test_the_camera_punches_in_on_what_matters_at_the_scenes_key_moment(page):
+    at = page(film("counter", start=0.0, end=6.0))
+    where = "(() => { const r = document.querySelector('.k-counter .n').getBoundingClientRect(); return [r.width, Math.abs(r.left + r.width / 2 - 960)]; })()"
+    before, after = at(2.5, where), at(4.5, where)
+    assert after[0] > before[0] * 1.12  # the number fills more of the frame
+
+
+CUT = """(() => { const bad = [];
+  for (const n of document.querySelectorAll('.scene *')) {
+    if (!n.offsetParent || ![...n.childNodes].some(c => c.nodeType === 3 && c.textContent.trim())) continue;
+    const g = document.createRange(); g.selectNodeContents(n); const r = g.getBoundingClientRect();
+    if (!r.width) continue;
+    const inside = r.left >= -1 && r.top >= -1 && r.right <= 1921 && r.bottom <= 1081, outside = r.right <= 0 || r.left >= 1920 || r.bottom <= 0 || r.top >= 1080;
+    if (!inside && !outside) bad.push(n.textContent.slice(0, 30)); }
+  return bad; })()"""
+
+
+@pytest.mark.parametrize("kind", sorted(SCENES))
+def test_the_camera_never_cuts_a_word_at_the_frames_edge(page, kind):
+    """The eleventh render's punch-in cut the bar chart's title to "est Rate Hike"."""
+    for layout in (0, 1, 2):
+        at = page(film(kind, layout, start=0.0, end=6.0))
+        for t in (1.0, 3.5, 4.5, 5.9):
+            assert at(t, CUT) == [], (layout, t)
+
+
+def test_credits_stay_still_while_the_camera_moves(page):
+    at = page(film("counter", start=0.0, end=6.0, cite="BBC"))
+    where = "(() => { const r = document.querySelector('.scene .credit').getBoundingClientRect(); return [Math.round(r.left), Math.round(r.bottom)]; })()"
+    assert at(1.0, where) == at(5.5, where)
+
+
+SQ = "M37000 26000L39000 26000L39000 28000L37000 28000Z"
+MAP = {"cam": {"a": [38000, 27000, .3], "b": [38000, 27000, .8]}, "shapes": [{"d": SQ, "lit": 1}], "names": [], "cities": [{"name": "London", "x": 38100, "y": 27100}]}
+ZOOM = "(() => { const m = /scale\(([\d.]+)\)/.exec(document.querySelector('.scene svg g').getAttribute('transform')); return +m[1]; })()"
+
+
+def test_a_map_keeps_moving_after_it_lands_and_one_come_back_to_moves_from_its_first_frame(page):
+    """The tenth pilot's maps landed and sat still: 5-6% of their quarter seconds changed, 54% on the top channels."""
+    at = page([{"kind": "map", "map": MAP, "places": ["London"], "start": 0, "end": 6, "overlays": []}])
+    assert at(5.9, ZOOM) / at(3.7, ZOOM) >= 1.06
+    at = page([{"kind": "map", "map": MAP, "places": ["London"], "again": True, "start": 0, "end": 6, "overlays": []}])
+    assert at(5.9, ZOOM) / at(0.1, ZOOM) >= 1.08
+
+
+def test_the_place_pulses_while_the_map_holds(page):
+    at = page([{"kind": "map", "map": MAP, "places": ["London"], "start": 0, "end": 6, "overlays": []}])
+    r = "+document.querySelector('.scene .pulse').getAttribute('r')"
+    assert at(4.2, r) != at(4.6, r)
+
+
+def test_each_element_arrives_at_its_own_time(page):
+    bars = {**SCENES["bars"], "bars": [{"label": "Morning", "value": 10, "at": 0.0}, {"label": "11am", "value": 12, "at": 1.5}, {"label": "2pm", "value": 15, "at": 3.0}]}
+    at = page([{**bars, "start": 0, "end": 6, "layout": 0, "overlays": []}])
+    js = "[...document.querySelectorAll('.k-bar')].map(b => Math.round(b.getBoundingClientRect().height))"
+    early = at(2.5, js)
+    assert early[1] > 0 and early[2] == 0 and at(3.6, js)[2] > 0
+    icons = {**SCENES["icons"], "actors": [{**a, "at": t} for a, t in zip(SCENES["icons"]["actors"], (0.0, 2.0, 4.0))]}
+    at = page([{**icons, "start": 0, "end": 6, "layout": 0, "overlays": []}])
+    op = "[...document.querySelectorAll('.k-actor')].map(a => +getComputedStyle(a).opacity)"
+    assert at(3.0, op)[1] > .9 and at(3.0, op)[2] == 0
+    vs = {**SCENES["versus"], "left": {**SCENES["versus"]["left"], "at": 0.0}, "right": {**SCENES["versus"]["right"], "at": 3.0}}
+    at = page([{**vs, "start": 0, "end": 6, "layout": 0, "overlays": []}])
+    assert at(2.0, "+getComputedStyle(document.querySelector('.k-side.right')).opacity") == 0
+    at = page([{**SCENES["counter"], "at": 3.0, "start": 0, "end": 6, "layout": 0, "overlays": []}])
+    assert at(2.0, "document.querySelector('.k-counter .n').textContent").startswith("$0")
+
+
+OPACITY = "(() => [...document.querySelectorAll('{sel}')].map(e => +getComputedStyle(e).opacity))()"
+
+
+def test_a_lines_turn_is_marked_even_when_it_is_the_last_point(page):
+    """The lab film of 10 Nov 2026 drew rates 10, 12, 15 with the turn on the last point, and never showed 15%."""
+    pts = [{"label": "Base", "value": 10}, {"label": "First hike", "value": 12}, {"label": "Second hike", "value": 15}]
+    at = page([{"kind": "line", "title": "", "unit": "%", "points": pts, "mark": 2, "start": 0, "end": 5, "layout": 0, "overlays": []}])
+    assert at(4.9, OPACITY.format(sel=".k-mark-val"))[0] > .95 and at(4.9, "document.querySelector('.k-mark-val').textContent") == "15%"
+
+
+def test_each_point_of_a_line_shows_its_value_as_the_line_reaches_it(page):
+    """A drawn line alone barely changes the picture (it measured 14% changing): each point arrives with its value."""
+    pts = [{"label": "1990", "value": 2.95}, {"label": "Aug 1992", "value": 2.8}, {"label": "Sep 1992", "value": 2.5}, {"label": "1993", "value": 2.4}]
+    at = page([{"kind": "line", "title": "The pound in marks", "unit": "", "points": pts, "mark": 2, "start": 0, "end": 6, "layout": 0, "overlays": []}])
+    early, late = at(0.5, OPACITY.format(sel=".k-pt")), at(5.9, OPACITY.format(sel=".k-pt"))
+    assert len(late) == 4 and all(o > .95 for o in late) and sum(o > .5 for o in early) < 2
+    assert at(5.9, "[...document.querySelectorAll('.k-pt-val')].map(e => e.textContent)") == ["2.95", "2.8", "2.5", "2.4"]
+
+
+def test_versus_sides_stand_on_their_own_halves_of_the_frame(page):
+    """The lab film's versus was two short labels and a small badge on empty paper (10 Nov 2026)."""
+    at = page(film("versus"))
+    boxes = at(5.9, "[...document.querySelectorAll('.k-panel')].map(e => { const r = e.getBoundingClientRect(); return [r.left, r.right, r.top, r.bottom]; })")
+    assert len(boxes) == 2 and boxes[0][0] <= 1 and boxes[1][1] >= 1919 and all(b[3] - b[2] >= 1079 for b in boxes)
+    assert at(0.05, OPACITY.format(sel=".k-panel")) != at(5.9, OPACITY.format(sel=".k-panel")) or at(0.05, "document.querySelector('.k-panel').style.transform") != at(5.9, "document.querySelector('.k-panel').style.transform")
+
+
+SAFE = """(() => { const bad = [];
+  for (const n of document.querySelectorAll('.scene .cam *')) {
+    if (!n.offsetParent || ![...n.childNodes].some(c => c.nodeType === 3 && c.textContent.trim())) continue;
+    const g = document.createRange(); g.selectNodeContents(n); const r = g.getBoundingClientRect();
+    if (!r.width || +getComputedStyle(n).opacity === 0) continue;
+    const outside = r.right <= 0 || r.left >= 1920 || r.bottom <= 0 || r.top >= 1080;
+    if (!outside && (r.left < 39 || r.top < 39 || r.right > 1881 || r.bottom > 1041)) bad.push(n.textContent.slice(0, 30)); }
+  return bad; })()"""
+
+
+@pytest.mark.parametrize("kind", sorted(SCENES))
+def test_the_camera_keeps_every_word_inside_a_safe_margin(page, kind):
+    """The versus title was pushed against the frame's edge by the camera (contact sheet, 10 Nov 2026): not cut, but
+    no broadcast would frame it so."""
+    for layout in (0, 1, 2):
+        at = page(film(kind, layout, start=0.0, end=6.0))
+        for t in (1.0, 3.5, 4.5, 5.9):
+            assert at(t, SAFE) == [], (layout, t)
+
+
+def test_versus_layouts_differ_by_more_than_their_hidden_background(page):
+    """The panels cover the frame, so layouts 0 and 1 looked the same: the second swaps the halves' colours."""
+    colours = "[...document.querySelectorAll('.k-panel')].map(e => getComputedStyle(e).backgroundColor)"
+    a, b = page(film("versus", 0))(5.9, colours), page(film("versus", 1))(5.9, colours)
+    assert a == b[::-1] and a[0] != a[1]
+
+
+def test_a_counter_stands_on_a_band_across_the_frame_that_sweeps_in(page):
+    """A counter was one number on empty paper (contact sheet, 10 Nov 2026)."""
+    for layout in (0, 1, 2):
+        at = page(film("counter", layout))
+        band = "(() => { const r = document.querySelector('.k-band').getBoundingClientRect(); return [r.left, r.right, r.height]; })()"
+        early, late = at(0.0, band), at(5.9, band)
+        assert late[1] - late[0] >= 1919 and late[2] >= 380 and early[1] - early[0] < late[1] - late[0], layout
+
+
+def test_a_title_arrives_word_by_word(page):
+    """The lab film's opening question sat still for 5.9 s and measured 8% changing (10 Nov 2026)."""
+    at = page(film("title"))
+    words = "[...document.querySelectorAll('.ask .w')].map(e => +getComputedStyle(e).opacity)"
+    early, late = at(0.0, words), at(5.9, words)
+    assert len(late) == 6 and all(o > .95 for o in late) and early[0] > early[-1]
+    assert at(5.9, "document.querySelector('.ask').textContent.replace(/\s+/g, ' ').trim()") == "So why did the pound fall?"

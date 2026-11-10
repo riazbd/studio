@@ -5,10 +5,11 @@ import re
 from urllib.parse import quote
 
 import requests
+
+from studio.providers import wikimedia
 from PIL import Image
 
 API = "https://commons.wikimedia.org/w/api.php"
-HEADERS = {"User-Agent": "Studio/2.0 (documentary research; https://story.riaznur.com) python-requests"}  # Commons refuses plain clients with 429
 MIN_WIDTH = 1200
 MIN_PORTRAIT = 1000  # a portrait is drawn at most 880 px tall; Thatcher's lead image is 1099 px
 WIDTH = 2200
@@ -42,8 +43,8 @@ def choose(pages: list[dict], portrait: bool = False) -> list[dict]:
 def find_all(search: str, portrait: bool = False) -> list[dict]:
     """Candidates for a shot. A failed search means a different shot, never a stopped film."""
     try:
-        r = requests.get(API, params={"action": "query", "format": "json", "generator": "search", "gsrsearch": f"filetype:bitmap {search}", "gsrnamespace": 6, "gsrlimit": 40,
-                                      "prop": "imageinfo", "iiprop": "size|extmetadata"}, headers=HEADERS, timeout=45)
+        r = wikimedia.get(API, params={"action": "query", "format": "json", "generator": "search", "gsrsearch": f"filetype:bitmap {search}", "gsrnamespace": 6, "gsrlimit": 40,
+                                      "prop": "imageinfo", "iiprop": "size|extmetadata"}, timeout=45)
     except requests.RequestException:
         return []
     if r.status_code != 200:
@@ -54,7 +55,7 @@ def find_all(search: str, portrait: bool = False) -> list[dict]:
 def download(title: str, path) -> bool:
     name = title.split(":", 1)[-1].replace(" ", "_")
     try:
-        r = requests.get(f"https://commons.wikimedia.org/wiki/Special:FilePath/{quote(name)}?width={WIDTH}", headers=HEADERS, timeout=120)
+        r = wikimedia.get(f"https://commons.wikimedia.org/wiki/Special:FilePath/{quote(name)}?width={WIDTH}", timeout=120)
         if r.status_code != 200:
             return False
         Image.open(io.BytesIO(r.content)).convert("RGB").save(path, quality=92)
@@ -67,7 +68,7 @@ def file_info(title: str) -> dict | None:
     """One file's size and licence, in the shape choose() reads; None when Commons does not hold it (a non-free image
     kept on Wikipedia itself) or cannot be reached."""
     try:
-        r = requests.get(API, params={"action": "query", "format": "json", "titles": title, "prop": "imageinfo", "iiprop": "size|extmetadata"}, headers=HEADERS, timeout=45)
+        r = wikimedia.get(API, params={"action": "query", "format": "json", "titles": title, "prop": "imageinfo", "iiprop": "size|extmetadata"}, timeout=45)
     except requests.RequestException:
         return None
     if r.status_code != 200:

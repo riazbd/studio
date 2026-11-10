@@ -37,7 +37,7 @@ def _film(store, shots):
 def test_a_person_with_no_photo_becomes_their_name_set_large_never_a_map_or_stock(store, monkeypatch):
     """Soros became a map of New York in the first pilot, a place the story never visits."""
     monkeypatch.setattr(commons, "find_all", lambda search, portrait=False: [])
-    monkeypatch.setattr(wikipedia, "portraits", lambda title: [])
+    monkeypatch.setattr(wikipedia, "lead_images", lambda title: [])
     monkeypatch.setattr(assets, "_map", lambda shot, i, folder: shot.update(plate="assets/plate_000.jpg") or True)
     monkeypatch.setattr(assets, "_footage", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no stock for a person")))
     p, wd = _film(store, [{"kind": "portrait", "entity": "Norman Lamont", "place": "London", "start": 0, "end": 4},
@@ -92,7 +92,7 @@ def test_a_far_place_with_no_picture_is_mapped_beside_the_storys_own_place():
 
 def test_one_name_card_twice_in_a_row_becomes_one(store, monkeypatch):
     monkeypatch.setattr(commons, "find_all", lambda search, portrait=False: [])
-    monkeypatch.setattr(wikipedia, "portraits", lambda title: [])
+    monkeypatch.setattr(wikipedia, "lead_images", lambda title: [])
     p, wd = _film(store, [{"kind": "portrait", "entity": "Helmut Schlesinger", "start": 0, "end": 3, "overlays": []},
                           {"kind": "portrait", "entity": "Helmut Schlesinger", "start": 3, "end": 6, "overlays": [{"type": "headline", "at": 4}]}])
     assets.run(store, p)

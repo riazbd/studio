@@ -76,7 +76,7 @@ def test_a_long_hold_is_cut_and_its_second_half_goes_back_to_the_storys_place():
 
 
 def test_a_hold_twice_too_long_alternates_with_the_place():
-    got = variety.fix([st("counter", 0, 20, value=3)], place="London")
+    got = variety.fix([st("counter", 0, 14, value=3)], place="London")
     assert [s["kind"] for s in got] == ["counter", "map", "counter"] and all(s["end"] - s["start"] <= variety.LONGEST for s in got)
 
 
@@ -91,3 +91,72 @@ def test_a_cut_timeline_keeps_its_events_inside_what_is_left():
                                                      {"date": "1992", "text": "c", "at": 10.0}])], place="London")
     t = got[0]
     assert all(t["start"] <= e["at"] <= t["end"] - 0.5 for e in t["events"]) and [e["at"] for e in t["events"]] == sorted(e["at"] for e in t["events"])
+
+
+def test_the_place_is_not_drawn_again_within_half_a_minute_of_its_last_map():
+    """The tenth pilot showed one London map at 0 s, 41 s and 50 s: twice as the filler of a long hold."""
+    got = variety.fix([st("title", 0, 10, text="x"), st("counter", 10, 13, value=3), st("bars", 13, 23, **{**BARS3, "bars": BARS3["bars"][:2]})], place="London")
+    maps = [s for s in got if s["kind"] == "map"]
+    assert len(maps) == 1 and maps[0]["start"] == 5.0
+
+
+def test_a_minute_with_too_few_scenes_is_reported():
+    """The top channels cut 13-15 times a minute; the tenth pilot's plan had 12 scenes in 62 s and sat still between."""
+    slow = [st(k, i * 6.0, i * 6.0 + 6) for i, k in enumerate(["map", "title", "counter", "bars", "icons", "flow", "line", "versus", "document", "ranking"])]
+    assert any("scenes" in p and "minute 1" in p for p in variety.problems(slow, 60))
+    quick = [st(k, i * 4.6, i * 4.6 + 4.6) for i, k in enumerate(["map", "title", "counter", "bars", "icons", "flow", "line", "versus", "document", "ranking", "map", "title", "counter"])]
+    assert not any("scenes" in p for p in variety.problems(quick, 60))
+
+
+def test_a_long_hold_is_cut_with_what_the_film_offers_for_those_seconds_before_its_place():
+    """The lab pilot of 10 Nov 2026 was held: the words judge dropped two wrong scenes, a counter carried on for 12.9 s,
+    and London had been drawn 20 s before. A film has more to show than its place: its photographs, its sources."""
+    asked = []
+
+    def fill(a, b, around):
+        asked.append((a, b, len(around)))
+        return {"kind": "document", "fact": "E1", "mark": "m", "quote": "q m", "source": "BBC"}
+    got = variety.fix([st("map", 0, 3, places=["London"]), st("counter", 3, 14, value=3)], place="London", fill=fill)
+    assert [(s["kind"], s["start"], s["end"]) for s in got] == [("map", 0, 3), ("counter", 3, 8.5), ("document", 8.5, 14)]
+    assert asked == [(8.5, 14, 2)] and got[2]["overlays"] == [] and not got[2]["dissolve"]
+
+
+def test_with_nothing_to_offer_the_place_is_drawn_and_with_neither_the_hold_stays_for_the_planner():
+    nothing = lambda a, b, around: None  # noqa: E731
+    got = variety.fix([st("title", 0, 12, text="x")], place="London", fill=nothing)
+    assert [s["kind"] for s in got] == ["title", "map"]
+    got = variety.fix([st("map", 0, 3, places=["London"]), st("counter", 3, 16, value=3)], place="London", fill=nothing)
+    assert [s["end"] - s["start"] for s in got] == [3, 13]
+
+
+def test_a_hold_three_times_too_long_gets_a_different_filler_each_time():
+    shown = iter([{"kind": "picture", "picture": "P1"}, {"kind": "document", "fact": "E1", "mark": "m", "quote": "m", "source": "s"}])
+    got = variety.fix([st("counter", 0, 30, value=3)], place="", fill=lambda a, b, around: next(shown, None))
+    assert [s["kind"] for s in got] == ["counter", "picture", "counter", "document", "counter"] and all(s["end"] - s["start"] <= variety.LONGEST for s in got)
+
+
+def test_the_pace_is_the_top_channels_a_cut_every_four_to_five_seconds():
+    """They cut 13 to 15 times a minute (measured 10 Nov 2026). The lab pilot held drawn scenes 7 to 8 s and they
+    measured 20 to 33% moving against the channels' 75%."""
+    twelve = [st(k, i * 5.0, i * 5.0 + 5) for i, k in enumerate(["map", "title", "counter", "bars", "icons", "flow", "line", "versus", "document", "ranking", "map", "title"])]
+    assert any("minute 1 has 12 scenes" in p for p in variety.problems(twelve, 60))
+    assert any("holds 6.5s" in p for p in variety.problems([st("title", 0, 6.5, text="x"), st("map", 6.5, 9, places=["A"])], 9))
+    assert not variety.problems([st("title", 0, 6.0, text="x"), st("map", 6, 9, places=["A"])], 9)
+
+
+def test_a_long_map_is_cut_with_what_the_film_offers_and_comes_back_landed():
+    """The lab plan of 10 Nov 2026 opened on a 12 s map and was held: a map was never cut, so nothing could break it."""
+    doc = {"kind": "document", "fact": "E1", "mark": "m", "quote": "m", "source": "s"}
+    got = variety.fix([st("map", 0, 15, places=["London"])], place="London", fill=lambda a, b, around: dict(doc))
+    assert [s["kind"] for s in got] == ["map", "document", "map"] and got[2]["again"] and not got[0].get("again")
+    assert variety.fix([st("map", 0, 15, places=["London"])], place="London", fill=lambda a, b, around: None)[0]["end"] == 15  # never a map beside a map
+
+
+def test_the_parts_of_a_cut_scene_never_share_their_elements():
+    """A lab plan's bars cut around a photograph arrived at 13.7 s in a part that ended at 9.6 s: both parts held the same
+    list, and timing the second moved the first (10 Nov 2026)."""
+    bars = {**BARS3, "bars": [{"label": "a", "value": 3, "at": 1.0}, {"label": "b", "value": 2, "at": 9.5}]}
+    doc = {"kind": "document", "fact": "E1", "mark": "m", "quote": "m", "source": "s"}
+    got = variety.fix([st("bars", 0, 13, **bars)], place="", fill=lambda a, b, around: dict(doc))
+    first, last = got[0], got[-1]
+    assert first["bars"] is not last["bars"] and all(first["start"] <= x["at"] <= first["end"] for x in first["bars"])
