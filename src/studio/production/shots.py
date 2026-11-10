@@ -56,7 +56,8 @@ def _fact_id(ref, pack: list[dict]):
     """Models sometimes quote the fact instead of naming it."""
     if any(e["id"] == ref for e in pack):
         return ref
-    return next((e["id"] for e in pack if isinstance(ref, str) and ref and (ref == e["quote"] or ref in e["quote"])), ref)
+    found = next((e["id"] for e in pack if isinstance(ref, str) and ref and (ref == e["quote"] or ref in e["quote"])), ref)
+    return found if isinstance(found, str) else None  # a list of ids is no fact: it crashed the whole plan (review, 10 Nov 2026)
 
 
 def tidy(shot: dict, pack: list[dict]) -> dict:

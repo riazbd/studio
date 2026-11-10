@@ -80,3 +80,29 @@ def test_the_mix_lands_on_youtubes_loudness_with_music_under_the_voice(tmp_path,
     assert got == {"music": ["bed.mp3"], "effects": 2}
     assert abs(m["lufs"] - -14) <= 1.0 and m["tp"] <= -0.5 and abs(m["seconds"] - 30.8) < .1
     assert jsonio.read(lib / "used.json", {}) == {"bed.mp3": 1}
+
+
+def test_drawn_scenes_sound_on_what_arrives_in_them():
+    shots = [{"kind": "counter", "start": 0, "end": 4, "value": 24, "overlays": []},
+             {"kind": "bars", "start": 4, "end": 8, "bars": [{}, {}, {}], "overlays": []},
+             {"kind": "timeline", "start": 8, "end": 12, "events": [{"at": 9.0}, {"at": 10.5}], "overlays": []},
+             {"kind": "flow", "start": 12, "end": 16, "overlays": []},
+             {"kind": "versus", "start": 16, "end": 20, "overlays": []},
+             {"kind": "title", "start": 20, "end": 24, "overlays": []},
+             {"kind": "line", "start": 24, "end": 28, "overlays": []},
+             {"kind": "ranking", "start": 28, "end": 32, "items": [{}, {}, {}], "overlays": []},
+             {"kind": "icons", "start": 32, "end": 36, "actors": [{}, {}], "overlays": []},
+             {"kind": "document", "start": 36, "end": 40, "overlays": []}]
+    got = sound.cues(shots)
+    at = lambda name, lo, hi: [t for t, n in got if n == name and lo <= t < hi]
+    assert len(at("tick", 0, 4)) == 8
+    assert at("thock", 4, 8) == [4.4, 4.95, 5.5]
+    assert at("pop", 8, 12) == [9.0, 10.5]
+    assert at("whoosh", 12, 16) == [12.8]
+    assert at("thock", 16, 20) == [16.3, 17.0]
+    assert at("swell", 18, 20) == [18.75]
+    assert at("swish", 24, 28) == [24.4] and len(at("thock", 28, 32)) == 3 and len(at("pop", 32, 36)) == 2 and at("swish", 36, 40) == [36.0]
+
+
+def test_a_small_counter_pops_instead_of_counting():
+    assert [n for _, n in sound.cues([{"kind": "counter", "start": 0, "end": 4, "value": 3, "overlays": []}])] == ["pop"]

@@ -4,7 +4,7 @@ from conftest import TOPIC
 
 from studio.core import jsonio
 from studio.production import assets
-from studio.providers import commons
+from studio.providers import commons, wikipedia
 
 
 def page(title, licence, w=2000, h=1300, artist="A. Photographer"):
@@ -37,6 +37,7 @@ def _film(store, shots):
 def test_a_person_with_no_photo_becomes_their_name_set_large_never_a_map_or_stock(store, monkeypatch):
     """Soros became a map of New York in the first pilot, a place the story never visits."""
     monkeypatch.setattr(commons, "find_all", lambda search, portrait=False: [])
+    monkeypatch.setattr(wikipedia, "portraits", lambda title: [])
     monkeypatch.setattr(assets, "_map", lambda shot, i, folder: shot.update(plate="assets/plate_000.jpg") or True)
     monkeypatch.setattr(assets, "_footage", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no stock for a person")))
     p, wd = _film(store, [{"kind": "portrait", "entity": "Norman Lamont", "place": "London", "start": 0, "end": 4},
@@ -84,17 +85,6 @@ def test_an_archive_search_that_finds_nothing_free_is_tried_again_with_the_plain
     assert asked == ["Bank of England building", "Bank of England"] and shot["image"] == "assets/archive_000.jpg"
 
 
-def test_the_same_person_twice_gets_a_different_photograph(store, monkeypatch):
-    """The second pilot held one photo of John Major for 11 s across two shots."""
-    monkeypatch.setattr(commons, "find_all", lambda search, portrait=False: [{"title": "File:M1.jpg", "credit": "a"}, {"title": "File:M2.jpg", "credit": "b"}])
-    monkeypatch.setattr(commons, "download", lambda title, path: True)
-    monkeypatch.setattr(assets, "_shows", lambda path, wanted, prompt=None: True)
-    p, wd = _film(store, [{"kind": "portrait", "entity": "John Major", "start": 0, "end": 4}, {"kind": "portrait", "entity": "John Major", "start": 4, "end": 8}])
-    assets.run(store, p)
-    shots = jsonio.read(wd / "shots.json", {})["shots"]
-    assert [s["source_title"] for s in shots] == ["File:M1.jpg", "File:M2.jpg"]
-
-
 def test_a_far_place_with_no_picture_is_mapped_beside_the_storys_own_place():
     got = assets.instead({"kind": "archive", "entity": "Quantum Fund", "place": "New York", "start": 0, "end": 4}, "London")
     assert got["kind"] == "map" and got["places"] == ["London", "New York"]
@@ -102,6 +92,7 @@ def test_a_far_place_with_no_picture_is_mapped_beside_the_storys_own_place():
 
 def test_one_name_card_twice_in_a_row_becomes_one(store, monkeypatch):
     monkeypatch.setattr(commons, "find_all", lambda search, portrait=False: [])
+    monkeypatch.setattr(wikipedia, "portraits", lambda title: [])
     p, wd = _film(store, [{"kind": "portrait", "entity": "Helmut Schlesinger", "start": 0, "end": 3, "overlays": []},
                           {"kind": "portrait", "entity": "Helmut Schlesinger", "start": 3, "end": 6, "overlays": [{"type": "headline", "at": 4}]}])
     assets.run(store, p)

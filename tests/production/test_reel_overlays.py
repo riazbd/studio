@@ -1,43 +1,8 @@
 """The reel's v2 grammar (research, 9 Nov 2026): information is laid over the picture and arrives on the words, cuts are
 hard, footage only plays forward. Drawn in a real browser, as the film is."""
 import pytest
-from PIL import Image
-
-from studio.production import render
 
 pytest.importorskip("playwright")
-
-
-@pytest.fixture
-def page(tmp_path):
-    from playwright.sync_api import sync_playwright
-    (tmp_path / "assets").mkdir()
-    Image.new("RGB", (1600, 900), "#884422").save(tmp_path / "assets" / "photo.jpg")
-    (tmp_path / "assets" / "clip").mkdir()
-    for n in range(1, 4):
-        Image.new("RGB", (1920, 1080), (n * 40, 0, 0)).save(tmp_path / "assets" / "clip" / f"{n:05d}.jpg")
-    opened = []
-
-    def open_(shots, seconds=10):
-        f = render.build_page(tmp_path, {"seconds": seconds, "shots": shots}, [])
-        pw = sync_playwright().start()
-        b = pw.chromium.launch(headless=True, args=["--disable-gpu", "--allow-file-access-from-files"])
-        pg = b.new_page(viewport={"width": 1920, "height": 1080})
-        errors = []
-        pg.on("pageerror", lambda e: errors.append(str(e)))
-        pg.goto(f.as_uri())
-        pg.evaluate("window.ready")
-        opened.append((pw, b))
-
-        def at(t, js):
-            pg.evaluate(f"window.seek({t})")
-            assert not errors, errors
-            return pg.evaluate(js)
-        return at
-    yield open_
-    for pw, b in opened:
-        b.close()
-        pw.stop()
 
 
 ARCHIVE = {"kind": "archive", "image": "assets/photo.jpg", "credit": "A / CC BY", "start": 0, "end": 6}

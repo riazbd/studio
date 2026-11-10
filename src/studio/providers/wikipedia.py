@@ -34,3 +34,23 @@ def monthly_views(title: str, now: datetime) -> int:
         return 0
     views = [i["views"] for i in r.json().get("items", [])]
     return round(sum(views) / len(views)) if views else 0
+
+
+WIKIDATA = "https://www.wikidata.org/w/api.php"
+
+
+def portraits(title: str) -> list[str]:
+    """The pictures editors chose for a person, best first, as "File:Name.jpg": the article's free lead image, then the
+    images on their Wikidata item. Empty when there are none or the pages cannot be read. Never a search."""
+    try:
+        r = requests.get(TEXT_API, params={"action": "query", "format": "json", "prop": "pageprops", "redirects": 1, "titles": title}, headers=HEADERS, timeout=60)
+        pages = (r.json().get("query") or {}).get("pages") or {} if r.status_code == 200 else {}
+        props = next(iter(pages.values()), {}).get("pageprops") or {} if pages else {}
+        out = [f"File:{props['page_image_free'].replace('_', ' ')}"] if props.get("page_image_free") else []
+        if props.get("wikibase_item"):
+            w = requests.get(WIKIDATA, params={"action": "wbgetclaims", "format": "json", "entity": props["wikibase_item"], "property": "P18"}, headers=HEADERS, timeout=60)
+            claims = (w.json().get("claims") or {}).get("P18") or [] if w.status_code == 200 else []
+            out += [f"File:{c['mainsnak']['datavalue']['value']}" for c in claims if c.get("mainsnak", {}).get("datavalue")]
+    except (requests.RequestException, ValueError, KeyError):
+        return []
+    return list(dict.fromkeys(out))

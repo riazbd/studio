@@ -98,6 +98,14 @@ def material(plan: dict, wd: Path) -> list[dict]:
             n["chart"] += 1
             out.append({"id": f"C{n['chart']}", "kind": "chart", "bars": s["bars"], "unit": s.get("unit", ""),
                         "about": f'{s.get("title", "")}: ' + ", ".join(f'{b["label"]} {b["value"]}' for b in s["bars"])})
+        elif k in ("bars", "ranking") and len(s.get("bars") or s.get("items") or []) >= 2:  # the drawn kinds of visuals v3
+            n["chart"] += 1
+            bars = s.get("bars") or s.get("items")
+            out.append({"id": f"C{n['chart']}", "kind": "chart", "bars": bars, "unit": s.get("unit", ""),
+                        "about": f'{s.get("title", "")}: ' + ", ".join(f'{b["label"]} {b["value"]}' for b in bars)})
+        elif k == "counter" and s.get("number"):
+            n["stat"] += 1
+            out.append({"id": f"S{n['stat']}", "kind": "stat", "number": s["number"], "about": f'{s["number"]} {s.get("label", "")}'})
         elif k == "stat" and s.get("number"):
             n["stat"] += 1
             out.append({"id": f"S{n['stat']}", "kind": "stat", "number": s["number"], "about": f'{s["number"]} {s.get("label", "")}'})

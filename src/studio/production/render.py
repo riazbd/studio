@@ -61,20 +61,25 @@ def film_data(plan: dict, pack: list[dict]) -> dict:
     for s in plan["shots"]:
         s = dict(s)
         if s["kind"] == "document":
-            f = facts[s["fact"]]
-            s.update({"quote": f["quote"], "source": f["source"], "url": f["url"]})
+            f = facts.get(s["fact"], {})  # a v3 document carries its own window of the quote
+            s.setdefault("quote", f.get("quote", ""))
+            s.setdefault("source", f.get("source", ""))
+            s.setdefault("url", f.get("url", ""))
+        elif s.get("facts"):  # the drawn kinds of v3: the source of their numbers under them
+            s["cite"] = "; ".join(dict.fromkeys(facts[f]["source"] for f in s["facts"] if f in facts and facts[f].get("source")))
         elif s["kind"] == "stat":
             s["source"] = facts[s["fact"]]["source"]
         elif s["kind"] == "chart":
             names = dict.fromkeys(facts[b["fact"]]["source"] for b in s["bars"] if b.get("fact") in facts)
             s["source"] = "; ".join(names)
         out.append(s)
-    return {"seconds": plan["seconds"], "shots": out}
+    return {"seconds": plan["seconds"], "shots": out, "look": plan.get("look") or {}}
 
 
 def build_page(wd: Path, plan: dict, pack: list[dict]) -> Path:
     html = (PAGE / "reel.html").read_text(encoding="utf-8")
-    html = html.replace("__FILM__", json.dumps(film_data(plan, pack))).replace("FONTS/", (PAGE / "fonts").as_uri() + "/").replace("url(PAPER)", f"url({_paper().as_uri()})")
+    from studio.production import icons
+    html = html.replace("__FILM__", json.dumps(film_data(plan, pack))).replace("__ICONS__", json.dumps(icons.inline())).replace("FONTS/", (PAGE / "fonts").as_uri() + "/").replace("url(PAPER)", f"url({_paper().as_uri()})")
     page = wd / "reel.html"
     page.write_text(html, encoding="utf-8")
     return page

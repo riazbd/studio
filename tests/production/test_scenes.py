@@ -45,25 +45,6 @@ def test_overlay_times_follow_the_words_they_name():
     assert abs(got[0]["overlays"][0]["at"] - 1 * 0.35) < 0.01
 
 
-def test_no_generic_stock_padding_and_a_long_state_gets_labels_on_its_names_and_numbers():
-    got = plan([{"sentence": 0, "from": "On", "base": {"kind": "archive", "entity": "Bank of England", "search": "Bank of England", "place": "London"}}])
-    assert not any(s["kind"] == "footage" for s in got)
-    for s in got:
-        if s["end"] - s["start"] > 7:
-            times = [s["start"]] + sorted(o["at"] for o in s.get("overlays", [])) + [s["end"]]
-            assert max(b - a for a, b in zip(times, times[1:])) <= 5.0 + 1e-6
-
-
-def test_states_are_mostly_3_to_5_seconds():
-    beats = []
-    for i, c in enumerate([s for ch in SCRIPT["chapters"] for s in ch["sentences"]]):
-        w = c["text"].split()
-        for k in range(0, len(w), 9):
-            beats.append({"sentence": i, "from": " ".join(w[k:k + 2]), "base": {"kind": "archive", "entity": "London", "search": "London", "place": "London"}})
-    got = plan(beats)
-    assert 3.0 <= statistics.median(s["end"] - s["start"] for s in got) <= 5.0
-
-
 def test_a_tiny_beat_merges_into_the_one_before():
     got = plan([{"sentence": 0, "from": "On", "base": {"kind": "archive", "entity": "A", "search": "A", "place": "London"}},
                 {"sentence": 0, "from": "16 September", "base": {"kind": "archive", "entity": "B", "search": "B", "place": "London"}}])
@@ -208,6 +189,119 @@ def test_a_map_come_back_to_is_already_landed_and_a_third_visit_is_a_page():
     assert [s["kind"] for s in got] == ["map", "map", "paper"] and got[1]["again"] and not got[0].get("again")
 
 
-def test_a_footage_beat_becomes_a_photograph_of_its_subject():
+def test_a_long_drawn_scene_gets_labels_on_the_numbers_said_during_it():
+    got = plan([{"sentence": 0, "from": "On", "scene": {"kind": "map", "places": ["London"]}}])
+    labels = [o["text"] for s in got for o in s["overlays"] if o["type"] == "label"]
+    assert any(ch.isdigit() for t in labels for ch in t) and not any(s["kind"] in ("footage", "archive") for s in got)
+
+
+def test_states_are_mostly_3_to_5_seconds():
+    beats, k = [], 0
+    for i, c in enumerate([s for ch in SCRIPT["chapters"] for s in ch["sentences"]]):
+        w = c["text"].split()
+        for j in range(0, len(w), 9):
+            scene = {"kind": "title", "text": f"Point {k}"} if k % 2 else {"kind": "map", "places": [f"Place {k}"]}
+            beats.append({"sentence": i, "from": " ".join(w[j:j + 2]), "scene": scene})
+            k += 1
+    got = plan(beats)
+    assert 3.0 <= statistics.median(s["end"] - s["start"] for s in got) <= 5.0
+
+
+def test_a_footage_or_archive_beat_becomes_a_drawn_map_of_its_place():
     got = plan([{"sentence": 1, "from": "But", "base": {"kind": "footage", "search": "London trading floor", "place": "London"}}])
-    assert all(s["kind"] != "footage" for s in got) and any(s["kind"] == "archive" and s["search"] == "London trading floor" for s in got)
+    assert all(s["kind"] not in ("footage", "archive") for s in got) and any(s["kind"] == "map" for s in got)
+
+
+def test_a_timeline_event_arrives_when_its_words_are_said_even_in_a_later_sentence():
+    got = plan([{"sentence": 0, "from": "On", "scene": {"kind": "timeline", "events": [
+        {"date": "16 September 1992", "text": "Rates raised", "on": "raised Britain's"},
+        {"date": "1992", "text": "Soros profits", "on": "Soros walked away"}]}}])
+    t = next(s for s in got if s["kind"] == "timeline")
+    walked = WORDS[[w["word"] for w in WORDS].index("walked") - 1]["start"]  # "Soros walked away": Soros
+    assert [e["text"] for e in t["events"]] == ["Rates raised", "Soros profits"]
+    assert abs(t["events"][0]["at"] - WORDS[[w["word"] for w in WORDS].index("raised")]["start"]) < .01
+    assert abs(t["events"][1]["at"] - walked) < .01
+
+
+def test_a_beat_whose_scene_fails_its_check_is_dropped_not_shown_as_cut_text():
+    got = plan([{"sentence": 0, "from": "On", "scene": {"kind": "map", "places": ["London"]}},
+                {"sentence": 1, "from": "But George", "scene": {"kind": "counter", "number": "$99 billion", "label": "x", "fact": "E2"}}])
+    assert not any(s.get("card") for s in got) and all(s["kind"] != "counter" for s in got)
+
+
+def _planning(store, monkeypatch, replies):
+    from conftest import TOPIC
+    from studio.core import jsonio
+    from studio.providers import llm
+    p = store.create("a-film", TOPIC, "T")
+    wd = store.workdir(p)
+    jsonio.write(wd / "script.json", SCRIPT)
+    jsonio.write(wd / "evidence.json", PACK)
+    jsonio.write(wd / "audio" / "words.json", {"words": WORDS, "seconds": SECONDS})
+    asked = []
+    monkeypatch.setattr(llm, "complete", lambda prompt, **k: asked.append(prompt) or replies[min(len(asked) - 1, len(replies) - 1)])
+    return p, wd, asked
+
+
+def test_a_plan_that_breaks_the_variety_rules_is_asked_for_again_with_what_broke(store, monkeypatch):
+    bad = {"place": "", "beats": [{"sentence": 0, "from": "On", "scene": {"kind": "title", "text": "A"}},  # no place: code cannot cut the hold
+                                   {"sentence": 1, "from": "But", "scene": {"kind": "title", "text": "B"}}]}
+    good = {"place": "London", "beats": [{"sentence": 0, "from": "On", "scene": {"kind": "map", "places": ["London"]}},
+                                          {"sentence": 0, "from": "raised Britain's", "scene": {"kind": "title", "text": "Rates"}},
+                                          {"sentence": 1, "from": "But", "scene": {"kind": "portrait", "entity": "George Soros"}},
+                                          {"sentence": 2, "from": "By evening", "scene": {"kind": "counter", "number": "$1 billion", "label": "profit", "fact": "E2"}}]}
+    p, wd, asked = _planning(store, monkeypatch, [bad, good])
+    from studio.core import jsonio
+    got = scenes.run(store, p)
+    plan = jsonio.read(wd / "shots.json", {})
+    assert len(asked) == 2 and "broke these rules" in asked[1] and "holds" in asked[1]
+    assert got["shots"] == len(plan["shots"]) and plan["look"]["palette"] and all("layout" in s for s in plan["shots"])
+
+
+def test_a_plan_still_broken_after_the_re_asks_holds_the_film(store, monkeypatch):
+    import pytest
+    from studio.core.errors import CheckFailed
+    bad = {"place": "London", "beats": [{"sentence": 0, "from": "On", "scene": {"kind": "map", "places": ["London"]}}]}
+    p, wd, asked = _planning(store, monkeypatch, [bad])
+    with pytest.raises(CheckFailed, match="variety"):
+        scenes.run(store, p)
+    assert len(asked) == scenes.TRIES
+
+
+PEOPLE = {**SCRIPT, "beats": {"people": "Norman Lamont, George Soros"}}
+
+
+def test_a_portrait_is_only_ever_of_a_person_the_story_names():
+    """Review, 10 Nov 2026: a portrait of "Bank of England" fetched that article's lead photograph, a building."""
+    got = scenes.build({"place": "London", "beats": [{"sentence": 0, "from": "On", "scene": {"kind": "map", "places": ["London"]}},
+                                                         {"sentence": 2, "from": "By evening", "scene": {"kind": "portrait", "entity": "Bank of England"}}]},
+                       PEOPLE, PACK, WORDS, SECONDS)
+    assert not any(s.get("kind") == "portrait" and s.get("entity") == "Bank of England" for s in got)
+
+
+def test_a_drawn_scene_carries_no_overlays_its_own_drawing_would_sit_under():
+    """Review: a label overlay covered a chart's title and its axis labels."""
+    got = plan([{"sentence": 0, "from": "On", "scene": {"kind": "bars", "title": "Rates", "unit": "%",
+                                                         "bars": [{"label": "Before", "value": 10, "fact": "E1"}, {"label": "After", "value": 12, "fact": "E1"}]},
+                 "overlays": [{"type": "label", "text": "16 September 1992", "on": "16 September 1992", "style": "date"}]}])
+    bars = [s for s in got if s["kind"] == "bars"]
+    assert bars and all(s["overlays"] == [] for s in bars)
+
+
+def test_timeline_events_arrive_inside_their_own_scene():
+    """Review: an event timed to a word three sentences on arrived after its scene had gone, its sound over the next."""
+    got = plan([{"sentence": 0, "from": "On", "scene": {"kind": "timeline", "events": [
+                    {"date": "16 September 1992", "text": "Rates raised", "on": "raised Britain's"},
+                    {"date": "1992", "text": "Soros profits", "on": "Soros walked away"}]}},
+                {"sentence": 1, "from": "But George", "scene": {"kind": "map", "places": ["London"]}}])
+    t = next(s for s in got if s["kind"] == "timeline")
+    assert all(t["start"] <= e["at"] <= t["end"] - 0.5 for e in t["events"]), (t["start"], t["end"], [e["at"] for e in t["events"]])
+
+
+def test_documents_are_spaced_like_headlines():
+    """Headlines came at most one every 15 s (the fourth pilot showed six in a minute); a document is v3's headline."""
+    doc = {"kind": "document", "fact": "E1", "mark": "raised its base rate"}
+    got = plan([{"sentence": 0, "from": "On", "scene": doc}, {"sentence": 1, "from": "But George", "scene": {"kind": "map", "places": ["London"]}},
+                {"sentence": 2, "from": "By evening", "scene": {**doc, "mark": "promised 15%"}}])
+    docs = [s for s in got if s["kind"] == "document"]
+    assert len(docs) == 1 or all(b["start"] - a["start"] >= scenes.HEADLINE_EVERY for a, b in zip(docs, docs[1:]))
