@@ -32,3 +32,16 @@ as these channels. Its picture arrived and then sat still.
 With a simulated slow push (6% every 5 s) on the same film, it measured moving 79% and changing 18%. A camera move
 closes the first gap but not the second. Content has to keep arriving: punch-ins on the key moment, the camera moving
 within a scene, builds on the narration's words, and more scenes.
+
+## The lab film as the work went on (62 s of Black Wednesday, same measure)
+
+| Version | What changed | Moving % | Changing % | Stills of 3 s or more a minute (changing) |
+|---|---|---|---|---|
+| Pilot 10 | v3 as shipped | 18 | 13 | 9.6 |
+| v4 | camera push and punch-in, elements on their words, 11 scenes a minute | 59 | 33 | 1.9 |
+| v5 | the words judge working, photographs; drawn scenes held 7-8 s | 54 | 24 | 4.8 |
+| v6 | 13 scenes a minute, at most 6 s each, long holds filled | 65 | 30 | 2.9 |
+| v7 | versus on halves, line points with values, safe margin | 66 | 33 | 1.9 |
+
+Per scene in v7: maps 85% changing, photographs 26-69%, drawn scenes 8-57%. A drawn scene held on flat paper is where
+the picture still sits still. PolyMatter, wholly animated, measured 71-82%, so drawings can reach it.
