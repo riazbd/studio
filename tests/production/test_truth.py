@@ -24,11 +24,11 @@ def test_words_the_facts_do_not_support_are_taken_off_the_screen(monkeypatch):
     monkeypatch.setattr(llm, "complete", lambda prompt, **k: asked.append(prompt) or {"unsupported": ["0.label", "1.action", "2.claim", "3.event1"]})
     got = scenes.true_words(plan(), PACK, SCRIPT)
     assert "reserves remaining" in asked[0] and "sell $24 billion worth" in asked[0] and "Lamont ordered the Bank" in asked[0]
-    assert got[0]["label"] == "" and got[0]["number"] == "$24 billion"  # the number its fact holds stays
-    assert got[1]["action"] == ""
+    assert all(s["kind"] != "counter" for s in got)  # a number counting the wrong thing is the whole scene wrong (sixteenth pilot)
+    assert got[0]["action"] == "" and got[0]["start"] == 0  # the scene after a dropped first one takes its start
     assert all(s["kind"] != "flow" for s in got)  # money shown going the wrong way is the whole scene wrong
     assert all(s["kind"] != "timeline" for s in got)  # one event left is no timeline: the scene before carries on
-    assert [(s["kind"], s["end"]) for s in got] == [("counter", 4), ("icons", 16), ("bars", 20)]  # the scene before each dropped one carries on
+    assert [(s["kind"], s["end"]) for s in got] == [("icons", 16), ("bars", 20)]  # the scene before each dropped one carries on
     assert next(s for s in got if s["kind"] == "bars")["title"] == "Rates jumped"
 
 
@@ -60,7 +60,7 @@ def test_a_judge_naming_scenes_by_their_number_alone_still_takes_their_words_off
     screen in the lab pilot of 10 Nov 2026."""
     monkeypatch.setattr(llm, "complete", lambda prompt, **k: {"unsupported": named})
     got = scenes.true_words(plan(), PACK, SCRIPT)
-    assert got[0]["label"] == "" and got[1]["action"] == ""
+    assert all(s["kind"] != "counter" for s in got) and got[0]["action"] == ""
     assert next(s for s in got if s["kind"] == "bars")["title"] == "Rates jumped"
 
 
@@ -69,3 +69,11 @@ def test_the_judge_is_asked_for_the_ids_exactly(monkeypatch):
     monkeypatch.setattr(llm, "complete", lambda prompt, **k: asked.append(prompt) or {"unsupported": []})
     scenes.true_words(plan(), PACK, SCRIPT)
     assert "exactly as given" in asked[0]
+
+
+def test_a_counter_whose_words_are_wrong_goes_whole_a_bare_number_says_nothing(monkeypatch):
+    """The sixteenth pilot showed an empty band for three seconds, then "£1 billion" with nothing saying what it counted:
+    the judge had taken its label off (11 Nov 2026)."""
+    monkeypatch.setattr(llm, "complete", lambda prompt, **k: {"unsupported": ["0.label"]})
+    got = scenes.true_words(plan(), PACK, SCRIPT)
+    assert all(s["kind"] != "counter" for s in got) and got[0]["start"] == 0

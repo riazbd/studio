@@ -125,8 +125,8 @@ def scene(raw, pack: list[dict], sentence: str, said: str, place: str, pictures:
     if kind == "counter":
         shown = _short(raw.get("number"), NUMBER)
         value, unit = number(shown)
-        if value is None or not _held(shown, raw.get("fact"), pack, said) or raw.get("fact") is None:
-            return None
+        if value is None or not _held(shown, raw.get("fact"), pack, said) or raw.get("fact") is None or not _short(raw.get("label"), NOTE):
+            return None  # a bare number says nothing: the sixteenth pilot showed "£1 billion" counting nothing
         return {"kind": "counter", "number": shown, "value": value, "unit": unit, "label": _short(raw.get("label"), NOTE), "facts": _cited(_fact_id(raw.get("fact"), pack)), **_on(raw)}
     if kind in ("bars", "ranking"):
         low, high, key = (2, 5, "bars") if kind == "bars" else (3, 6, "items")

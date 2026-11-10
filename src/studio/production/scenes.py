@@ -544,8 +544,8 @@ def judged(planned: list[dict], pack: list[dict], script: dict) -> tuple[list[di
     out = []
     for i, s in enumerate(planned):
         s = dict(s)
-        if f"{i}.claim" in bad or f"{i}.text" in bad:
-            s = None  # money going the wrong way, or a card saying what is not so: the whole scene is wrong
+        if f"{i}.claim" in bad or f"{i}.text" in bad or (s.get("kind") == "counter" and f"{i}.label" in bad):
+            s = None  # money going the wrong way, a card saying what is not so, a number counting the wrong thing
         else:
             for key in ("label", "title", "action"):
                 if f"{i}.{key}" in bad:

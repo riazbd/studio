@@ -135,3 +135,9 @@ def test_the_planner_is_asked_for_the_words_each_element_arrives_on():
     for kind in ("bars", "ranking", "versus", "icons", "flow", "counter"):
         line = next(x for x in scenes.PROMPT.splitlines() if f'"kind":"{kind}"' in x)
         assert '"on":' in line, kind
+
+
+def test_a_counter_says_what_it_counts():
+    pack = [{"id": "E1", "quote": "Soros made £1 billion."}]
+    assert kinds.scene({"kind": "counter", "number": "£1 billion", "label": "", "fact": "E1"}, pack, "s", "Soros made £1 billion.", "London") is None
+    assert kinds.scene({"kind": "counter", "number": "£1 billion", "label": "Soros's profit", "fact": "E1"}, pack, "s", "Soros made £1 billion.", "London")
