@@ -254,7 +254,8 @@ def test_a_plan_that_breaks_the_variety_rules_is_asked_for_again_with_what_broke
     from studio.core import jsonio
     got = scenes.run(store, p)
     plan = jsonio.read(wd / "shots.json", {})
-    assert len(asked) == 2 and "broke these rules" in asked[1] and "holds" in asked[1]
+    planner = [a for a in asked if a.startswith("You are the motion designer")]  # the words judge is asked too
+    assert len(planner) == 2 and "broke these rules" in planner[1] and "holds" in planner[1]
     assert got["shots"] == len(plan["shots"]) and plan["look"]["palette"] and all("layout" in s for s in plan["shots"])
 
 

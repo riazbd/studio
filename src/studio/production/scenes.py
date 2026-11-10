@@ -8,7 +8,7 @@ import re
 from difflib import SequenceMatcher
 
 from studio.core import jsonio
-from studio.core.errors import CheckFailed
+from studio.core.errors import CheckFailed, LLMError
 from studio.core.timing import ROUND, _flat, _tokens
 from studio.production import assets, icons, kinds, look, variety
 from studio.production.shots import _backed, _fact_id, chapter_starts
@@ -406,6 +406,89 @@ def build(reply: dict, script: dict, pack: list[dict], words: list[dict], second
     return out
 
 
+TRUTH_MODELS = ("gemini-3.6-flash", "gemini-3.5-flash-lite")
+TRUTH = """A documentary shows these words on screen. Check each numbered item against the facts and the narration below.
+An item is supported only if they say the same thing. An item that adds a claim they do not make, or says the opposite
+(for example "reserves remaining" where they say the reserves were sold), is not supported. Wording may differ;
+meaning may not. Questions are supported when the narration asks or answers them.
+
+Facts:
+{facts}
+
+Narration:
+{said}
+
+Items:
+{items}
+
+Return JSON: {{"unsupported": ["the ids of every item that is not supported"]}}"""
+
+
+def _claims(i: int, s: dict) -> list[tuple[str, str]]:
+    """(id, text) of every claim a drawn scene puts on screen besides its checked numbers and quoted documents."""
+    k, out = s.get("kind"), []
+    if k == "counter" and s.get("label"):
+        out.append((f"{i}.label", f"{s['label']}  (shown under {s.get('number', '')})"))
+    if k in ("bars", "ranking", "line", "versus") and s.get("title"):
+        out.append((f"{i}.title", s["title"]))
+    if k == "versus":
+        for side in ("left", "right"):
+            x = s.get(side) or {}
+            if x.get("note") or x.get("number"):
+                out.append((f"{i}.{side}", " ".join(str(v) for v in (x.get("name"), "—", x.get("number"), x.get("note")) if v)))
+    if k == "icons" and s.get("action"):
+        names = [a.get("name", "") for a in s.get("actors") or []]
+        out.append((f"{i}.action", f"{names[0]} {s['action']} {' and '.join(names[1:])}"))
+    if k == "flow":
+        amount = f"{s['amount']} " if s.get("amount") else ""
+        out.append((f"{i}.claim", f"{s['source']['name']} send {amount}to {s['target']['name']}" + (f" ({s['label']})" if s.get("label") else "")))
+    if k == "timeline":
+        out += [(f"{i}.event{n}", f"{e.get('date')}: {e.get('text')}") for n, e in enumerate(s.get("events") or [])]
+    if k == "title" and s.get("text"):
+        out.append((f"{i}.text", s["text"]))
+    return out
+
+
+def true_words(planned: list[dict], pack: list[dict], script: dict) -> list[dict]:
+    """Every claim a drawn scene shows, judged against the facts and the narration; what they do not support is taken
+    off the screen. A lab pilot showed "$24 billion RESERVES REMAINING" where its fact says the Bank sold $24 billion:
+    numbers were checked against their facts, the words around them were not (12 Nov 2026). No judge, no film: a
+    failed call raises, and the engine waits and asks again."""
+    items = [c for i, s in enumerate(planned) for c in _claims(i, s)]
+    if not items:
+        return planned
+    said = " ".join(x["text"] for x in _flat(script))
+    facts = "\n".join(f'{e["id"]}: {e["quote"]}' for e in pack)
+    reply = llm.complete(TRUTH.format(facts=facts, said=said, items="\n".join(f"{a}: {b}" for a, b in items)), json_schema={}, temperature=0.0, models=TRUTH_MODELS)
+    if not isinstance(reply, dict) or not isinstance(reply.get("unsupported", []), list):
+        raise LLMError("the words judge gave no answer")
+    bad = {str(x) for x in reply.get("unsupported") or []}
+    out = []
+    for i, s in enumerate(planned):
+        s = dict(s)
+        if f"{i}.claim" in bad or f"{i}.text" in bad:
+            s = None  # money going the wrong way, or a card saying what is not so: the whole scene is wrong
+        else:
+            for key in ("label", "title", "action"):
+                if f"{i}.{key}" in bad:
+                    s[key] = ""
+            for side in ("left", "right"):
+                if f"{i}.{side}" in bad:
+                    s[side] = {k: v for k, v in s[side].items() if k not in ("note", "number")}
+            if s.get("events"):
+                s["events"] = [e for n, e in enumerate(s["events"]) if f"{i}.event{n}" not in bad]
+                if len(s["events"]) < 2:
+                    s = None
+        if s is None:
+            if out:
+                out[-1]["end"] = planned[i]["end"]  # the scene before carries on
+            elif i + 1 < len(planned):
+                planned[i + 1] = {**planned[i + 1], "start": planned[i]["start"]}
+            continue
+        out.append(s)
+    return out
+
+
 def run(store, p) -> dict:
     wd = store.workdir(p)
     script = jsonio.read(wd / "script.json", None)
@@ -425,7 +508,7 @@ def run(store, p) -> dict:
         if not broke:
             break
         ask = prompt + "\n\nYour last plan broke these rules; plan again and fix every one:\n- " + "\n- ".join(broke)
-    planned = variety.settle(planned, voice["seconds"], str(reply.get("place") or ""))
+    planned = variety.settle(true_words(planned, pack, script), voice["seconds"], str(reply.get("place") or ""))
     times = sentence_times(script, voice["words"], voice["seconds"])
     before = jsonio.read(wd / "shots.json", {}) or {}
     chosen = before.get("look") or look.choose(look.past_looks(store, p), p.id)  # a re-plan keeps the film's look
