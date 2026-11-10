@@ -209,3 +209,17 @@ def test_the_writer_asks_the_model_that_writes_full_length_first():
     """Measured 9 Nov 2026 on the same prompt: gemini-3.6-flash wrote 2,050 words, gemini-3.8-flash 231."""
     from studio.writing import script
     assert script.MODELS[0] == "gemini-3.6-flash"
+
+
+def test_gemini_is_given_long_enough_to_write_a_whole_script_again(rt, monkeypatch):
+    """The Argentina pilot's re-draft (the last draft and its faults in, a whole script out) timed out at 180 s, try
+    after try, on 11 Nov 2026; the first draft always came back."""
+    waited = []
+
+    def post(url, headers, json, timeout):
+        waited.append(timeout)
+        return _gemini_reply('{"a": 1}')
+    _keys(rt, gemini_key="one")
+    monkeypatch.setattr(llm.requests, "post", post)
+    assert llm.complete("x", models=["gemini-3.6-flash"]) == '{"a": 1}'
+    assert waited and min(waited) >= 400

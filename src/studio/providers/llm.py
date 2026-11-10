@@ -100,6 +100,9 @@ def _elsewhere(prompt, want_json, temperature, checker: bool):
     raise _Retryable(f"no free tier answered: {last}")
 
 
+GEMINI_WAIT = 420  # seconds: a re-draft (the last draft and its faults in, a whole script out) timed out at 180 (11 Nov 2026)
+
+
 def _gemini(prompt, want_json, image_paths, temperature, model):
     keys = runtime.cfg().gemini_keys
     parts = [{"text": prompt}] + [{"inline_data": {"mime_type": "image/jpeg", "data": _jpeg_b64(p)}}
@@ -110,7 +113,7 @@ def _gemini(prompt, want_json, image_paths, temperature, model):
     for key in keys:  # each Google project has its own daily allowance: the second key is read when the first runs out
         r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
                           headers={"x-goog-api-key": key}, json={"contents": [{"parts": parts}], "generationConfig": gen},
-                          timeout=180)
+                          timeout=GEMINI_WAIT)
         if r.status_code != 429:
             break
     if r.status_code in (404, 429) or r.status_code >= 500:
