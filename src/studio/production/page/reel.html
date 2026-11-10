@@ -135,6 +135,10 @@ html,body{width:1920px;height:1080px;overflow:hidden;background:var(--navy)}
 .k-flow-lab{position:absolute;width:900px;text-align:center;font:600 40px/1 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--fg2);white-space:nowrap;opacity:0}
 .k-arrow{stroke:var(--fg);stroke-width:6;opacity:0}
 .k-head{fill:var(--fg)}
+.k-pulse{fill:var(--accent);opacity:0}
+.icons-on-band .k-actor .name{color:#f4f1ea}.icons-on-band .k-arrow{stroke:#f4f1ea}.icons-on-band .k-head{fill:#f4f1ea}.icons-on-band .k-verb{color:var(--accent)}
+.icons-on-lit .k-actor .disc{background:var(--dark2);color:#f4f1ea}.icons-on-lit .k-actor .name,.icons-on-lit .k-verb{color:#14171c}
+.icons-on-lit .k-arrow{stroke:#14171c}.icons-on-lit .k-head{fill:#14171c}.icons-on-lit .k-pulse{fill:#f4f1ea}
 .k-verb{position:absolute;text-align:center;font:800 54px/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--accent2);white-space:nowrap;opacity:0}
 #black{position:absolute;inset:0;background:#000;opacity:0;z-index:9999}
 .cam{position:absolute;inset:0}</style></head><body><div id="stage"></div><div id="black"></div>
@@ -425,15 +429,21 @@ flow(s,e){
     const go=s.at!=null?s.at:s.start+1.0;if(amt)enter(amt,t,go,.45,16);if(lab)enter(lab,t,go+.2,.45,12)}}},
 
 icons(s,e){
-  const L=lay(s),A=s.actors,n=A.length,sp=Math.min(560,1500/Math.max(n-1,1)),x0=960-sp*(n-1)/2,y=520;
+  // the actors stand on a band that sweeps in, and a pulse keeps travelling each arrow: the action goes on while it is
+  // spoken of (the lab film's icons measured 12% changing: three discs and an arrow, then nothing)
+  const L=lay(s),A=s.actors,n=A.length,sp=Math.min(560,1500/Math.max(n-1,1)),x0=960-sp*(n-1)/2,y=520,on=L===1?' on-lit':' on-band';
+  const band=el('div','k-band'+(L===1?' lit':''),e);e.classList.add('icons'+on.replace(' ','-'));
   const svg=svgEl('svg',{width:1920,height:1080,viewBox:'0 0 1920 1080',class:'k-plot v3'},e);svg.style.position='absolute';svg.style.left='0';svg.style.top='0';
   const defs=svgEl('defs',{},svg),mk=svgEl('marker',{id:'k-head-'+Math.round(s.start*1000),markerWidth:10,markerHeight:10,refX:6,refY:5,orient:'auto'},defs);svgEl('path',{d:'M0 0L10 5L0 10Z',class:'k-head'},mk);
   const aw=Math.min(320,sp-20),actors=A.map((a,i)=>{const b=el('div','k-actor v3'+(L===2?' square':''),e);b.style.left=(x0+i*sp-aw/2)+'px';b.style.width=aw+'px';b.style.top=(y-160)+'px';icon(a.icon,el('div','disc',b),120);const nm=el('div','name',b,a.name);return{b,nm,i,at:a.at!=null?a.at:s.start+.1+i*.3}});
   const arrows=actors.slice(1).map((o,i)=>svgEl('line',{x1:x0+i*sp+128,y1:y-40,x2:x0+(i+1)*sp-136,y2:y-40,class:'k-arrow','marker-end':`url(#k-head-${Math.round(s.start*1000)})`},svg));
+  const pulses=arrows.map((l,i)=>({c:svgEl('circle',{cx:x0+i*sp+128,cy:y-40,r:11,class:'k-pulse'},svg),x1:x0+i*sp+128,x2:x0+(i+1)*sp-150}));
   const verb=el('div','k-verb v3',e,s.action);verb.style.width=(sp-260)+'px';verb.style.left=(x0+130)+'px';verb.style.top=(y-118)+'px';
   const prep=once(()=>{fitAll(actors.map(o=>o.nm),aw,3,40,22);fitW(verb,sp-260,54,28)});
   return{imgs:[],focus:()=>mid(verb),update(t){prep();actors.forEach(o=>enter(o.b,t,o.at,.4,20));const a=EIN(clamp((t-s.start-.3-n*.3)/.45));
-    arrows.forEach(l=>{l.style.opacity=a;l.style.strokeDasharray=sp;l.style.strokeDashoffset=((1-a)*sp).toFixed(1)});enter(verb,t,s.start+.5+n*.3,.4,10)}}},
+    arrows.forEach(l=>{l.style.opacity=a;l.style.strokeDasharray=sp;l.style.strokeDashoffset=((1-a)*sp).toFixed(1)});enter(verb,t,s.start+.5+n*.3,.4,10);
+    band.style.transform=`scaleX(${EIN(clamp((t-s.start-.05)/.5)).toFixed(4)})`;
+    const go=s.start+.75+n*.3,ph=Math.max(t-go,0)/1.1%1;pulses.forEach(p=>{p.c.setAttribute('cx',lerp(p.x1,p.x2,ph).toFixed(1));p.c.style.opacity=t>go?Math.min(1,Math.sin(ph*Math.PI)*2).toFixed(3):0})}}},
 
 document(s,e){
   const L=lay(s),sh=el('div','sheet k-doc v3',e);el('h1','',sh,s.source||'');const p=el('p','',sh);

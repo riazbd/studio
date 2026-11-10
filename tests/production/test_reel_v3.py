@@ -340,3 +340,14 @@ def test_a_title_arrives_word_by_word(page):
     early, late = at(0.0, words), at(5.9, words)
     assert len(late) == 6 and all(o > .95 for o in late) and early[0] > early[-1]
     assert at(5.9, "document.querySelector('.ask').textContent.replace(/\s+/g, ' ').trim()") == "So why did the pound fall?"
+
+
+def test_icons_stand_on_a_band_and_a_pulse_keeps_travelling_their_arrows(page):
+    """The lab film's icons scene measured 12% changing: three discs and an arrow, then nothing (10 Nov 2026)."""
+    for layout in (0, 1, 2):
+        at = page(film("icons", layout))
+        band = "(() => { const r = document.querySelector('.k-band').getBoundingClientRect(); return [r.left, r.right]; })()"
+        assert at(0.0, band)[1] < at(5.9, band)[1] and at(5.9, band)[1] - at(5.9, band)[0] >= 1919, layout
+        pulse = "[...document.querySelectorAll('.k-pulse')].map(c => +c.getAttribute('cx'))"
+        a, b = at(4.6, pulse), at(5.0, pulse)
+        assert len(a) == 2 and all(x != y for x, y in zip(a, b)), layout
