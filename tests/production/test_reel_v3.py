@@ -418,3 +418,17 @@ def test_map_labels_move_with_the_map_by_transform_not_by_whole_pixels(page):
     css = "[...document.querySelectorAll('.ov-label.city, .ov-label.name')].map(e => [e.style.left, e.style.transform.startsWith('translate3d')])"
     got = at(4.0, css)
     assert got and all(left in ("", "0px") and moved for left, moved in got)
+
+
+def test_a_title_takes_at_most_two_even_lines(page):
+    """The thirteenth pilot broke "How did speculation break the Bank of England?" over three lines, "England?" alone."""
+    from studio.production import look
+    for kind_of_type in ("classic", "press", "modern"):
+        at = page([{"kind": "title", "text": "How did speculation break the Bank of England?", "start": 0, "end": 6, "layout": 0, "overlays": []}],
+                  look=look.look("slate", kind_of_type))
+        _two_even_lines(at, kind_of_type)
+
+
+def _two_even_lines(at, kind_of_type):
+    tops = at(5.9, "(() => { const t = {}; document.querySelectorAll('.ask .w').forEach(w => { const k = Math.round(w.getBoundingClientRect().top / 10); t[k] = (t[k] || 0) + w.textContent.length; }); return Object.values(t); })()")
+    assert len(tops) <= 2 and (len(tops) == 1 or min(tops) >= max(tops) * .5), (kind_of_type, tops)

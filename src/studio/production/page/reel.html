@@ -472,7 +472,8 @@ title(s,e){
   const a=el('div','ask',e),q=el('div','v3',a,''),u=el('div','card-u',e);u.style.top='760px';
   const ws=s.text.split(/\s+/).filter(Boolean),step=Math.min(.18,1.2/Math.max(ws.length,1)),spans=ws.map((w,i)=>{if(i)q.appendChild(document.createTextNode(' '));
     const sp=el('span','w',q,w);sp.style.display='inline-block';return sp});
-  const prep=once(()=>fitH(q,520,s.text.length>60?96:130,44));
+  q.style.textWrap='balance';  // two even lines at most: the thirteenth pilot left "England?" alone on a third
+  const prep=once(()=>fitN(q,1440,2,s.text.length>60?96:130,48));
   return{imgs:[],update(t){prep();const o=EIN(clamp((t-s.start-.05)/.45)),z=ease(clamp((t-s.start)/(s.end-s.start+FADE)));a.style.opacity=o;a.style.transform=`scale(${lerp(.99,1.06,z)})`;
     spans.forEach((sp,i)=>{const p=EIN(clamp((t-s.start-.05-i*step)/.3));sp.style.opacity=p;sp.style.transform=`translate3d(0,${((1-p)*22).toFixed(1)}px,0)`});
     u.style.width=(EIN(clamp((t-s.start-.4)/.5))*240).toFixed(1)+'px'}}}
