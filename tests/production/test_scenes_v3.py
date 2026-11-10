@@ -100,3 +100,20 @@ def test_text_over_its_limit_is_refused_never_cut():
     assert scene({"kind": "versus", "title": "t", "left": {"name": "A" * 31}, "right": {"name": "B"}}) is None
     bars = [{"label": "L" * 21, "value": 10, "fact": "E1"}, {"label": "After", "value": 12, "fact": "E1"}]
     assert scene({"kind": "bars", "title": "t", "unit": "%", "bars": bars}) is None
+
+
+def test_a_list_of_fact_ids_is_no_fact_not_a_crash():
+    """Review, 10 Nov 2026: "fact": ["E1", "E2"] raised TypeError (unhashable list) and lost the whole plan."""
+    for raw in ({"kind": "counter", "number": "$24 billion", "label": "x", "fact": ["E1", "E2"]},
+                {"kind": "versus", "title": "t", "left": {"name": "A", "number": "$1 billion", "fact": ["E2"]}, "right": {"name": "B"}},
+                {"kind": "document", "fact": ["E1"], "mark": "raised"},
+                {"kind": "flow", "source": {"name": "A"}, "target": {"name": "B"}, "amount": "$24 billion", "fact": ["E2"]},
+                {"kind": "bars", "title": "t", "unit": "%", "bars": [{"label": "a", "value": 10, "fact": ["E1"]}, {"label": "b", "value": 12, "fact": ["E1"]}]}):
+        scene(raw)  # no exception
+    assert scene({"kind": "counter", "number": "$24 billion", "label": "x", "fact": ["E1", "E2"]}) is None
+
+
+def test_a_number_longer_than_a_number_is_refused():
+    """A 30-character number did not fit a counter at its smallest size; numbers are short ("$24 billion")."""
+    assert scene({"kind": "counter", "number": "$24 billion of the reserves", "label": "x", "fact": "E2"}) is None
+    assert scene({"kind": "counter", "number": "$24 billion", "label": "x", "fact": "E2"}) is not None

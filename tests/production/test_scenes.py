@@ -244,8 +244,8 @@ def _planning(store, monkeypatch, replies):
 
 
 def test_a_plan_that_breaks_the_variety_rules_is_asked_for_again_with_what_broke(store, monkeypatch):
-    bad = {"place": "London", "beats": [{"sentence": 0, "from": "On", "scene": {"kind": "title", "text": "A"}},
-                                         {"sentence": 1, "from": "But", "scene": {"kind": "title", "text": "B"}}]}
+    bad = {"place": "", "beats": [{"sentence": 0, "from": "On", "scene": {"kind": "title", "text": "A"}},  # no place: code cannot cut the hold
+                                   {"sentence": 1, "from": "But", "scene": {"kind": "title", "text": "B"}}]}
     good = {"place": "London", "beats": [{"sentence": 0, "from": "On", "scene": {"kind": "map", "places": ["London"]}},
                                           {"sentence": 0, "from": "raised Britain's", "scene": {"kind": "title", "text": "Rates"}},
                                           {"sentence": 1, "from": "But", "scene": {"kind": "portrait", "entity": "George Soros"}},
@@ -266,3 +266,42 @@ def test_a_plan_still_broken_after_the_re_asks_holds_the_film(store, monkeypatch
     with pytest.raises(CheckFailed, match="variety"):
         scenes.run(store, p)
     assert len(asked) == scenes.TRIES
+
+
+PEOPLE = {**SCRIPT, "beats": {"people": "Norman Lamont, George Soros"}}
+
+
+def test_a_portrait_is_only_ever_of_a_person_the_story_names():
+    """Review, 10 Nov 2026: a portrait of "Bank of England" fetched that article's lead photograph, a building."""
+    got = scenes.build({"place": "London", "beats": [{"sentence": 0, "from": "On", "scene": {"kind": "map", "places": ["London"]}},
+                                                         {"sentence": 2, "from": "By evening", "scene": {"kind": "portrait", "entity": "Bank of England"}}]},
+                       PEOPLE, PACK, WORDS, SECONDS)
+    assert not any(s.get("kind") == "portrait" and s.get("entity") == "Bank of England" for s in got)
+
+
+def test_a_drawn_scene_carries_no_overlays_its_own_drawing_would_sit_under():
+    """Review: a label overlay covered a chart's title and its axis labels."""
+    got = plan([{"sentence": 0, "from": "On", "scene": {"kind": "bars", "title": "Rates", "unit": "%",
+                                                         "bars": [{"label": "Before", "value": 10, "fact": "E1"}, {"label": "After", "value": 12, "fact": "E1"}]},
+                 "overlays": [{"type": "label", "text": "16 September 1992", "on": "16 September 1992", "style": "date"}]}])
+    bars = [s for s in got if s["kind"] == "bars"]
+    assert bars and all(s["overlays"] == [] for s in bars)
+
+
+def test_timeline_events_arrive_inside_their_own_scene():
+    """Review: an event timed to a word three sentences on arrived after its scene had gone, its sound over the next."""
+    got = plan([{"sentence": 0, "from": "On", "scene": {"kind": "timeline", "events": [
+                    {"date": "16 September 1992", "text": "Rates raised", "on": "raised Britain's"},
+                    {"date": "1992", "text": "Soros profits", "on": "Soros walked away"}]}},
+                {"sentence": 1, "from": "But George", "scene": {"kind": "map", "places": ["London"]}}])
+    t = next(s for s in got if s["kind"] == "timeline")
+    assert all(t["start"] <= e["at"] <= t["end"] - 0.5 for e in t["events"]), (t["start"], t["end"], [e["at"] for e in t["events"]])
+
+
+def test_documents_are_spaced_like_headlines():
+    """Headlines came at most one every 15 s (the fourth pilot showed six in a minute); a document is v3's headline."""
+    doc = {"kind": "document", "fact": "E1", "mark": "raised its base rate"}
+    got = plan([{"sentence": 0, "from": "On", "scene": doc}, {"sentence": 1, "from": "But George", "scene": {"kind": "map", "places": ["London"]}},
+                {"sentence": 2, "from": "By evening", "scene": {**doc, "mark": "promised 15%"}}])
+    docs = [s for s in got if s["kind"] == "document"]
+    assert len(docs) == 1 or all(b["start"] - a["start"] >= scenes.HEADLINE_EVERY for a, b in zip(docs, docs[1:]))

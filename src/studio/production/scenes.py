@@ -219,9 +219,31 @@ def map_key(s: dict) -> tuple:
     return tuple(sorted(str(p).split(",")[0].strip().lower() for p in s.get("places") or []))
 
 
+def _a_person(base: dict, script: dict, said: str) -> bool:
+    """A portrait is of someone the writer named among the story's people (the review saw "Bank of England" fetch a
+    building); with no people listed, of a name the narration says. A last name alone becomes the listed full name."""
+    who, people = base["entity"], timing_people(script)
+    if not people:
+        return who.lower() in said.lower()
+    match = next((p for p in people if p.lower() == who.lower() or p.split()[-1].lower() == who.split()[-1].lower()), None)
+    if match:
+        base["entity"] = match
+    return match is not None
+
+
 def _few_headlines(states: list[dict]) -> list[dict]:
-    """One headline at a time and never beside a chart, at most one every HEADLINE_EVERY seconds."""
+    """One headline at a time and never beside a chart, at most one every HEADLINE_EVERY seconds. A document is v3's
+    headline: one come too soon gives its time to the scene before."""
     last = -HEADLINE_EVERY
+    out = []
+    for s in states:
+        if s.get("kind") == "document":
+            if s["start"] - last < HEADLINE_EVERY and out:
+                out[-1]["end"] = s["end"]
+                continue
+            last = s["start"]
+        out.append(s)
+    states = out
     for s in states:
         keep = []
         for o in sorted(s["overlays"], key=lambda o: o["at"]):
@@ -305,7 +327,7 @@ def build(reply: dict, script: dict, pack: list[dict], words: list[dict], second
         start = times[si][j if j is not None else 0]
         said = " ".join(x["text"] for x in sentences)
         base = kinds.scene(raw.get("scene") or raw.get("base"), pack, sentences[si]["text"], said, place)
-        if base is None:
+        if base is None or (base["kind"] == "portrait" and not _a_person(base, script, said)):
             continue  # a scene that failed its check: the scene before carries on (a card of a cut sentence said nothing)
         for k, e in enumerate(base.get("events") or []):
             e["at"] = _when(e.pop("on", None), si, per, times, start + .6 + k * .9)
@@ -356,6 +378,10 @@ def build(reply: dict, script: dict, pack: list[dict], words: list[dict], second
             first["at"] = round(s["start"] + .2, 3)
     for a, b in zip(out, out[1:]):
         b["pan"] = -a["pan"] if b.get("kind") == a.get("kind") else b["pan"]
+    for s in out:
+        if s.get("kind") in kinds.DRAWN:
+            s["overlays"] = []  # a drawn scene writes its own words; a label covered a chart's title and axis (review)
+        variety.inside(s)
     return out
 
 
@@ -374,11 +400,11 @@ def run(store, p) -> dict:
         reply = llm.complete(ask, json_schema={}, temperature=0.4, models=MODELS)
         reply = reply if isinstance(reply, dict) else {}
         planned = build(reply, script, pack, voice["words"], voice["seconds"])
-        broke = variety.problems(variety.fix(planned), voice["seconds"])
+        broke = variety.problems(variety.fix(planned, str(reply.get("place") or "")), voice["seconds"])
         if not broke:
             break
         ask = prompt + "\n\nYour last plan broke these rules; plan again and fix every one:\n- " + "\n- ".join(broke)
-    planned = variety.settle(planned, voice["seconds"])
+    planned = variety.settle(planned, voice["seconds"], str(reply.get("place") or ""))
     times = sentence_times(script, voice["words"], voice["seconds"])
     before = jsonio.read(wd / "shots.json", {}) or {}
     chosen = before.get("look") or look.choose(look.past_looks(store, p), p.id)  # a re-plan keeps the film's look

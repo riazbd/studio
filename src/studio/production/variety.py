@@ -2,6 +2,8 @@
 that are one template repeated, and the pilots showed what a model's plan does when nothing checks it: five flights
 into one map, six headlines in a minute, one photo held for 11 s. Every plan is measured against these rules; the
 planner is asked again with what broke, code fixes what its data allows, and a film that still breaks them is held."""
+import math
+
 from studio.core.errors import CheckFailed
 
 MAX_SHARE = 0.25  # of the film's time, for any one kind
@@ -60,9 +62,48 @@ def _convert(a: dict, b: dict) -> dict | None:
     return None
 
 
-def fix(states: list[dict]) -> list[dict]:
+def inside(s: dict) -> dict:
+    """A timeline's events inside its own time, in order and apart: an event timed to a word sentences later arrived
+    after its scene had gone, its sound over the next (review, 10 Nov 2026)."""
+    events = s.get("events") or []
+    if s.get("kind") != "timeline" or not events:
+        return s
+    lo, hi = s["start"] + .3, max(s["start"] + .3, s["end"] - .6)
+    at = sorted(min(max(e.get("at", lo), lo), hi) for e in events)
+    if any(b - a < .35 for a, b in zip(at, at[1:])):
+        at = [round(lo + k * (hi - lo) / max(len(events) - 1, 1), 3) for k in range(len(events))]
+    for e, t in zip(events, at):
+        e["at"] = round(t, 3)
+    return s
+
+
+def _split(states: list[dict], place: str) -> list[dict]:
+    """A scene held past LONGEST, cut into equal parts that alternate with a map of the story's place: the one picture
+    every film can always draw. A map is left whole (it moves), and so is a cut that would set a map beside a map."""
+    out = []
+    for i, s in enumerate(states):
+        n = math.ceil((s["end"] - s["start"]) / LONGEST - 1e-9)
+        after = states[i + 1] if i + 1 < len(states) else None
+        if n < 2 or s.get("kind") == "map" or not place or (n % 2 == 0 and after and after.get("kind") == "map"):
+            out.append(s)
+            continue
+        step = (s["end"] - s["start"]) / n
+        for k in range(n):
+            a, b = round(s["start"] + k * step, 3), (s["end"] if k == n - 1 else round(s["start"] + (k + 1) * step, 3))
+            mine = [o for o in s.get("overlays") or [] if a <= o["at"] < b]
+            if k % 2 == 0:
+                out.append(inside({**s, "start": a, "end": b, "overlays": mine, "dissolve": bool(s.get("dissolve")) and k == 0,
+                                   **({"events": [dict(e) for e in s["events"]]} if s.get("events") else {})}))
+            else:
+                key = place.split(",")[0].strip().lower()
+                seen = any(x.get("kind") == "map" and key in [str(q).split(",")[0].strip().lower() for q in x.get("places") or []] for x in out + states[:i])
+                out.append({"kind": "map", "places": [place], "start": a, "end": b, "overlays": mine, "dissolve": False, "pan": s.get("pan", 1), **({"again": True} if seen else {})})
+    return out
+
+
+def fix(states: list[dict], place: str = "") -> list[dict]:
     """Repeats redrawn as another kind where their data allows; otherwise joined to the scene before (two maps become
-    one map of both places). One pass over the film, so it always ends."""
+    one map of both places). Then a scene held too long is cut with the story's place. One pass, so it always ends."""
     out = []
     for s in states:
         s = dict(s)
@@ -78,7 +119,7 @@ def fix(states: list[dict]) -> list[dict]:
                 prev["places"] = list(dict.fromkeys((prev.get("places") or []) + (s.get("places") or [])))
             continue
         out.append(s)
-    return out
+    return [inside(s) for s in _split(out, place)]
 
 
 def layouts(states: list[dict]) -> None:
@@ -90,9 +131,9 @@ def layouts(states: list[dict]) -> None:
         count[s["kind"]] = k + 1
 
 
-def settle(states: list[dict], seconds: float) -> list[dict]:
+def settle(states: list[dict], seconds: float, place: str = "") -> list[dict]:
     """The plan fixed and laid out, or CheckFailed naming every rule it still breaks."""
-    out = fix(states)
+    out = fix(states, place)
     layouts(out)
     left = problems(out, seconds)
     if left:

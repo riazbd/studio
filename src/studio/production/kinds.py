@@ -13,6 +13,8 @@ KINDS = ("map", "portrait", "counter", "bars", "line", "versus", "timeline", "fl
 ACTIONS = ("sell", "buy", "lend", "borrow", "pay", "owe", "attack", "defend", "move", "compete", "agree")
 TITLE, NAME, NOTE, LABEL, UNIT, TEXT, DATE = 60, 30, 40, 20, 12, 50, 24
 QUESTION = 90  # characters of a chapter title or question
+NUMBER = 20  # characters of a number shown large: a 30-character one did not fit a counter at its smallest size
+DRAWN = tuple(k for k in KINDS if k not in ("map", "portrait"))  # scenes that draw their own words: nothing is laid over them
 WINDOW = 60  # characters of a document shown either side of its marked words
 
 
@@ -68,7 +70,7 @@ def _side(raw, pack: list[dict], said: str) -> dict | None:
     if not isinstance(raw, dict) or not _short(raw.get("name"), NAME):
         return None
     side = {"name": _short(raw.get("name"), NAME), "note": _short(raw.get("note"), NOTE)}
-    shown = _short(raw.get("number"), NAME)
+    shown = _short(raw.get("number"), NUMBER)
     if re.search(r"\d", shown) and _held(shown, raw.get("fact"), pack, said):
         side["number"] = shown
     return side
@@ -111,7 +113,7 @@ def scene(raw, pack: list[dict], sentence: str, said: str, place: str) -> dict |
         who = _short(raw.get("entity"), NAME)
         return {"kind": "portrait", "entity": who, "place": place} if who else None
     if kind == "counter":
-        shown = _short(raw.get("number"), NAME)
+        shown = _short(raw.get("number"), NUMBER)
         value, unit = number(shown)
         if value is None or not _held(shown, raw.get("fact"), pack, said) or raw.get("fact") is None:
             return None
@@ -151,7 +153,7 @@ def scene(raw, pack: list[dict], sentence: str, said: str, place: str) -> dict |
         if not source or not target:
             return None
         out = {"kind": "flow", "source": source, "target": target, "label": _short(raw.get("label"), NOTE)}
-        amount = _short(raw.get("amount"), NAME)
+        amount = _short(raw.get("amount"), NUMBER)
         if re.search(r"\d", amount) and _held(amount, raw.get("fact"), pack, said):
             out["amount"] = amount
             out["facts"] = _cited(_fact_id(raw.get("fact"), pack)) if raw.get("fact") is not None else []

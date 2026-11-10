@@ -79,6 +79,13 @@ def test_the_check_holds_a_film_like_an_earlier_one(store, monkeypatch):
     monkeypatch.setattr(check, "fingerprint", lambda film, plan: fp([7, 8, 9]))
     with pytest.raises(CheckFailed, match="film-a"):
         check.alike(store, b, store.workdir(b) / "final.mp4", {"shots": []})
+    assert not (store.workdir(b) / "fingerprint.json").exists()  # a held film is no film for others to be like (review, 10 Nov 2026)
+
+
+def test_a_film_that_passes_is_kept_for_later_films(store, monkeypatch):
+    b = store.create("film-b", TOPIC, "T")
+    monkeypatch.setattr(check, "fingerprint", lambda film, plan: fp([7, 8, 9]))
+    check.alike(store, b, store.workdir(b) / "final.mp4", {"shots": []})
     assert jsonio.read(store.workdir(b) / "fingerprint.json", {}) == fp([7, 8, 9])
 
 

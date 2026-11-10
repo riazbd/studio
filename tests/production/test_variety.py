@@ -66,3 +66,28 @@ def test_what_code_cannot_fix_holds_the_film():
 def test_a_counter_made_from_bars_keeps_its_currency_in_front():
     two = {"title": "t", "unit": "$bn", "bars": [{"label": "a", "value": 3}, {"label": "b", "value": 2}]}
     assert variety.fix([st("bars", 0, 4, **two), st("bars", 4, 8, **two)])[1]["number"] == "$2bn"
+
+
+def test_a_long_hold_is_cut_and_its_second_half_goes_back_to_the_storys_place():
+    """Review, 10 Nov 2026: only repeats were fixed by code, so a beat dropped by its check left a long hold that held
+    the film. The story's place is always there to draw."""
+    got = variety.fix([st("title", 0, 12, text="x")], place="London")
+    assert [(s["kind"], s["start"], s["end"]) for s in got] == [("title", 0, 6.0), ("map", 6.0, 12)] and got[1]["places"] == ["London"]
+
+
+def test_a_hold_twice_too_long_alternates_with_the_place():
+    got = variety.fix([st("counter", 0, 20, value=3)], place="London")
+    assert [s["kind"] for s in got] == ["counter", "map", "counter"] and all(s["end"] - s["start"] <= variety.LONGEST for s in got)
+
+
+def test_a_long_hold_is_left_to_the_planner_when_cutting_would_put_a_map_beside_a_map():
+    for states, place in (([st("title", 0, 12, text="x"), st("map", 12, 15, places=["A"])], "London"), ([st("title", 0, 12, text="x")], ""),
+                          ([st("map", 0, 12, places=["A"])], "London")):
+        assert [s["end"] - s["start"] for s in variety.fix(states, place=place)][0] == 12
+
+
+def test_a_cut_timeline_keeps_its_events_inside_what_is_left():
+    got = variety.fix([st("timeline", 0, 12, events=[{"date": "1990", "text": "a", "at": 1.0}, {"date": "1991", "text": "b", "at": 5.0},
+                                                     {"date": "1992", "text": "c", "at": 10.0}])], place="London")
+    t = got[0]
+    assert all(t["start"] <= e["at"] <= t["end"] - 0.5 for e in t["events"]) and [e["at"] for e in t["events"]] == sorted(e["at"] for e in t["events"])

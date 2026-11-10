@@ -137,14 +137,14 @@ def similar(mine: dict, others: list[tuple[str, dict]]) -> str | None:
 
 
 def alike(store, p, film, plan: dict) -> dict:
-    """Fingerprints the film, keeps the fingerprint for later films, and holds it when it is too like an earlier one."""
+    """Fingerprints the film and holds it when it is too like an earlier one; a film that passes is kept for later films."""
     from studio.core import jsonio
     mine = fingerprint(film, plan)
-    jsonio.write(store.workdir(p) / "fingerprint.json", mine)
     others = [(q.id, jsonio.read(store.workdir(q) / "fingerprint.json", {})) for q in store.all() if q.id != p.id and (store.workdir(q) / "fingerprint.json").exists()]
     why = similar(mine, others)
     if why:
         raise CheckFailed(why)
+    jsonio.write(store.workdir(p) / "fingerprint.json", mine)  # kept only once passed: a held film is no film for others to be like
     return {"frames_hashed": len(mine["hashes"]), "compared_with": len(others)}
 
 
