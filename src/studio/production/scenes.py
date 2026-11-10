@@ -518,6 +518,58 @@ def judged(planned: list[dict], pack: list[dict], script: dict) -> tuple[list[di
     return out, [text for key, text in items if key in bad]
 
 
+FILL_WORD = 4  # letters at least, for a caption's word to name what is said ("the", "of" name nothing)
+MARK_WORDS = 3  # words at least that a source and the narration share, to mark in the source
+
+
+def _shared(sentence: str, quote: str) -> str:
+    """The longest run of words the narration and its source both say, as the source writes it (one with a number
+    first): what a document scene marks. Empty when they share fewer than MARK_WORDS words in a row."""
+    q = quote.split()
+    blocks = [b for b in SequenceMatcher(None, [ROUND.sub("", w.lower()) for w in q], _tokens(sentence), autojunk=False).get_matching_blocks()
+              if b.size >= MARK_WORDS]
+    if not blocks:
+        return ""
+    b = max(blocks, key=lambda b: (any(c.isdigit() for w in q[b.a:b.a + b.size] for c in w), b.size))
+    mark = " ".join(q[b.a:b.a + b.size]).strip(",.;:!?\"'")
+    return mark if mark in quote else ""
+
+
+def filler(script: dict, pack: list[dict], words: list[dict], seconds: float, photos: list[dict] = ()):
+    """What the second part of a long hold shows (variety._split), from what the film has for those seconds: first one
+    of its photographs not yet shown whose caption names something said then; else the source the narration cites
+    then, its shared words marked, never within HEADLINE_EVERY of another document or headline; else None (the map of
+    the story's place is variety's own last resort). The lab pilot of 10 Nov 2026 was held on a 12.9 s counter."""
+    sentences = _flat(script)
+    per, times = _token_times(script, words, seconds)
+    facts = {e["id"]: e for e in pack}
+    ends = [times[i + 1][0] for i in range(len(times) - 1)] + [seconds]
+
+    def near(x: dict, a: float, b: float) -> bool:
+        def close(t0: float, t1: float) -> bool:
+            return max(0.0, t0 - b, a - t1) < HEADLINE_EVERY
+        return (x.get("kind") == "document" and close(x["start"], x["end"])) or any(
+            o.get("type") == "headline" and close(o["at"], o["at"]) for o in x.get("overlays") or [])
+
+    def fill(a: float, b: float, around: list[dict]) -> dict | None:
+        span = [i for i in range(len(sentences)) if times[i][0] < b and ends[i] > a]
+        heard = {t for i in span for t in per[i] if len(t) >= FILL_WORD}
+        shown = {x.get("picture") for x in around if x.get("kind") == "picture"}
+        score, pic = max(((len(set(_tokens(p["caption"])) & heard), p) for p in photos if p["id"] not in shown), key=lambda x: x[0], default=(0, None))
+        if score:
+            return {"kind": "picture", "picture": pic["id"], **{k: pic[k] for k in ("image", "credit", "source_title", "caption") if k in pic}}
+        if any(near(x, a, b) for x in around):
+            return None
+        for i in span:
+            for fid in sentences[i].get("sources") or []:
+                fact = facts.get(fid)
+                mark = _shared(sentences[i]["text"], fact["quote"]) if fact else ""
+                if mark:
+                    return {"kind": "document", "fact": fid, "mark": mark, "quote": kinds.quote_window(fact["quote"], mark), "source": fact.get("source", "")}
+        return None
+    return fill
+
+
 PICTURE_LINE = """  {"kind":"picture","picture":"P1"}  (one of the film's photographs below, on the words about what it shows; each at most once)
 """
 
@@ -540,17 +592,18 @@ def run(store, p) -> dict:
         raise CheckFailed("the script, evidence or word timing is missing")
     shown = pictures.run(store, p)
     prompt = prompt_for(script, pack, shown)
+    fill = filler(script, pack, voice["words"], voice["seconds"], shown)
     ask, reply, planned = prompt, {}, []
     for _ in range(TRIES):
         reply = llm.complete(ask, json_schema={}, temperature=0.4, models=MODELS)
         reply = reply if isinstance(reply, dict) else {}
         planned, wrong = judged(build(reply, script, pack, voice["words"], voice["seconds"], shown), pack, script)  # in each try: what it drops can break the rules
-        broke = variety.problems(variety.fix(planned, str(reply.get("place") or "")), voice["seconds"])
+        broke = variety.problems(variety.fix(planned, str(reply.get("place") or ""), fill), voice["seconds"])
         if not broke:
             break
         ask = prompt + "\n\nYour last plan broke these rules; plan again and fix every one:\n- " + "\n- ".join(
             broke + [f'"{w}" is not what the facts say: do not show it' for w in wrong])
-    planned = variety.settle(planned, voice["seconds"], str(reply.get("place") or ""))
+    planned = variety.settle(planned, voice["seconds"], str(reply.get("place") or ""), fill)
     times = sentence_times(script, voice["words"], voice["seconds"])
     before = jsonio.read(wd / "shots.json", {}) or {}
     chosen = before.get("look") or look.choose(look.past_looks(store, p), p.id)  # a re-plan keeps the film's look

@@ -251,6 +251,7 @@ def test_a_plan_that_breaks_the_variety_rules_is_asked_for_again_with_what_broke
                                           {"sentence": 1, "from": "But", "scene": {"kind": "portrait", "entity": "George Soros"}},
                                           {"sentence": 2, "from": "By evening", "scene": {"kind": "counter", "number": "$1 billion", "label": "profit", "fact": "E2"}}]}
     p, wd, asked = _planning(store, monkeypatch, [bad, good])
+    monkeypatch.setattr(scenes, "filler", lambda *a, **k: (lambda a, b, around: None))  # nothing of the film's own to cut the hold with
     from studio.core import jsonio
     got = scenes.run(store, p)
     plan = jsonio.read(wd / "shots.json", {})
@@ -383,3 +384,36 @@ def test_a_drawn_scene_still_to_show_its_parts_waits_and_the_face_comes_on_a_lat
     face = next(s for s in got if s["kind"] == "portrait" and s["entity"] == "George Soros")
     assert fight["kind"] == "versus" and fight["end"] > WORDS[names[0]]["start"]
     assert fight["end"] <= face["start"] <= WORDS[names[1]]["start"] < face["end"]
+
+
+LAMONT = {"id": "P1", "caption": "Norman Lamont at the Treasury", "image": "assets/picture_01.jpg", "credit": "A / CC BY 2.0", "source_title": "File:L.jpg"}
+
+
+def test_a_long_hold_is_filled_first_with_an_unshown_photograph_of_what_is_said():
+    fill = scenes.filler(SCRIPT, PACK, WORDS, SECONDS, [{**LAMONT, "id": "P2", "caption": "Tokyo skyline"}, LAMONT])
+    got = fill(0.0, 4.0, [])
+    assert got["kind"] == "picture" and got["picture"] == "P1" and got["image"] == "assets/picture_01.jpg"
+
+
+def test_then_with_the_source_itself_marked_where_the_narration_says_it():
+    fill = scenes.filler(SCRIPT, PACK, WORDS, SECONDS, [LAMONT])
+    got = fill(0.0, 4.0, [{"kind": "picture", "picture": "P1", "start": 30, "end": 34}])
+    assert got["kind"] == "document" and got["fact"] == "E1" and got["mark"] == "On 16 September 1992" and got["mark"] in got["quote"]
+    assert got["source"] == "BBC"
+
+
+def test_never_a_document_within_fifteen_seconds_of_another():
+    fill = scenes.filler(SCRIPT, PACK, WORDS, SECONDS, [])
+    assert fill(0.0, 4.0, [{"kind": "document", "start": 10, "end": 14}]) is None
+    assert fill(0.0, 4.0, [{"kind": "paper", "start": 10, "end": 14, "overlays": [{"type": "headline", "at": 11}]}]) is None
+
+
+def test_a_hold_the_films_own_source_can_fill_is_cut_by_code_without_asking_again(store, monkeypatch):
+    held = {"place": "London", "beats": [{"sentence": 0, "from": "On", "scene": {"kind": "map", "places": ["London"]}},  # London too recent to draw again
+                                         {"sentence": 1, "from": "But", "scene": {"kind": "title", "text": "Who bet against the pound?"}}]}
+    p, wd, asked = _planning(store, monkeypatch, [held])
+    from studio.core import jsonio
+    scenes.run(store, p)
+    shots = jsonio.read(wd / "shots.json", {})["shots"]
+    assert len([a for a in asked if a.startswith("You are the motion designer")]) == 1
+    assert any(s["kind"] == "document" and s["mark"] == "about $1 billion" for s in shots)

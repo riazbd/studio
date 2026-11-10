@@ -106,3 +106,30 @@ def test_a_minute_with_too_few_scenes_is_reported():
     assert any("scenes" in p and "minute 1" in p for p in variety.problems(slow, 60))
     quick = [st(k, i * 5.0, i * 5.0 + 5) for i, k in enumerate(["map", "title", "counter", "bars", "icons", "flow", "line", "versus", "document", "ranking", "map", "title"])]
     assert not any("scenes" in p for p in variety.problems(quick, 60))
+
+
+def test_a_long_hold_is_cut_with_what_the_film_offers_for_those_seconds_before_its_place():
+    """The lab pilot of 10 Nov 2026 was held: the words judge dropped two wrong scenes, a counter carried on for 12.9 s,
+    and London had been drawn 20 s before. A film has more to show than its place: its photographs, its sources."""
+    asked = []
+
+    def fill(a, b, around):
+        asked.append((a, b, len(around)))
+        return {"kind": "document", "fact": "E1", "mark": "m", "quote": "q m", "source": "BBC"}
+    got = variety.fix([st("map", 0, 3, places=["London"]), st("counter", 3, 16, value=3)], place="London", fill=fill)
+    assert [(s["kind"], s["start"], s["end"]) for s in got] == [("map", 0, 3), ("counter", 3, 9.5), ("document", 9.5, 16)]
+    assert asked == [(9.5, 16, 2)] and got[2]["overlays"] == [] and not got[2]["dissolve"]
+
+
+def test_with_nothing_to_offer_the_place_is_drawn_and_with_neither_the_hold_stays_for_the_planner():
+    nothing = lambda a, b, around: None  # noqa: E731
+    got = variety.fix([st("title", 0, 12, text="x")], place="London", fill=nothing)
+    assert [s["kind"] for s in got] == ["title", "map"]
+    got = variety.fix([st("map", 0, 3, places=["London"]), st("counter", 3, 16, value=3)], place="London", fill=nothing)
+    assert [s["end"] - s["start"] for s in got] == [3, 13]
+
+
+def test_a_hold_three_times_too_long_gets_a_different_filler_each_time():
+    shown = iter([{"kind": "picture", "picture": "P1"}, {"kind": "document", "fact": "E1", "mark": "m", "quote": "m", "source": "s"}])
+    got = variety.fix([st("counter", 0, 30, value=3)], place="", fill=lambda a, b, around: next(shown, None))
+    assert [s["kind"] for s in got] == ["counter", "picture", "counter", "document"] and all(s["end"] - s["start"] <= variety.LONGEST for s in got)
