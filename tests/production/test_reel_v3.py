@@ -267,7 +267,7 @@ def test_each_element_arrives_at_its_own_time(page):
     at = page([{**vs, "start": 0, "end": 6, "layout": 0, "overlays": []}])
     assert at(2.0, "+getComputedStyle(document.querySelector('.k-side.right')).opacity") == 0
     at = page([{**SCENES["counter"], "at": 3.0, "start": 0, "end": 6, "layout": 0, "overlays": []}])
-    assert at(2.0, "document.querySelector('.k-counter .n').textContent").startswith("$0")
+    assert at(2.0, "document.querySelector('.k-counter .n').textContent") == ""  # nothing before its words, never $0
 
 
 OPACITY = "(() => [...document.querySelectorAll('{sel}')].map(e => +getComputedStyle(e).opacity))()"
