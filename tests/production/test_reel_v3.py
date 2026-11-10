@@ -268,3 +268,57 @@ def test_each_element_arrives_at_its_own_time(page):
     assert at(2.0, "+getComputedStyle(document.querySelector('.k-side.right')).opacity") == 0
     at = page([{**SCENES["counter"], "at": 3.0, "start": 0, "end": 6, "layout": 0, "overlays": []}])
     assert at(2.0, "document.querySelector('.k-counter .n').textContent").startswith("$0")
+
+
+OPACITY = "(() => [...document.querySelectorAll('{sel}')].map(e => +getComputedStyle(e).opacity))()"
+
+
+def test_a_lines_turn_is_marked_even_when_it_is_the_last_point(page):
+    """The lab film of 10 Nov 2026 drew rates 10, 12, 15 with the turn on the last point, and never showed 15%."""
+    pts = [{"label": "Base", "value": 10}, {"label": "First hike", "value": 12}, {"label": "Second hike", "value": 15}]
+    at = page([{"kind": "line", "title": "", "unit": "%", "points": pts, "mark": 2, "start": 0, "end": 5, "layout": 0, "overlays": []}])
+    assert at(4.9, OPACITY.format(sel=".k-mark-val"))[0] > .95 and at(4.9, "document.querySelector('.k-mark-val').textContent") == "15%"
+
+
+def test_each_point_of_a_line_shows_its_value_as_the_line_reaches_it(page):
+    """A drawn line alone barely changes the picture (it measured 14% changing): each point arrives with its value."""
+    pts = [{"label": "1990", "value": 2.95}, {"label": "Aug 1992", "value": 2.8}, {"label": "Sep 1992", "value": 2.5}, {"label": "1993", "value": 2.4}]
+    at = page([{"kind": "line", "title": "The pound in marks", "unit": "", "points": pts, "mark": 2, "start": 0, "end": 6, "layout": 0, "overlays": []}])
+    early, late = at(0.5, OPACITY.format(sel=".k-pt")), at(5.9, OPACITY.format(sel=".k-pt"))
+    assert len(late) == 4 and all(o > .95 for o in late) and sum(o > .5 for o in early) < 2
+    assert at(5.9, "[...document.querySelectorAll('.k-pt-val')].map(e => e.textContent)") == ["2.95", "2.8", "2.5", "2.4"]
+
+
+def test_versus_sides_stand_on_their_own_halves_of_the_frame(page):
+    """The lab film's versus was two short labels and a small badge on empty paper (10 Nov 2026)."""
+    at = page(film("versus"))
+    boxes = at(5.9, "[...document.querySelectorAll('.k-panel')].map(e => { const r = e.getBoundingClientRect(); return [r.left, r.right, r.top, r.bottom]; })")
+    assert len(boxes) == 2 and boxes[0][0] <= 1 and boxes[1][1] >= 1919 and all(b[3] - b[2] >= 1079 for b in boxes)
+    assert at(0.05, OPACITY.format(sel=".k-panel")) != at(5.9, OPACITY.format(sel=".k-panel")) or at(0.05, "document.querySelector('.k-panel').style.transform") != at(5.9, "document.querySelector('.k-panel').style.transform")
+
+
+SAFE = """(() => { const bad = [];
+  for (const n of document.querySelectorAll('.scene .cam *')) {
+    if (!n.offsetParent || ![...n.childNodes].some(c => c.nodeType === 3 && c.textContent.trim())) continue;
+    const g = document.createRange(); g.selectNodeContents(n); const r = g.getBoundingClientRect();
+    if (!r.width || +getComputedStyle(n).opacity === 0) continue;
+    const outside = r.right <= 0 || r.left >= 1920 || r.bottom <= 0 || r.top >= 1080;
+    if (!outside && (r.left < 39 || r.top < 39 || r.right > 1881 || r.bottom > 1041)) bad.push(n.textContent.slice(0, 30)); }
+  return bad; })()"""
+
+
+@pytest.mark.parametrize("kind", sorted(SCENES))
+def test_the_camera_keeps_every_word_inside_a_safe_margin(page, kind):
+    """The versus title was pushed against the frame's edge by the camera (contact sheet, 10 Nov 2026): not cut, but
+    no broadcast would frame it so."""
+    for layout in (0, 1, 2):
+        at = page(film(kind, layout, start=0.0, end=6.0))
+        for t in (1.0, 3.5, 4.5, 5.9):
+            assert at(t, SAFE) == [], (layout, t)
+
+
+def test_versus_layouts_differ_by_more_than_their_hidden_background(page):
+    """The panels cover the frame, so layouts 0 and 1 looked the same: the second swaps the halves' colours."""
+    colours = "[...document.querySelectorAll('.k-panel')].map(e => getComputedStyle(e).backgroundColor)"
+    a, b = page(film("versus", 0))(5.9, colours), page(film("versus", 1))(5.9, colours)
+    assert a == b[::-1] and a[0] != a[1]

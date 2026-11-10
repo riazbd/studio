@@ -93,7 +93,7 @@ html,body{width:1920px;height:1080px;overflow:hidden;background:var(--navy)}
 .k-x{position:absolute;top:902px;width:240px;text-align:center;font:600 32px/1 var(--sans);color:var(--fg2);white-space:nowrap;opacity:0}
 .k-mark-val{position:absolute;width:300px;text-align:center;font:800 72px/1 var(--sans);color:var(--accent2);white-space:nowrap;opacity:0}
 .k-vs{position:absolute;left:960px;top:560px;width:120px;height:120px;border-radius:50%;background:var(--accent);color:#14171c;font:800 50px/120px var(--sans);text-align:center;opacity:0;z-index:2}
-.k-side{position:absolute;top:250px;width:760px;text-align:center;opacity:0}
+.k-side{position:absolute;top:360px;width:760px;text-align:center;opacity:0}
 .k-side.left{left:100px}.k-side.right{left:1060px}
 .k-side.stack{left:210px;width:1500px}.k-side.stack.left{top:100px}.k-side.stack.right{top:650px}
 .k-side .name{font:700 64px/1.1 var(--serif);color:var(--fg);white-space:nowrap}
@@ -101,6 +101,19 @@ html,body{width:1920px;height:1080px;overflow:hidden;background:var(--navy)}
 .k-side.stack .num{font-size:150px;margin-top:14px}
 .k-side.right .num{color:var(--accent)}
 .k-side .note{font:600 42px/1.1 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--fg2);margin-top:14px;white-space:nowrap}
+/* versus on two halves: the left dark, the right the accent, in every look (the accent is one amber in all of them) */
+.k-panel{position:absolute;top:0;width:960px;height:1080px;will-change:transform}
+.k-panel.left{left:0;background:var(--dark2)}.k-panel.right{left:960px;background:var(--accent)}
+.k-panel.stack{left:0;width:1920px;height:540px}.k-panel.stack.left{top:0}.k-panel.stack.right{top:540px}
+.k-side.left .name{color:#f4f1ea}.k-side.left .note{color:rgba(244,241,234,.72)}.k-side.left .num{color:var(--accent)}
+.k-side.right .name,.k-side.right .num{color:#14171c}.k-side.right .note{color:rgba(20,23,28,.74)}
+.k-panel.swap.left{background:var(--accent)}.k-panel.swap.right{background:var(--dark2)}
+.k-side.swap.left .name,.k-side.swap.left .num{color:#14171c}.k-side.swap.left .note{color:rgba(20,23,28,.74)}
+.k-side.swap.right .name{color:#f4f1ea}.k-side.swap.right .note{color:rgba(244,241,234,.72)}.k-side.swap.right .num{color:var(--accent)}
+.k-vs{background:#f4f1ea;box-shadow:0 0 0 6px rgba(20,23,28,.18)}
+.k-title.on-panels{background:#f4f1ea;color:#14171c;padding:10px 26px 14px;border-radius:4px;z-index:2}
+.k-pt{fill:var(--accent);stroke:#fff;stroke-width:3;opacity:0}
+.k-pt-val{position:absolute;width:220px;text-align:center;font:700 38px/1 var(--sans);color:var(--fg);white-space:nowrap;opacity:0}
 .k-axis-line{position:absolute;left:160px;width:1600px;top:540px;height:4px;background:var(--rule);transform-origin:0 50%}
 .k-axis-line.vert{left:300px;width:4px;top:150px;height:780px;transform-origin:50% 0}
 .k-event{position:absolute;top:300px;height:4px;opacity:0;text-align:center}
@@ -291,7 +304,7 @@ function mid(e){const r=e.getBoundingClientRect();return[r.left+r.width/2,r.top+
 // The camera (eleventh pilot, 10 Nov 2026): the top channels' picture moves 75% of the time and ours 18%. Every scene
 // pushes in slowly; at its key moment the camera punches in on what matters (the number, the bar, the marked words,
 // the face) and brings it toward the centre, never far enough to show the scene's edge.
-const CAM={PUSH:.06,PUNCH:.2,TOWARD:.7,MIN:2.8};
+const CAM={PUSH:.06,PUNCH:.2,TOWARD:.7,MIN:2.8,SAFE:42};
 const CAMERA=new Set([...V3,'portrait','paper']);  // a map flies its own camera
 // Every word inside the camera is whole on screen or wholly off it: the eleventh render's punch-in cut a title to
 // "est Rate Hike". The camera's plan is made once per scene from its finished layout (every element arrived, the camera
@@ -300,7 +313,8 @@ function words(root){const out=[];for(const n of root.querySelectorAll('*')){if(
   const g=document.createRange();g.selectNodeContents(n);const r=g.getBoundingClientRect();if(r.width)out.push(r)}return out}
 function view(push,k,fp){const z=1+push+CAM.PUNCH*k,hx=960/z,hy=540/z;
   return[z,Math.min(Math.max(lerp(960,fp[0],k*CAM.TOWARD),hx),1920-hx),Math.min(Math.max(lerp(540,fp[1],k*CAM.TOWARD),hy),1080-hy)]}
-function cuts(rs,[z,fx,fy]){const L=fx-960/z,R=fx+960/z,T=fy-540/z,B=fy+540/z,m=6;
+// a word in the frame keeps a safe margin from its edge, on screen (the versus title was pushed against it)
+function cuts(rs,[z,fx,fy]){const L=fx-960/z,R=fx+960/z,T=fy-540/z,B=fy+540/z,m=CAM.SAFE/z;
   return rs.some(r=>!(r.left>=L+m&&r.right<=R-m&&r.top>=T+m&&r.bottom<=B-m)&&!(r.right<=L||r.left>=R||r.bottom<=T||r.top>=B))}
 function camPlan(c){const s=c.s,lead=V3.has(s.kind)?LEAD:0,was=c.cam.style.transform;c.cam.style.transform='none';
   c.update(s.end-.02+lead);const rs=words(c.cam),fp=(c.focus&&c.focus())||[960,540];c.cam.style.transform=was;
@@ -354,18 +368,30 @@ line(s,e){
   const path=svgEl('path',{d,class:'k-line'+(L===2?' thick':'')},svg),mk=svgEl('circle',{cx:X(s.mark),cy:Y(P[s.mark].value),r:14,class:'k-mark'},svg);
   const labs=[0,s.mark,P.length-1].filter((v,i,a)=>a.indexOf(v)===i).map(i=>{const x=el('div','k-x v3',e,P[i].label);x.style.left=(X(i)-120)+'px';return x});
   const mv=el('div','k-mark-val v3',e,fmtv(P[s.mark].value,s.unit,decimals([P[s.mark].value])));
+  // each point arrives with its value as the line reaches it (the lab film's line measured 14% changing: a thin stroke
+  // alone barely changes the picture); the turn's value is the big one, so its small label stays hidden
+  const pts=P.map((p,i)=>{const dot=svgEl('circle',{cx:X(i),cy:Y(p.value),r:10,class:'k-pt'},svg),v=el('div','k-pt-val v3',e,fmtv(p.value,s.unit,decimals([p.value])));
+    if(i===s.mark||(P.length>6&&Math.abs(X(i)-X(s.mark))<170))v.style.visibility='hidden';return{dot,v,i}});
+  const draw=Math.min(3,(s.end-s.start)*.55),reach=[];
   let len=0;const prep=once(()=>{if(t0)fitW(t0,1640,64,40);len=path.getTotalLength();path.style.strokeDasharray=len;labs.forEach(x=>fitW(x,240,32,20));
-    const mx=X(s.mark),my=Y(P[s.mark].value);mv.style.left=Math.min(Math.max(mx-150,40),1580)+'px';mv.style.top=(my>360?my-110:my+40)+'px'});sourced(e,s);
-  const draw=Math.min(3,(s.end-s.start)*.55),markAt=s.mark/(P.length-1);
+    const mx=X(s.mark),my=Y(P[s.mark].value);mv.style.left=Math.min(Math.max(mx-150,40),1580)+'px';mv.style.top=(my>360?my-110:my+40)+'px';
+    let run=0;P.forEach((p,i)=>{if(i)run+=Math.hypot(X(i)-X(i-1),Y(p.value)-Y(P[i-1].value));let lo=0,hi=1,f=run/len;  // when the eased stroke reaches point i
+      for(let k=0;k<30;k++){const m=(lo+hi)/2;if(EIN(m)<f-1e-9)lo=m;else hi=m}reach[i]=s.start+.4+hi*draw});
+    pts.forEach(o=>{fitW(o.v,220,P.length>6?32:38,20);o.v.style.left=(X(o.i)-110)+'px';o.v.style.top=(Y(P[o.i].value)-66)+'px'})});sourced(e,s);
   return{imgs:[],focus:()=>mid(mv),update(t){prep();if(t0)enter(t0,t,s.start+.1);const q=EIN(clamp((t-s.start-.4)/draw));path.style.strokeDashoffset=(len*(1-q)).toFixed(2);
-    area.style.opacity=(.14*clamp((q-.6)/.4)).toFixed(3);const m=clamp((q-markAt)*8);mk.style.opacity=m;mv.style.opacity=m;labs.forEach(x=>x.style.opacity=clamp(q*3))}}},
+    area.style.opacity=(.22*clamp((q-.3)/.7)).toFixed(3);pts.forEach(o=>{const a=EIN(clamp((t-reach[o.i])/.3));o.dot.style.opacity=a;o.v.style.opacity=a});
+    const m=EIN(clamp((t-reach[s.mark])/.4));mk.style.opacity=m;mv.style.opacity=m;labs.forEach(x=>x.style.opacity=clamp(q*3))}}},
 
 versus(s,e){
-  const L=lay(s),stack=L===2,t0=stack?null:heading(e,s.title),badge=el('div','k-vs v3',e,'VS');
-  const sides=[s.left,s.right].map((x,i)=>{const b=el('div','k-side v3 '+(i?'right':'left')+(stack?' stack':''),e);const nm=el('div','name',b,x.name);
+  // each side stands on its own half of the frame, which sweeps in with it (the lab film's versus was two short labels
+  // and a small badge on empty paper)
+  const L=lay(s),stack=L===2,swap=L===1?' swap':'',panels=[0,1].map(i=>el('div','k-panel '+(i?'right':'left')+(stack?' stack':'')+swap,e)),t0=stack?null:heading(e,s.title),badge=el('div','k-vs v3',e,'VS');
+  if(t0)t0.classList.add('on-panels');
+  const sides=[s.left,s.right].map((x,i)=>{const b=el('div','k-side v3 '+(i?'right':'left')+(stack?' stack':'')+swap,e);const nm=el('div','name',b,x.name);
     const nu=x.number?el('div','num',b,x.number):null;const no=x.note?el('div','note',b,x.note):null;return{b,nm,nu,no,i,at:x.at!=null?x.at:s.start+.3+i*.7}});
   const prep=once(()=>{if(t0)fitW(t0,1640,64,40);sides.forEach(o=>{const W=stack?1500:760;fitW(o.nm,W,64,32);if(o.nu)fitW(o.nu,W,stack?150:170,60);if(o.no)fitW(o.no,W,42,24)})});
   return{imgs:[],focus:()=>mid(sides[1].b),update(t){prep();if(t0)enter(t0,t,s.start+.1);sides.forEach(o=>{const p=EIN(clamp((t-o.at)/.45));o.b.style.opacity=p;
+    const w=EIN(clamp((t-o.at+.25)/.5)),far=(1-w)*(stack?1920:960)*(o.i?1:-1);panels[o.i].style.transform=`translate3d(${far.toFixed(1)}px,0,0)`;
     o.b.style.transform=stack?`translate3d(0,${((1-p)*(o.i?40:-40)).toFixed(1)}px,0)`:`translate3d(${((1-p)*(o.i?60:-60)).toFixed(1)}px,0,0)`});
     const b=EIN(clamp((t-s.start-.2)/.4));badge.style.opacity=b;badge.style.transform=`translate(-50%,-50%) scale(${(.7+.3*b).toFixed(3)})`}}},
 
