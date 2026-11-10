@@ -399,6 +399,8 @@ def run(store, p) -> dict:
             shot["kind"], ok = "archive", True  # no fitting video: a photograph of the same subject
             done["photos"] += 1
         if not ok and kind in ("archive", "portrait", "footage", "picture"):
+            if kind == "picture" and not shot.get("place"):
+                shot["place"] = plan.get("place", "")  # a lost photograph of the event is its place, never a blank page
             plan["shots"][i] = shot = instead(shot, plan.get("place", ""))
             if kind == "portrait":  # who they are beside their name: the tenth pilot held a bare name for 6.6 s
                 role = wikipedia.describe(shot["card"]) if shot.get("card") else ""

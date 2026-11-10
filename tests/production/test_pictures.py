@@ -132,7 +132,8 @@ PICS = [{"id": "P1", "caption": "Depositors protest", "image": "assets/picture_0
 
 def test_a_planned_picture_is_one_of_the_films_own():
     got = kinds.scene({"kind": "picture", "picture": "P1"}, [], "s", "s", "London", PICS)
-    assert got == {"kind": "picture", "picture": "P1", "image": "assets/picture_01.jpg", "credit": "Ann / CC BY 2.0", "source_title": "File:Protest.jpg", "caption": "Depositors protest"}
+    assert got == {"kind": "picture", "picture": "P1", "image": "assets/picture_01.jpg", "credit": "Ann / CC BY 2.0", "source_title": "File:Protest.jpg",
+                   "caption": "Depositors protest", "place": "London"}  # a picture lost later becomes a map of the place, never a blank page
     assert kinds.scene({"kind": "picture", "picture": "P9"}, [], "s", "s", "London", PICS) is None
     assert "picture" not in kinds.DRAWN
 
@@ -203,3 +204,13 @@ def test_every_things_lead_photos_come_before_any_of_their_articles_photos(tmp_p
     monkeypatch.setattr(wikipedia, "links", lambda title: ["A", "B"])
     monkeypatch.setattr(wikipedia, "article_images", lambda title: [{"file": f"File:{title}-inside.jpg", "caption": "inside"}] if title in "AB" else [])
     assert [p["source_title"] for p in pictures.gather("X", "a and b", tmp_path)] == ["File:A.jpg", "File:B.jpg", "File:A-inside.jpg", "File:B-inside.jpg"]
+
+
+def test_a_lost_picture_with_no_place_of_its_own_becomes_a_map_of_the_films_place(store, monkeypatch):
+    from conftest import TOPIC
+    monkeypatch.setattr(assets, "_map", lambda shot, i, folder: shot.update(map={"drawn": True}) or True)
+    p = store.create("a-film", TOPIC, "T")
+    jsonio.write(store.workdir(p) / "shots.json", {"seconds": 4, "place": "London", "shots": [{"kind": "picture", "picture": "P2", "start": 0, "end": 4, "overlays": []}]})
+    assets.run(store, p)
+    shot = jsonio.read(store.workdir(p) / "shots.json", {})["shots"][0]
+    assert shot["kind"] == "map" and shot["places"] == ["London"]

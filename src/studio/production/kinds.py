@@ -118,7 +118,7 @@ def scene(raw, pack: list[dict], sentence: str, said: str, place: str, pictures:
         return {"kind": "map", "places": places, **({"route": route} if len(route) == 2 else {})}
     if kind == "picture":
         pic = next((x for x in pictures if x.get("id") == raw.get("picture")), None)
-        return {"kind": "picture", "picture": pic["id"], **{k: pic[k] for k in ("image", "credit", "source_title", "caption") if k in pic}} if pic else None
+        return {"kind": "picture", "picture": pic["id"], **{k: pic[k] for k in ("image", "credit", "source_title", "caption") if k in pic}, "place": place} if pic else None
     if kind == "portrait":
         who = _short(raw.get("entity"), NAME)
         return {"kind": "portrait", "entity": who, "place": place} if who else None
