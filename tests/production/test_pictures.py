@@ -2,7 +2,10 @@
 the ones in the event's own article and the lead photo of each thing or place the story names. Never a search: eight
 pilots of Commons search hits brought strangers, trams and the wrong buildings. A drawn film measured 33% of its time
 changing heavily against the top channels' 54%; flat paper has no texture, a photograph does."""
+import importlib.util
 from pathlib import Path
+
+import pytest
 
 from studio.core import jsonio
 from studio.production import assets, kinds, pictures, scenes
@@ -167,9 +170,8 @@ def test_a_picture_needs_no_search_and_one_that_was_lost_becomes_a_map(store, mo
 
 # --- the reel draws them ------------------------------------------------------------------------------------------
 
+@pytest.mark.skipif(importlib.util.find_spec("playwright") is None, reason="needs a browser")
 def test_a_picture_fills_the_frame_moves_and_credits_its_author(page):
-    import pytest
-    pytest.importorskip("playwright")
     at = page([{"kind": "picture", "picture": "P1", "image": "assets/photo.jpg", "credit": "Ann Author / CC BY 2.0", "caption": "Depositors protest",
                 "start": 0, "end": 6, "overlays": []}])
     box = "(() => { const r = document.querySelector('.scene img.pic').getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom, r.width]; })()"
