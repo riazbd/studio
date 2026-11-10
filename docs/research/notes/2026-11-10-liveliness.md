@@ -45,3 +45,15 @@ within a scene, builds on the narration's words, and more scenes.
 
 Per scene in v7: maps 85% changing, photographs 26-69%, drawn scenes 8-57%. A drawn scene held on flat paper is where
 the picture still sits still. PolyMatter, wholly animated, measured 71-82%, so drawings can reach it.
+
+## Server pilots the same evening (the full film path, voice and music)
+
+| Pilot | What changed | Moving % | Changing % | Stills of 3 s or more a minute (changing) | Longest still (moving) |
+|---|---|---|---|---|---|
+| 11 | counter band, title word by word | 64 | 36 | 1.0 | 2.25 s |
+| 12 | icons band, face before a drawing, no "$0" counter | 72 | 45 | 1.0 | 2.0 s |
+| 13 | faces placed again after the words judge | 72 | 40 | 1.0 | 1.75 s |
+
+Pilot 13 has every person on their name and no fault in its frames (checked at 4 a second). It sits with Wendover
+and Economics Explained (45-49% changing), below the top channels' median (54%); its still stretches (1.0 a minute)
+are fewer than theirs (3.0). Pilots differ by a few points from one plan to the next.
