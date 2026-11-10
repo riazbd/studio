@@ -201,6 +201,35 @@ def _face_on(states: list[dict], s: dict, at: float, person: str, place: str) ->
     return True
 
 
+EARLY = 1.0  # seconds a face may come before its name is said: the beat may start on the words just before it
+
+
+def _named_at(person: str, per: list[list[str]], times: list[list[float]]) -> float | None:
+    """When the narration first says the person's last name."""
+    last = _tokens(person.split()[-1])
+    return next((times[i][j] for i, toks in enumerate(per) for j, t in enumerate(toks) if last and t == last[0]), None)
+
+
+def _too_early(person: str, start: float, sentence: list[str], per: list[list[str]], times: list[list[float]]) -> bool:
+    """A face planned before its person is named: neither said already (within EARLY) nor in the beat's own sentence."""
+    named = _named_at(person, per, times)
+    last = _tokens(person.split()[-1])[:1]
+    return named is None or (start < named - EARLY and not (last and last[0] in sentence))
+
+
+def unshown(states: list[dict], script: dict, words: list[dict], seconds: float) -> list[str]:
+    """The story's people the narration names whose face (or name card) the plan never shows, as rules for the re-ask:
+    the fifteenth pilot named Norman Lamont at the start of a three-second flow, where no face fitted (11 Nov 2026)."""
+    per, times = _token_times(script, words, seconds)
+    shown = {str(s.get("entity") or s.get("card")) for s in states if s.get("kind") in ("portrait", "paper")}
+    out = []
+    for person in timing_people(script):
+        at = _named_at(person, per, times)
+        if at is not None and at < seconds and person not in shown:
+            out.append(f"{person} is named at {at:.1f}s but never shown: start a portrait beat on the words that name them")
+    return out
+
+
 def faces_after(states: list[dict], script: dict, words: list[dict], seconds: float, place: str) -> list[dict]:
     """Faces placed again once the words judge has dropped what it must: the scene before a dropped one carries on, and
     the twelfth pilot carried a title over John Major's name and a flow over Norman Lamont's (10 Nov 2026)."""
@@ -376,6 +405,8 @@ def build(reply: dict, script: dict, pack: list[dict], words: list[dict], second
         start = times[si][j if j is not None else 0]
         said = " ".join(x["text"] for x in sentences)
         base = kinds.scene(raw.get("scene") or raw.get("base"), pack, sentences[si]["text"], said, place, photos)
+        if base is not None and base["kind"] == "portrait" and _too_early(base["entity"], start, per[si], per, times):
+            continue  # never a face before the sentence that names them: the fifteenth pilot showed Soros at "speculators"
         if base is None or (base["kind"] == "portrait" and not _a_person(base, script, said)) or base.get("picture") in used:
             continue  # a scene that failed its check: the scene before carries on (a card of a cut sentence said nothing)
         if base.get("picture"):
@@ -617,7 +648,7 @@ def run(store, p) -> dict:
         reply = reply if isinstance(reply, dict) else {}
         planned, wrong = judged(build(reply, script, pack, voice["words"], voice["seconds"], shown), pack, script)
         planned = faces_after(planned, script, voice["words"], voice["seconds"], str(reply.get("place") or ""))  # in each try: what it drops can break the rules
-        broke = variety.problems(variety.fix(planned, str(reply.get("place") or ""), fill), voice["seconds"])
+        broke = variety.problems(variety.fix(planned, str(reply.get("place") or ""), fill), voice["seconds"]) + unshown(planned, script, voice["words"], voice["seconds"])
         if not broke:
             break
         ask = prompt + "\n\nYour last plan broke these rules; plan again and fix every one:\n- " + "\n- ".join(

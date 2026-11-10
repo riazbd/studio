@@ -457,3 +457,31 @@ def test_a_person_whose_scene_the_judge_dropped_is_still_shown_when_named(store,
     assert not any(s["kind"] == "flow" for s in shots)
     on = next(s for s in shots if s["start"] <= soros_at + .01 < s["end"])
     assert on["kind"] == "portrait" and on["entity"] == "George Soros"
+
+
+def test_a_face_is_never_shown_before_its_person_is_named():
+    """The fifteenth pilot showed George Soros while the narration still said "speculators" (11 Nov 2026)."""
+    script = {**SCRIPT, "beats": {"people": "George Soros"}}
+    got = scenes.build({"place": "London", "beats": [{"sentence": 0, "from": "On", "scene": {"kind": "map", "places": ["London"]}},
+                                                     {"sentence": 0, "from": "raised Britain's", "scene": {"kind": "portrait", "entity": "George Soros"}}]},
+                       script, PACK, WORDS, SECONDS)
+    soros_at = WORDS[[w["word"] for w in WORDS].index("Soros")]["start"]
+    assert all(s["start"] >= soros_at - 1.0 for s in got if s["kind"] == "portrait")
+
+
+def test_a_person_named_but_never_shown_sends_the_plan_back(store, monkeypatch):
+    """The fifteenth pilot named Norman Lamont at the start of a three-second flow and never showed him."""
+    from studio.core import jsonio
+    flow = {"kind": "flow", "source": {"name": "Treasury", "icon": "building-bank"}, "target": {"name": "Markets", "icon": "users"}, "label": "rates", "on": "12%"}
+    without = {"place": "London", "beats": [{"sentence": 0, "from": "On", "scene": {"kind": "map", "places": ["London"]}},
+                                            {"sentence": 0, "from": "Norman Lamont", "scene": flow},
+                                            {"sentence": 1, "from": "already bet", "scene": {"kind": "title", "text": "Who bet against the pound?"}},
+                                            {"sentence": 2, "from": "By evening", "scene": {"kind": "map", "places": ["London"]}}]}
+    with_face = {**without, "beats": without["beats"][:1] + [{"sentence": 0, "from": "Norman Lamont", "scene": {"kind": "portrait", "entity": "Norman Lamont"}}]
+                 + without["beats"][2:]}
+    p, wd, asked = _planning(store, monkeypatch, [without, with_face])
+    jsonio.write(wd / "script.json", {**SCRIPT, "beats": {"people": "Norman Lamont"}})
+    scenes.run(store, p)
+    planner = [a for a in asked if a.startswith("You are the motion designer")]
+    assert len(planner) == 2 and "Norman Lamont is named" in planner[1]
+    assert any(s.get("entity") == "Norman Lamont" for s in jsonio.read(wd / "shots.json", {})["shots"])
