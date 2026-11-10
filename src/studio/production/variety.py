@@ -149,6 +149,36 @@ def _split(states: list[dict], place: str, fill=None) -> list[dict]:
     return out
 
 
+def _balance(states: list[dict], place: str, fill=None) -> list[dict]:
+    """A kind past MAX_SHARE of the film gives its longest scenes, one by one, to what the film offers for those seconds
+    (fill), else its place's map, never making two neighbours alike. The Argentina pilot was held with icons at 36% of its
+    minute after three plans (11 Nov 2026). Portraits are exempt: each person is shown when named."""
+    out = [dict(s) for s in states]
+    total = (out[-1]["end"] - out[0]["start"]) if out else 0.0
+    if total < JUDGED_FROM:
+        return out
+    while True:
+        share = {}
+        for s in out:
+            share[s["kind"]] = share.get(s["kind"], 0.0) + s["end"] - s["start"]
+        over = [k for k, t in share.items() if k != "portrait" and t / total > MAX_SHARE]
+        if not over:
+            return out
+        done = False
+        for i in sorted((i for i, s in enumerate(out) if s["kind"] == over[0]), key=lambda i: out[i]["start"] - out[i]["end"]):
+            a, b = out[i]["start"], out[i]["end"]
+            near = [x for j, x in enumerate(out) if j in (i - 1, i + 1)]
+            rest = out[:i] + out[i + 1:]
+            fits = lambda o: o and not any(x.get("kind") == o["kind"] for x in near) and (share.get(o["kind"], 0.0) + b - a) / total <= MAX_SHARE  # noqa: E731
+            other = next((o for o in ((fill(a, b, rest) if fill else None), _place_map(a, b, place, rest, any(x.get("kind") == "map" for x in near))) if fits(o)), None)
+            if other:
+                out[i] = {**other, "start": a, "end": b, "overlays": out[i].get("overlays") or [], "dissolve": out[i].get("dissolve", False), "pan": out[i].get("pan", 1)}
+                done = True
+                break
+        if not done:
+            return out  # nothing fits: the planner is told, and asked again
+
+
 def fix(states: list[dict], place: str = "", fill=None) -> list[dict]:
     """Repeats redrawn as another kind where their data allows; otherwise joined to the scene before (two maps become
     one map of both places). Then a scene held too long is cut with the story's place. One pass, so it always ends."""
@@ -167,7 +197,7 @@ def fix(states: list[dict], place: str = "", fill=None) -> list[dict]:
                 prev["places"] = list(dict.fromkeys((prev.get("places") or []) + (s.get("places") or [])))
             continue
         out.append(s)
-    return [inside(s) for s in _split(out, place, fill)]
+    return [inside(s) for s in _balance(_split(out, place, fill), place, fill)]
 
 
 def layouts(states: list[dict]) -> None:

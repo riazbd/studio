@@ -160,3 +160,16 @@ def test_the_parts_of_a_cut_scene_never_share_their_elements():
     got = variety.fix([st("bars", 0, 13, **bars)], place="", fill=lambda a, b, around: dict(doc))
     first, last = got[0], got[-1]
     assert first["bars"] is not last["bars"] and all(first["start"] <= x["at"] <= first["end"] for x in first["bars"])
+
+
+def test_a_kind_over_its_share_gives_its_longest_scenes_to_what_the_film_offers():
+    """The Argentina pilot was held: icons filled 36% of its minute after three plans (11 Nov 2026)."""
+    kinds = ["icons", "map", "icons", "counter", "icons", "title", "icons", "bars", "icons", "flow", "icons", "versus", "icons", "line"]
+    states = [st(k, round(i * 4.6, 3), round(i * 4.6 + 4.6, 3), places=["X"]) for i, k in enumerate(kinds)]
+    def offered(a, b, around):  # the film's photographs while they last, then its sources, as scenes.filler gives them
+        used = sum(1 for x in around if x["kind"] == "picture")
+        return {"kind": "picture", "picture": f"P{used}"} if used < 2 else {"kind": "document", "fact": "E1", "mark": "m", "quote": "m", "source": "s"}
+    got = variety.fix(states, place="", fill=offered)
+    icons = sum(s["end"] - s["start"] for s in got if s["kind"] == "icons")
+    assert icons / 64.4 <= variety.MAX_SHARE and not any(a["kind"] == b["kind"] for a, b in zip(got, got[1:]))
+    assert not variety.problems(got, 64.4)
