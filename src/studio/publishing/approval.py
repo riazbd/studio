@@ -55,7 +55,7 @@ def wait_for_hd(store, p) -> dict:
     up = p.steps["upload"]
     st = youtube.processing(store.channel, up["video_id"])
     if st["upload"] in ("failed", "rejected", "deleted") or st["processing"] in ("failed", "terminated"):
-        raise CheckFailed(f"YouTube could not process the video ({st['upload']}, {st['processing']})")
+        raise CheckFailed(f"YouTube could not process the video ({st['upload']}, {st['processing']})", redo="upload")
     if st["upload"] == "processed" and st["definition"] == "hd":
         return {"hd": True, "at": _now()}
     if _now_dt() - datetime.fromisoformat(up["at"]) > HD_PATIENCE:

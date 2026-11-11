@@ -39,9 +39,12 @@ def reading(folder) -> int:
     bad = []
     wavs = sorted(folder.glob("*.wav"))
     for wav in wavs:
-        bad += [f"{wav.name}: {f}" for f in faults((folder / (wav.name + ".txt")).read_text(encoding="utf-8"), _transcribe(wav))]
+        wrong = [f"{wav.name}: {f}" for f in faults((folder / (wav.name + ".txt")).read_text(encoding="utf-8"), _transcribe(wav))]
+        if wrong:
+            wav.unlink()  # the voice step reads again only the pieces that are missing
+        bad += wrong
     if bad:
-        raise CheckFailed("the narrator misread: " + "; ".join(bad)[:600])
+        raise CheckFailed("the narrator misread: " + " | ".join(bad)[:600], redo="voice")
     return len(wavs)
 
 
@@ -155,4 +158,17 @@ def run(store, p) -> dict:
         raise CheckFailed("the finished film is missing")
     from studio.core import jsonio
     plan = jsonio.read(wd / "shots.json", {}) or {}
-    return {"chunks_checked": reading(wd / "audio" / "vo"), **picture_and_sound(film), **pace(film), **alike(store, p, film, plan)}
+    out, faults_, back = {}, [], []
+    # every fault is named and the film goes back to the earliest step that made one: a misread to the voice, the sound
+    # to the render, the picture to the shot plan
+    for redo, measure in (("voice", lambda: {"chunks_checked": reading(wd / "audio" / "vo")}), ("render", lambda: picture_and_sound(film)),
+                          ("shots", lambda: pace(film)), ("shots", lambda: alike(store, p, film, plan))):
+        try:
+            out.update(measure())
+        except CheckFailed as e:
+            why = str(e)
+            faults_.append(why)
+            back.append("shots" if "black" in why else e.redo or redo)
+    if faults_:
+        raise CheckFailed("; ".join(faults_)[:900], redo=min(back, key=("voice", "shots", "render").index))
+    return out

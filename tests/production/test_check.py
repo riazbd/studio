@@ -82,3 +82,42 @@ def test_a_25s_still_fails_the_check(tmp_path):
     with pytest.raises(CheckFailed, match="still"):
         check.pace(film(tmp_path / "still.mp4", seconds=25))
     check.pace(cuts(tmp_path / "ok.mp4", every=4, n=8))
+
+
+
+def _faults(store, monkeypatch, misread=False, quiet=False, still=False):
+    from conftest import TOPIC
+    p = store.create("a-film", TOPIC, "T")
+    film(store.workdir(p) / "final.mp4")
+
+    def boom(msg):
+        raise CheckFailed(msg)
+    monkeypatch.setattr(check, "reading", lambda f: boom("the narrator misread: x") if misread else 3)
+    monkeypatch.setattr(check, "picture_and_sound", lambda f: boom("loudness -30 LUFS is outside") if quiet else {"lufs": -14})
+    monkeypatch.setattr(check, "pace", lambda f: boom("the picture holds still for 20 s") if still else {})
+    monkeypatch.setattr(check, "alike", lambda *a: {})
+    return p
+
+
+@pytest.mark.parametrize("kw,redo", [({"misread": True}, "voice"), ({"quiet": True}, "render"), ({"still": True}, "shots"),
+                                     ({"quiet": True, "still": True, "misread": True}, "voice")])
+def test_a_fault_is_sent_back_to_the_step_that_makes_it(store, monkeypatch, kw, redo):
+    """A misread goes back to the voice, a bad sound mix to the render, a picture fault to the shot plan; with several,
+    the earliest, and every fault is named."""
+    p = _faults(store, monkeypatch, **kw)
+    with pytest.raises(CheckFailed) as e:
+        check.run(store, p)
+    assert e.value.redo == redo and str(e.value).count("; ") == len(kw) - 1
+
+
+def test_a_misread_piece_of_the_voice_is_removed_so_only_it_is_read_again(tmp_path, monkeypatch):
+    import wave
+    for name in ("001.wav", "002.wav"):
+        with wave.open(str(tmp_path / name), "wb") as w:
+            w.setnchannels(1), w.setsampwidth(2), w.setframerate(24000), w.writeframes(bytes(4800))
+    (tmp_path / "001.wav.txt").write_text("Rates rose to fifteen percent that morning in London.", encoding="utf-8")
+    (tmp_path / "002.wav.txt").write_text("The pound fell.", encoding="utf-8")
+    monkeypatch.setattr(check, "_transcribe", lambda wav: "Cats sat on a mat all day long, nothing more." if wav.name == "001.wav" else "The pound fell.")
+    with pytest.raises(CheckFailed):
+        check.reading(tmp_path)
+    assert not (tmp_path / "001.wav").exists() and (tmp_path / "002.wav").exists()

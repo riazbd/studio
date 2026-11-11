@@ -68,3 +68,16 @@ def test_one_channel_waiting_does_not_block_another(rt, monkeypatch):
 def test_nothing_to_make_is_idle(rt, fake_format):
     write_channel(rt.cfg().channels_dir, "one")
     assert scheduler.run_once().startswith("idle")
+
+
+def test_a_film_waiting_to_try_again_lets_the_next_film_work(rt, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    done = []
+    monkeypatch.setattr(notify, "send", lambda t: None)
+    monkeypatch.setitem(steps.REGISTRY, "fake", Format("fake", (Step("one", lambda s, p: done.append(p.id) or {}), Step("two", lambda s, p: {}))))
+    a = production(rt, "one", "a-film")
+    store = ProductionStore(channels.get("one"))
+    a.status, a.retry_after = "working", (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+    store.save(a)
+    store.create("b-film", TOPIC)
+    assert scheduler.run_once().startswith("did") and done == ["b-film"]

@@ -14,4 +14,9 @@ class BudgetWait(RuntimeError):
 
 
 class CheckFailed(RuntimeError):
-    """A quality check found a fault. The production is held until a person looks."""
+    """A quality check found a fault. The film is made again, never passed and never stopped (the owner, 11 Nov 2026):
+    redo names the step the fault came from; without it the failing step itself runs again."""
+
+    def __init__(self, message: str = "", redo: str | None = None):
+        super().__init__(message)
+        self.redo = redo

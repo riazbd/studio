@@ -23,9 +23,10 @@ def run_once() -> str:
             if p.status not in ("draft", "working"):
                 continue
             out = engine.advance(store, p, steps.get(p.format))
-            if out.startswith(("did", "ready", "held", "error")):
+            if out.startswith(("did", "ready", "held", "error", "retry")):
                 jsonio.write(_state_path(), {"last": ch.slug})
                 return out
             waiting.append(out)
-            break  # one production per channel at a time
+            if not out.startswith("waiting") or "retry after" not in out:
+                break  # one production per channel at a time, unless it is waiting to try again
     return waiting[0] if waiting else "idle: nothing to make"

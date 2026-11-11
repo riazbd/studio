@@ -60,17 +60,38 @@ def test_waiting_for_quota_or_budget_is_not_a_failure(store, sent, err):
     assert again.fails == 0 and again.status == "draft" and not sent
 
 
-def test_a_failed_check_holds_it_at_once(store, sent):
+# A working studio never stops and never makes a wrong film (the owner, 11 Nov 2026): a fault is made again, without end.
+
+def test_a_failed_check_is_made_again_never_held_and_never_passed(store, sent):
     p = store.create("a-film", TOPIC, "T")
 
     def run(s, x):
         raise CheckFailed("black screen")
-    assert engine.advance(store, p, fmt(Step("check", run), Step("package", ok))).startswith("held")
+    assert engine.advance(store, p, fmt(Step("check", run), Step("package", ok))).startswith("retry")
     again = store.get("a-film")
-    assert again.status == "held" and "black screen" in again.note and "package" not in again.steps and sent
+    assert again.status != "held" and "black screen" in again.note and "package" not in again.steps
+    assert again.fails == 1 and again.retry_after and not sent
 
 
-def test_a_crash_backs_off_then_holds_after_too_many(store, sent):
+def test_a_fault_goes_back_to_the_step_it_came_from_and_clears_what_that_step_made(store, sent):
+    p = store.create("a-film", TOPIC, "T")
+    wd = store.workdir(p)
+    (wd / "render").mkdir()
+    (wd / "render" / "0000000.mp4").write_bytes(b"old part")
+    (wd / "final.mp4").write_bytes(b"old film")
+    (wd / "script.json").write_text("{}")
+
+    def check(s, x):
+        raise CheckFailed("the picture holds still", redo="shots")
+    f = fmt(Step("script", ok), Step("shots", ok), Step("render", ok, clear=("render", "final.mp4")), Step("check", check))
+    for _ in range(4):
+        engine.advance(store, store.get("a-film"), f)
+    assert list(store.get("a-film").steps) == ["script"]
+    assert not (wd / "render").exists() and not (wd / "final.mp4").exists() and (wd / "script.json").exists()
+
+
+def test_a_crash_is_tried_again_without_end_and_waits_at_most_an_hour(store, sent):
+    from datetime import datetime, timedelta, timezone
     p = store.create("a-film", TOPIC, "T")
 
     def run(s, x):
@@ -80,10 +101,11 @@ def test_a_crash_backs_off_then_holds_after_too_many(store, sent):
     again = store.get("a-film")
     assert again.fails == 1 and again.retry_after and not sent
     assert engine.advance(store, again, f).startswith("waiting")  # the backoff is respected
-    again.retry_after = ""
-    again.fails = engine.MAX_FAILS - 1
-    assert engine.advance(store, again, f).startswith("held")
-    assert store.get("a-film").status == "held" and sent
+    again.retry_after, again.fails = "", 500
+    assert engine.advance(store, again, f).startswith("error")
+    again = store.get("a-film")
+    assert again.status != "held" and not sent
+    assert datetime.fromisoformat(again.retry_after) - datetime.now(timezone.utc) <= timedelta(hours=1, seconds=5)
 
 
 def test_success_clears_old_failures(store, sent):

@@ -4,7 +4,7 @@ name = "Mintmaark"
 youtube_id = "UCdfXWMa4en8joM-on1SIs5g"
 format = "explainer"
 language = "en"
-active = false  # paused 9 Nov 2026: no more films in the stock-footage style until the infographic rebuild
+active = true  # back on 11 Nov 2026: the infographic line makes its own films; a fault is made again, never passed
 google_client = "studio"
 niche = "economics and business explainers"  # fixed: the channel is built for it; the monthly test only watches
 

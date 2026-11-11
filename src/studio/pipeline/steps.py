@@ -7,7 +7,7 @@ from typing import Callable
 
 from studio.packaging import package
 from studio.production import assets, check, render, scenes, thumb, voice
-from studio.publishing import approval
+from studio.publishing import approval, keep
 from studio.writing import evidence, script
 
 
@@ -16,6 +16,7 @@ class Step:
     name: str
     run: Callable
     heavy: bool = False  # needs real CPU: runs only where STUDIO_HEAVY=1, never on the VPS
+    clear: tuple[str, ...] = ()  # what it made that a rerun would reuse; removed when the film goes back to it
 
 
 @dataclass(frozen=True)
@@ -38,12 +39,13 @@ REGISTRY: dict[str, Format] = {
         Step("voice", voice.run),
         Step("shots", scenes.run),  # v2 planner (research, 9 Nov 2026); shots.py keeps the shared helpers
         Step("assets", assets.run),
-        Step("render", render.run, heavy=True),
+        Step("render", render.run, heavy=True, clear=("render", "final.mp4", "reel.html")),  # its drawn parts are reused otherwise
         Step("thumb", thumb.run, heavy=True),  # draws in a browser, like the render
         Step("package", package.run),
         Step("check", check.run, heavy=True),
         Step("upload", approval.upload_private),
         Step("hd", approval.wait_for_hd),  # the owner is asked once YouTube has the HD version
+        Step("keep", keep.run),  # the film goes to the owner's Drive and leaves the server's disk
     )),
 }
 

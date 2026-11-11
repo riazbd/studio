@@ -62,6 +62,23 @@ def test_enough_waiting_for_approval_means_no_new_one(world, store):
     assert planner.plan(world["channel"], NOW) == "enough waiting"
 
 
+def test_a_film_waiting_to_try_again_does_not_stop_the_line(world, store):
+    from datetime import timedelta
+    p = store.create("failing", {**TOPIC, "name": "Failing"}, "T")
+    p.status, p.retry_after = "working", (NOW + timedelta(minutes=30)).isoformat()
+    store.save(p)
+    assert planner.plan(world["channel"], NOW) == "started suez-canal"
+
+
+def test_only_a_few_films_are_made_at_once(world, store):
+    from datetime import timedelta
+    for i in range(planner.MAX_UNFINISHED):
+        p = store.create(f"failing-{i}", {**TOPIC, "name": f"F{i}"}, "T")
+        p.status, p.retry_after = "working", (NOW + timedelta(minutes=30)).isoformat()
+        store.save(p)
+    assert planner.plan(world["channel"], NOW) == "busy"
+
+
 def test_a_held_film_does_not_stop_the_line(world, store):
     p = store.create("stuck", {**TOPIC, "name": "Stuck"}, "T")
     p.status = "held"
@@ -80,7 +97,7 @@ def test_the_clone_test_runs_once_a_month_and_topics_once_a_week(world, store, m
     planner.plan(world["channel"], NOW)
     assert (world["clone"], world["topics"]) == (1, 1)
     jsonio.write(runtime.cfg().data_dir / "discovery" / f"clone_test-{NOW:%Y-%m}.json", {"chosen": "geography"})
-    monkeypatch.setattr(planner, "_busy", lambda s: False)
+    monkeypatch.setattr(planner, "_busy", lambda s, now: False)
     planner.plan(world["channel"], NOW + timedelta(days=1))
     assert (world["clone"], world["topics"]) == (1, 1)
     planner.plan(world["channel"], NOW + timedelta(days=8))

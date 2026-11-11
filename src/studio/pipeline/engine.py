@@ -1,4 +1,8 @@
-"""Moves one production forward by one step. Waiting is not failing: quota and budget just mean try later."""
+"""Moves one production forward by one step. Waiting is not failing: quota and budget just mean try later.
+
+A working studio never stops and never makes a wrong film (the owner, 11 Nov 2026): a fault or a crash is tried again
+without end, after a wait that grows to an hour; a fault from an earlier step sends the film back to that step."""
+import shutil
 from datetime import datetime, timedelta, timezone
 
 from studio.core import runtime
@@ -6,11 +10,11 @@ from studio.core.errors import BudgetWait, CheckFailed, QuotaExhausted
 from studio.core.state import next_step
 from studio.providers import notify
 
-MAX_FAILS = 6  # with backoff this spans about two hours before a person is asked
+LONGEST_WAIT = 3600
 
 
 def backoff_s(fails: int) -> int:
-    return min(3600, 60 * 2 ** fails)
+    return LONGEST_WAIT if fails >= 6 else min(LONGEST_WAIT, 60 * 2 ** fails)
 
 
 def _now() -> datetime:
@@ -35,14 +39,12 @@ def advance(store, p, fmt) -> str:
         store.save(p)
         return f"waiting {label}: {e}"[:300]
     except CheckFailed as e:
-        return _hold(store, p, label, name, str(e))
+        back = e.redo if e.redo in fmt.order and fmt.order.index(e.redo) < fmt.order.index(name) else name
+        _back_to(store, p, fmt, back)
+        _later(store, p, f"{name}: {e}")
+        return f"retry {label} from {back}: {e}"[:300]
     except Exception as e:  # noqa: BLE001 - one video's failure must never stop the channel's other work
-        p.fails += 1
-        p.note = f"{name} failed: {e}"[:300]
-        if p.fails >= MAX_FAILS:
-            return _hold(store, p, label, name, str(e))
-        p.retry_after = (_now() + timedelta(seconds=backoff_s(p.fails))).isoformat(timespec="seconds")
-        store.save(p)
+        _later(store, p, f"{name} failed: {e}")
         return f"error {label} {name}: {e}"[:300]
     p.fails, p.note, p.retry_after = 0, "", ""
     store.mark(p, name, **result)
@@ -58,8 +60,20 @@ def _finish(store, p, label: str) -> str:
     return f"ready {label}"
 
 
-def _hold(store, p, label: str, step: str, why: str) -> str:
-    p.status, p.note = "held", f"{step}: {why}"[:600]
+def _later(store, p, why: str) -> None:
+    p.fails += 1
+    p.note = why[:600]
+    p.retry_after = (_now() + timedelta(seconds=backoff_s(p.fails))).isoformat(timespec="seconds")
+    if p.status == "draft":
+        p.status = "working"
     store.save(p)
-    notify.send(f"Held on {store.channel.name}, {p.id}, at {step}: {why}"[:800])
-    return f"held {label}: {why}"[:300]
+
+
+def _back_to(store, p, fmt, step: str) -> None:
+    """The film goes back to step: it and every later step run again, and what they made that a rerun would reuse goes."""
+    wd = store.workdir(p)
+    for s in fmt.steps[fmt.order.index(step):]:
+        p.steps.pop(s.name, None)
+        for name in s.clear:
+            f = wd / name
+            shutil.rmtree(f, ignore_errors=True) if f.is_dir() else f.unlink(missing_ok=True)

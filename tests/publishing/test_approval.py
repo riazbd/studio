@@ -120,13 +120,14 @@ def test_a_video_waits_until_youtube_has_its_hd_version_before_the_owner_is_aske
     assert approval.wait_for_hd(store, p)["hd"] is True
 
 
-def test_a_processing_failure_holds_the_video_for_a_person(store, sent, monkeypatch):
+def test_a_processing_failure_uploads_the_film_again(store, sent, monkeypatch):
     from studio.core.errors import CheckFailed
     p = packaged(store)
     store.mark(p, "upload", video_id="VID123", at="2026-11-08T20:00:00+00:00")
     monkeypatch.setattr(youtube, "processing", lambda c, v: _state(upload="failed", processing="failed"))
-    with pytest.raises(CheckFailed):
+    with pytest.raises(CheckFailed) as e:
         approval.wait_for_hd(store, p)
+    assert e.value.redo == "upload"
 
 
 def test_after_twelve_hours_without_hd_the_owner_is_asked_anyway(store, sent, monkeypatch):

@@ -10,10 +10,14 @@ from studio.discovery import clone_test, topics
 MAX_WAITING = 4  # films waiting for the owner; more than this and the owner is the bottleneck, not the machine
 TOPICS_EVERY = timedelta(days=7)
 UNFINISHED = ("draft", "working")  # a held film waits for attention without stopping the line
+MAX_UNFINISHED = 3  # films being made at once: one waiting to try again lets the next start, but only so many
 
 
-def _busy(store) -> bool:
-    return any(p.status in UNFINISHED for p in store.all())
+def _busy(store, now) -> bool:
+    """A film waiting to try again after a fault does not stop the line (the owner, 11 Nov 2026)."""
+    unfinished = [p for p in store.all() if p.status in UNFINISHED]
+    trying = [p for p in unfinished if not (p.retry_after and now < datetime.fromisoformat(p.retry_after))]
+    return bool(trying) or len(unfinished) >= MAX_UNFINISHED
 
 
 def _clone_verdict(channel, now):
@@ -39,7 +43,7 @@ def _slug(name: str) -> str:
 def plan(channel, now: datetime | None = None) -> str:
     now = now or datetime.now(timezone.utc)
     store = ProductionStore(channel)
-    if _busy(store):
+    if _busy(store, now):
         return "busy"
     films = store.all()
     if sum(p.status == "ready" for p in films) >= MAX_WAITING:

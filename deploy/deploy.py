@@ -52,9 +52,10 @@ def bundle() -> bytes:
         for f in files:
             if f and (ROOT / f).exists():
                 tar.add(ROOT / f, arcname=f, filter=_safe)
-        secrets = ROOT / "secrets" / "youtube"
-        if secrets.exists():
-            tar.add(secrets, arcname="secrets/youtube", filter=_safe)
+        for name in ("youtube", "drive"):  # the sign-in tokens; the Drive one is the owner's (finished films go there)
+            secrets = ROOT / "secrets" / name
+            if secrets.exists():
+                tar.add(secrets, arcname=f"secrets/{name}", filter=_safe)
     return buf.getvalue()
 
 

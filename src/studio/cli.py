@@ -1,4 +1,4 @@
-"""python -m studio status | channels | run | produce | tick | dash | retry <channel> <film> | pilot <channel> <film> [seconds] | auth <channel> | reports <channel> | topics <channel> | clone-test <channel> | brand <channel>"""
+"""python -m studio status | channels | run | produce | tick | dash | retry <channel> <film> | pilot <channel> <film> [seconds] | auth <channel> | drive-auth | reports <channel> | topics <channel> | clone-test <channel> | brand <channel>"""
 import json
 import sys
 import time
@@ -56,6 +56,10 @@ def main(argv: list[str] | None = None) -> int:
     if cmd == "auth":
         from studio.providers import youtube
         youtube.auth_cli(channels.get(argv[1]))
+        return 0
+    if cmd == "drive-auth":  # once, as the owner: finished films are kept in the owner's Drive
+        from studio.providers import drive
+        drive.auth_cli(channels.all_channels()[0].client_secret)
         return 0
     if cmd == "reports":
         from studio.providers import youtube
