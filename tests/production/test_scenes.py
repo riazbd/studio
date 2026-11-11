@@ -485,3 +485,22 @@ def test_a_person_named_but_never_shown_sends_the_plan_back(store, monkeypatch):
     planner = [a for a in asked if a.startswith("You are the motion designer")]
     assert len(planner) == 2 and "Norman Lamont is named" in planner[1]
     assert any(s.get("entity") == "Norman Lamont" for s in jsonio.read(wd / "shots.json", {})["shots"])
+
+
+def test_a_long_film_is_planned_a_minute_at_a_time(store, monkeypatch):
+    """A 14-minute film planned in one request came back with 6 to 12 scenes a minute, try after try (11 Nov 2026); a
+    minute at a time, like the pilots, the planner keeps the pace. Each request names only its own sentences."""
+    monkeypatch.setattr(scenes, "CHUNK_WORDS", 6)
+    beat = {"place": "London", "beats": [{"sentence": 0, "from": "On", "scene": {"kind": "map", "places": ["London"]}}]}
+    p, wd, asked = _planning(store, monkeypatch, [beat])
+    import contextlib
+    from studio.core.errors import CheckFailed
+    with contextlib.suppress(CheckFailed):  # one beat is no film; what matters here is what each request was given
+        scenes.run(store, p)
+    plans = [a for a in asked if a.startswith("You are the motion designer")]
+    n = len(scenes._flat(SCRIPT))
+    assert len(scenes.spans(SCRIPT)) > 1 and len(plans) >= len(scenes.spans(SCRIPT))
+    for a, (lo, hi) in zip(plans, scenes.spans(SCRIPT)):
+        listed = [int(x.split(":")[0]) for x in a.split("Sentences (number: text [fact ids]):\n")[1].splitlines() if x[:1].isdigit()]
+        assert listed == list(range(lo, hi))
+    assert scenes.spans(SCRIPT)[0][0] == 0 and scenes.spans(SCRIPT)[-1][1] == n

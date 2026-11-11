@@ -623,8 +623,43 @@ PICTURE_LINE = """  {"kind":"picture","picture":"P1"}  (one of the film's photog
 """
 
 
-def prompt_for(script: dict, pack: list[dict], photos: list[dict]) -> str:
-    lines = "\n".join(f'{i}: {s["text"]} [{",".join(s.get("sources", []))}]' for i, s in enumerate(_flat(script)))
+CHUNK_WORDS = 160  # about a minute of narration: what the pilots planned to the pace in one request (11 Nov 2026)
+PART = "(part of a longer film: plan beats for these sentences only, by their numbers)"
+
+
+def spans(script: dict) -> list[tuple[int, int]]:
+    """The film's sentences in runs of about a minute, each planned on its own: a whole 14-minute film asked at once came
+    back with half the scenes it needs, try after try (11 Nov 2026). A short last run joins the one before."""
+    sents, out, lo, n = _flat(script), [], 0, 0
+    for i, x in enumerate(sents):
+        n += len(x["text"].split())
+        if n >= CHUNK_WORDS:
+            out.append((lo, i + 1))
+            lo, n = i + 1, 0
+    if lo < len(sents):
+        if out and n < CHUNK_WORDS / 3:
+            out[-1] = (out[-1][0], len(sents))
+        else:
+            out.append((lo, len(sents)))
+    return out
+
+
+def _in_span(problem: str, t0: float, t1: float) -> bool:
+    """Whether a broken rule is about this stretch of the film; a rule about the whole film is about every stretch."""
+    m = re.search(r"minute (\d+)", problem)
+    if m:
+        k = int(m.group(1))
+        return 60 * (k - 1) < t1 and t0 < 60 * k
+    m = re.search(r" at (\d+(?:\.\d+)?)s", problem)
+    return t0 <= float(m.group(1)) < t1 if m else True
+
+
+def prompt_for(script: dict, pack: list[dict], photos: list[dict], span: tuple[int, int] | None = None) -> str:
+    sents = _flat(script)
+    lo, hi = span or (0, len(sents))
+    lines = "\n".join(f'{i}: {sents[i]["text"]} [{",".join(sents[i].get("sources", []))}]' for i in range(lo, hi))
+    if (lo, hi) != (0, len(sents)):
+        lines = PART + "\n" + lines
     facts = "\n".join(f'{e["id"]}: {e["quote"]}' for e in pack)
     shown = "\n".join(f'{x["id"]}: {x["caption"]}' for x in photos)
     return PROMPT.format(facts=facts, lines=lines, actions=", ".join(kinds.ACTIONS), icons=", ".join(icons.NAMES),
@@ -640,24 +675,34 @@ def run(store, p) -> dict:
     if not script or not pack or not voice:
         raise CheckFailed("the script, evidence or word timing is missing")
     shown = pictures.run(store, p)
-    prompt = prompt_for(script, pack, shown)
     fill = filler(script, pack, voice["words"], voice["seconds"], shown)
-    ask, reply, planned = prompt, {}, []
+    times = sentence_times(script, voice["words"], voice["seconds"])
+    parts = spans(script)
+    base = [prompt_for(script, pack, shown, span) for span in parts]
+    asks, got, again, place, planned = list(base), [{} for _ in parts], set(range(len(parts))), "", []
     for _ in range(TRIES):
-        reply = llm.complete(ask, json_schema={}, temperature=0.4, models=MODELS)
-        reply = reply if isinstance(reply, dict) else {}
+        for i in sorted(again):  # a minute at a time; on a re-ask only the minutes that broke a rule
+            r = llm.complete(asks[i], json_schema={}, temperature=0.4, models=MODELS)
+            got[i] = r if isinstance(r, dict) else {}
+        place = next((str(g["place"]) for g in got if g.get("place")), "")
+        reply = {"place": place, "beats": [b for g in got for b in (g.get("beats") or [])]}
         planned, wrong = judged(build(reply, script, pack, voice["words"], voice["seconds"], shown), pack, script)
-        planned = faces_after(planned, script, voice["words"], voice["seconds"], str(reply.get("place") or ""))  # in each try: what it drops can break the rules
-        broke = variety.problems(variety.fix(planned, str(reply.get("place") or ""), fill), voice["seconds"]) + unshown(planned, script, voice["words"], voice["seconds"])
+        planned = faces_after(planned, script, voice["words"], voice["seconds"], place)  # in each try: what it drops can break the rules
+        broke = variety.problems(variety.fix(planned, place, fill), voice["seconds"]) + unshown(planned, script, voice["words"], voice["seconds"])
         if not broke:
             break
-        ask = prompt + "\n\nYour last plan broke these rules; plan again and fix every one:\n- " + "\n- ".join(
-            broke + [f'"{w}" is not what the facts say: do not show it' for w in wrong])
-    planned = variety.settle(planned, voice["seconds"], str(reply.get("place") or ""), fill)
-    times = sentence_times(script, voice["words"], voice["seconds"])
+        untrue = [f'"{w}" is not what the facts say: do not show it' for w in wrong]
+        again = set()
+        for i, (lo, hi) in enumerate(parts):
+            t0, t1 = times[lo][0], times[hi][0] if hi < len(times) else voice["seconds"]
+            mine = [b for b in broke if _in_span(b, t0, t1)]
+            if mine:
+                again.add(i)
+                asks[i] = base[i] + "\n\nYour last plan broke these rules; plan again and fix every one:\n- " + "\n- ".join(mine + untrue)
+    planned = variety.settle(planned, voice["seconds"], place, fill)
     before = jsonio.read(wd / "shots.json", {}) or {}
     chosen = before.get("look") or look.choose(look.past_looks(store, p), p.id)  # a re-plan keeps the film's look
-    jsonio.write(wd / "shots.json", {"seconds": voice["seconds"], "chapters": chapter_starts(script, times), "place": str(reply.get("place") or ""),
+    jsonio.write(wd / "shots.json", {"seconds": voice["seconds"], "chapters": chapter_starts(script, times), "place": place,
                                      "look": chosen, "shots": planned})
     count = {}  # not "kinds": that name is the module, and shadowing it broke every real run
     for s in planned:
