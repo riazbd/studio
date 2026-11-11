@@ -300,17 +300,21 @@ function icon(name,parent,size,cls){const d=el('div','icon'+(cls?' '+cls:''),par
 // the width of the text itself, not of its box: a fixed-width box always looked too wide
 function textW(e){const r=document.createRange();r.selectNodeContents(e);return r.getBoundingClientRect().width}
 function fitW(e,maxW,px,minPx){e.style.fontSize=px+'px';while(textW(e)>maxW+.5&&px>minPx){px-=2;e.style.fontSize=px+'px'}
-  if(textW(e)>maxW+.5)throw new Error('text does not fit: '+e.textContent.slice(0,50));return px}
+  return textW(e)>maxW+.5?squeeze(e,()=>textW(e)<=maxW+.5,px,minPx):px}
 // a name or date too long for one line wraps to at most n lines first (review, 10 Nov 2026: "International Monetary
 // Fund" stopped the render in the modern type)
 function lineCount(e){const r=document.createRange();r.selectNodeContents(e);return new Set([...r.getClientRects()].filter(x=>x.width>0).map(x=>Math.round(x.top))).size}
+// text too long for its place at its smallest size never stops the film (BlackRock, 11 Nov 2026): it goes a little
+// smaller, then loses whole words from its end, an ellipsis showing the cut
+function squeeze(e,ok,px,minPx){const floor=Math.max(12,Math.round(minPx*.75));while(!ok()&&px>floor){px-=2;e.style.fontSize=px+'px'}
+  const words=e.textContent.split(' ');while(!ok()&&words.length>1){words.pop();e.textContent=words.join(' ').replace(/[,;:.\u2014-]+$/,'')+'\u2026'}return px}
 function fitN(e,maxW,n,px,minPx){e.style.whiteSpace='normal';e.style.maxWidth=maxW+'px';const ok=()=>textW(e)<=maxW+.5&&lineCount(e)<=n;
   e.style.fontSize=px+'px';while(!ok()&&px>minPx){px-=2;e.style.fontSize=px+'px'}
-  if(!ok())throw new Error('text does not fit: '+e.textContent.slice(0,50));return px}
+  return ok()?px:squeeze(e,ok,px,minPx)}
 // every name of one scene at the size the longest needs: one tiny name beside large ones read as a mistake
 function fitAll(es,maxW,n,px,minPx){if(!es.length)return px;const size=Math.min(...es.map(e=>fitN(e,maxW,n,px,minPx)));es.forEach(e=>fitN(e,maxW,n,size,size));return size}
 function fitH(e,maxH,px,minPx){e.style.fontSize=px+'px';while(e.scrollHeight>maxH+.5&&px>minPx){px-=2;e.style.fontSize=px+'px'}
-  if(e.scrollHeight>maxH+.5)throw new Error('text does not fit: '+e.textContent.slice(0,50));return px}
+  return e.scrollHeight>maxH+.5?squeeze(e,()=>e.scrollHeight<=maxH+.5,px,minPx):px}
 const counted=(v,t,at,dur=1.1)=>Math.abs(v)<10?v:v*EIN(clamp((t-at)/dur));
 function lay(s){return (s.layout||0)%3}
 function mid(e){const r=e.getBoundingClientRect();return[r.left+r.width/2,r.top+r.height/2]}
@@ -496,7 +500,9 @@ window.seek=async t=>{
     if(!on){if(c.e.style.display!=='none'){c.e.style.display='none';if(t>=s.end+c.tail)c.imgs.forEach(([im])=>im.removeAttribute('src'))}continue}
     c.e.style.display='block';
     for(const[im,src]of c.imgs)if(!im.getAttribute('src')){im.src=src;await im.decode()}
-    if(c.frame)await c.frame(t);c.e.style.opacity=i&&s.dissolve?ease(ramp(t,s.start,DISSOLVE)):1;c.update(V3.has(s.kind)?t+LEAD:t);camera(c,t);c.ov.forEach(f=>f(t))}
+    if(c.frame)await c.frame(t);c.e.style.opacity=i&&s.dissolve?ease(ramp(t,s.start,DISSOLVE)):1;
+    // a scene that fails to draw keeps its last frame, and every other part of the picture still draws
+    try{c.update(V3.has(s.kind)?t+LEAD:t)}catch(err){console.warn(err)}try{camera(c,t)}catch(err){console.warn(err)}c.ov.forEach(f=>{try{f(t)}catch(err){console.warn(err)}})}
   document.getElementById('black').style.opacity=ease(ramp(t,DUR+.1,.6));
 };
 </script></body></html>

@@ -481,3 +481,11 @@ def test_text_moves_smoothly_from_frame_to_frame(page, tmp_path, kind):
     jerk = np.diff(moves, axis=0)
     # the tremble the owner saw measured 0.37-0.47 px; a portrait's label measures up to 0.19 px now and then, unseen
     assert jerk[:, 0].std() < .25 and jerk[:, 1].std() < .1, jerk.std(axis=0)
+
+
+def test_a_title_too_long_for_its_card_is_drawn_never_a_stopped_film(page):
+    """BlackRock, 11 Nov 2026: a 90-character question did not fit its card, the page threw, and the render failed."""
+    long = "How did one asset manager grow to control more wealth than most countries on the planet earn in a decade together"
+    at = page([{"kind": "title", "text": long, "start": 0, "end": 6, "layout": 0, "overlays": []}])
+    assert at(5.9, INSIDE) == []
+    assert at(5.9, "document.querySelector('.ask').textContent.length") > 20

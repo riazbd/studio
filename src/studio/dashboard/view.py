@@ -228,7 +228,7 @@ def _approval(store, p) -> str:
     else:
         player = '<div class="novideo">ভিডিও ফাইল এই সার্ভারে নেই</div>'
     error = f'<p class="alert">{esc(p.note)}</p>' if p.note else ""
-    secs = p.steps.get("check", {}).get("seconds")
+    secs = p.steps.get("check", {}).get("seconds") or p.steps.get("voice", {}).get("seconds")
     length = f'<span class="muted num">{_clock(secs)}</span>' if secs else ""
     why = f'<p class="sub">{esc(p.topic["why"])}</p>' if p.topic.get("why") else ""
     return f"""<div class="approve"><div class="screen">{player}</div><div class="decide">

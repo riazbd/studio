@@ -1,12 +1,11 @@
 """A format is an ordered list of steps. A step takes (store, production) and returns what it wants remembered.
 
-Steps that are not built yet are simply absent. The check step finds no film and holds the video, so an unfinished
-format fails closed: nothing reaches the upload."""
+Each step builds what it makes to its rules; no step after it refuses it (the owner, 11 Nov 2026)."""
 from dataclasses import dataclass
 from typing import Callable
 
 from studio.packaging import package
-from studio.production import assets, check, render, scenes, thumb, voice
+from studio.production import assets, render, scenes, thumb, voice
 from studio.publishing import approval, keep
 from studio.writing import evidence, script
 
@@ -42,7 +41,8 @@ REGISTRY: dict[str, Format] = {
         Step("render", render.run, heavy=True, clear=("render", "final.mp4", "reel.html")),  # its drawn parts are reused otherwise
         Step("thumb", thumb.run, heavy=True),  # draws in a browser, like the render
         Step("package", package.run),
-        Step("check", check.run, heavy=True),
+        # no "check" step (11 Nov 2026): what it measured is built in: each voice take is heard when it is made, the
+        # sound is levelled by the render, the pace is the plan's; it only heard the whole film again on Gemini's quota
         Step("upload", approval.upload_private),
         Step("hd", approval.wait_for_hd),  # the owner is asked once YouTube has the HD version
         Step("keep", keep.run),  # the film goes to the owner's Drive and leaves the server's disk
