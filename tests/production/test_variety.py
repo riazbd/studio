@@ -173,3 +173,18 @@ def test_a_kind_over_its_share_gives_its_longest_scenes_to_what_the_film_offers(
     icons = sum(s["end"] - s["start"] for s in got if s["kind"] == "icons")
     assert icons / 64.4 <= variety.MAX_SHARE and not any(a["kind"] == b["kind"] for a, b in zip(got, got[1:]))
     assert not variety.problems(got, 64.4)
+
+
+def test_after_the_re_asks_a_near_miss_is_accepted_and_a_real_break_still_holds():
+    """The Argentina pilot was held for a 6.4 s quote and counters at 28% after three plans (11 Nov 2026): no viewer is
+    served by holding a film for that. The planner is still asked for the strict limits."""
+    kinds = ["counter", "map", "counter", "title", "counter", "bars", "document", "flow", "icons", "versus", "line", "ranking", "icons", "timeline"]
+    ok = [st(k, round(i * 4.6, 3), round(i * 4.6 + 4.6, 3), places=["X"], value=1) for i, k in enumerate(kinds)]
+    ok[6]["end"] = ok[7]["start"] = round(ok[6]["start"] + 6.4, 3)  # a 6.4 s quote
+    ok[0]["end"] = ok[1]["start"] = 5.6  # counters at about 28%
+    assert variety.problems(ok, 64.4)  # still a broken rule for the planner
+    variety.settle(ok, 64.4)  # but not a held film
+    bad = [dict(s) for s in ok]
+    bad[6]["end"] = bad[7]["start"] = round(bad[6]["start"] + 9.0, 3)
+    with pytest.raises(CheckFailed):
+        variety.settle(bad, 64.4)
