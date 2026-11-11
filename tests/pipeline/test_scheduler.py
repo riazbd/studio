@@ -81,3 +81,14 @@ def test_a_film_waiting_to_try_again_lets_the_next_film_work(rt, monkeypatch):
     store.save(a)
     store.create("b-film", TOPIC)
     assert scheduler.run_once().startswith("did") and done == ["b-film"]
+
+
+def test_a_new_version_tries_every_faulted_film_again_at_once(rt, monkeypatch):
+    """A deploy may hold the fix: the films waiting out a fault try at once instead of an hour later (11 Nov 2026)."""
+    from datetime import datetime, timedelta, timezone
+    a = production(rt, "one", "a-film")
+    store = ProductionStore(channels.get("one"))
+    a.status, a.fails, a.note, a.retry_after = "working", 8, "shots: x", (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+    store.save(a)
+    scheduler.fresh_start()
+    assert store.get("a-film").retry_after == "" and store.get("a-film").fails == 8

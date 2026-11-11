@@ -98,3 +98,22 @@ def test_the_system_page_shows_the_free_credit_left_and_the_last_decision(store)
     _tick(store.channel.slug, "waiting: YouTube channels quota is used up for today")
     text = view.page(NOW, {"p": "system"})
     assert "Modal" in text and "Cloudflare" in text and "YouTube channels quota is used up" in text
+
+
+def test_a_fault_reads_as_one_short_line_with_its_details_folded_away(store):
+    """The owner saw walls of rule text and took the studio for broken (11 Nov 2026)."""
+    p = store.create("suez-canal", TOPIC, "Suez Canal")
+    p.status, p.note, p.retry_after = "working", "shots: the shot plan breaks the variety rules: " + "minute 2 has 12 scenes; " * 20, "2026-11-08T08:30:00+00:00"
+    store.save(p)
+    text = view.page(NOW, {"p": "production"})
+    assert "<details" in text and "দৃশ্য পরিকল্পনা" in text and "১৪:৩০" in text
+    summary = text.split("<summary>")[1].split("</summary>")[0]
+    assert "minute" not in summary
+
+
+def test_a_film_trying_again_says_so_plainly(store):
+    p = store.create("suez-canal", TOPIC, "Suez Canal")
+    p.status, p.note = "working", "trying again (last time: shots: the shot plan breaks the variety rules: x)"
+    store.save(p)
+    summary = view.page(NOW, {"p": "production"}).split("<summary>")[1].split("</summary>")[0]
+    assert "আবার চেষ্টা চলছে" in summary

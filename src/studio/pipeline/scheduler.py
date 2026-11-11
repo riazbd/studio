@@ -9,6 +9,16 @@ def _state_path():
     return runtime.cfg().data_dir / "scheduler.json"
 
 
+def fresh_start() -> None:
+    """A new version may hold the fix: every film waiting out a fault tries again at once (11 Nov 2026)."""
+    for ch in channels.all_channels():
+        store = ProductionStore(ch)
+        for p in store.all():
+            if p.status in ("draft", "working") and p.retry_after:
+                p.retry_after = ""
+                store.save(p)
+
+
 def run_once() -> str:
     active = [c for c in channels.all_channels() if c.active]
     if not active:

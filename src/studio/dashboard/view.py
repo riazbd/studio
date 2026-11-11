@@ -79,14 +79,27 @@ def _order(p) -> list[str]:
 # ---- what the machine is doing --------------------------------------------------------------------------------------
 
 
+def _fault(p, now) -> str:
+    """One short line, the rule text folded away: walls of it made a studio that was fixing itself look broken (11 Nov 2026)."""
+    raw = p.note.removeprefix("trying again (last time: ")
+    step = STEP_NAMES.get(raw.split(":", 1)[0].split(" ", 1)[0], "একটা ধাপ")
+    if p.note.startswith("trying again"):
+        line = f"{step}: আগের চেষ্টা নিয়ম পূরণ করেনি, আবার চেষ্টা চলছে"
+    elif p.note.startswith("waiting"):
+        line = "ফ্রি সীমার জন্য অপেক্ষা"
+    else:
+        line = f"{step}: নিয়ম পূরণ হয়নি, নিজে আবার বানাবে" + (f" · আবার চেষ্টা {when(p.retry_after, now)}" if p.retry_after else "")
+    return f'<details class="alert"><summary>{esc(line)}</summary><p class="small">{esc(p.note)}</p></details>'
+
+
 def state(plan: str | None, making: list) -> tuple[str, str]:
     """(tone, a few words) for the top bar."""
     if making:
         p = making[0]
         if p.note.startswith("waiting"):
             return "amber", "থেমে আছে: ফ্রি সীমা"
-        if p.note:
-            return "red", "একটা ধাপে সমস্যা"
+        if p.note and not p.note.startswith("trying again"):
+            return "amber", "একটা ধাপ নিজে আবার বানাচ্ছে"
         step = next((s for s in _order(p) if s not in p.steps), None)
         return "green", f"চলছে: {STEP_NAMES.get(step, step)}" if step else "চলছে"
     if plan is None:
@@ -173,10 +186,7 @@ def _film(store, p, now: datetime, full: bool) -> str:
         info = detail(name, p.steps[name]) if name in p.steps else ("চলছে" if cls == "now" else "")
         cells.append(f'<li class="step {cls}"><span class="n">{bn(n)}</span><b>{STEP_NAMES.get(name, name)}</b><small>{esc(info)}</small></li>')
     got = progress(current, store.workdir(p)) if current else None
-    note = ""
-    if p.note:
-        again = f" আবার চেষ্টা {when(p.retry_after, now)}" if p.retry_after else ""
-        note = f'<p class="alert">{esc(p.note)}<b>{esc(again)}</b></p>'
+    note = _fault(p, now) if p.note else ""
     meta = f'ধাপ {bn(done)}/{bn(len(order))}' + (f' · শুরু {when(p.created, now)}' if p.created else "")
     why = f'<p class="sub">{esc(p.topic.get("why", ""))}</p>' if full and p.topic.get("why") else ""
     strip = f'<ol class="strip">{"".join(cells)}</ol>' if full else ""
@@ -464,6 +474,8 @@ a{color:var(--blue);text-decoration:none}a:hover{text-decoration:underline}
 .meter.thin{height:3px;margin-top:5px;min-width:60px}.meter.thin span{background:var(--brand)}
 .alert{margin:12px 0 0;padding:9px 12px;border-radius:8px;background:var(--red-bg);color:var(--red);font-size:13px;overflow-wrap:anywhere}
 .alert b{font-weight:600;margin-left:6px}
+details.alert summary{cursor:pointer;font-weight:600}
+details.alert p{margin:8px 0 0}
 .row{padding:12px 20px}.row+.row{border-top:1px solid var(--line2)}
 .row.held{display:flex;gap:16px;align-items:flex-start;justify-content:space-between}.row.held form{flex:none;margin-top:2px}
 .table-wrap{overflow-x:auto}

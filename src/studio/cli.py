@@ -26,6 +26,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if cmd in ("run", "produce"):
         from studio.pipeline import scheduler
+        if cmd == "produce":
+            scheduler.fresh_start()  # it starts after a deploy: the new version may hold the fix
         while True:
             out = scheduler.run_once()
             print(datetime.now(timezone.utc).strftime("%H:%M:%S"), out, flush=True)
