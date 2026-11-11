@@ -4,6 +4,7 @@ ways, so the picture is now drawn from the film's own facts (kinds.py), except p
 
 A model proposes beats: a scene plus overlays pinned to the words they name. Code checks every scene against the facts,
 times every beat, overlay and timed part from the voice's own word timings, and applies the rules the pilots taught."""
+import hashlib
 import re
 from concurrent.futures import ThreadPoolExecutor
 from difflib import SequenceMatcher
@@ -18,7 +19,7 @@ from studio.core.timing import sentence_times
 from studio.providers import llm
 
 MODELS = ("gemini-3.6-flash", "gemini-3.8-flash", "gemini-3.5-flash-lite")  # 3.6 first: 3.8 is often 503 and writes less
-TRIES = 3  # the plan, then two re-asks naming the variety rules it broke
+TRIES = 1  # each minute asked once, and code builds the plan to the rules: re-asks cost quota and never converged (11 Nov 2026)
 OVERLAYS = ("label", "chart", "counter", "headline")
 MIN_STATE, LONG_STATE, MAX_GAP = 2.5, 5.0, 4.0  # the pilots changed 7.7 and 10.5 times a minute; the measured channels 13-15
 PHOTOS = ("portrait", "picture")  # a long photograph is cut in two; drawn scenes animate through their length
@@ -170,7 +171,33 @@ def _faces(states: list[dict], people: list[str], per: list[list[str]], times: l
                 break  # already shown
             if s and _face_on(states, s, at, person, place):
                 break
+        else:
+            _face_forced(states, said, person, place)
     return states
+
+
+def _face_forced(states: list[dict], said: list[float], person: str, place: str) -> None:
+    """Where no cut fitted, the face anyway, on the first time the name is said: the scene there keeps its time up to
+    the name (all of it, when the name comes in its first MIN_STATE). Code shows everyone the story names; the planner
+    is never asked again for it (the owner, 11 Nov 2026)."""
+    for at in said:
+        s = next((x for x in states if x["start"] <= at < x["end"]), None)
+        if s is None or s.get("kind") == "portrait":
+            continue
+        k = states.index(s)
+        nxt = states[k + 1] if k + 1 < len(states) else None
+        cut = at if at - s["start"] >= MIN_STATE else s["start"]  # never more than MIN_STATE before the name
+        end = s["end"]
+        if end - cut < MIN_STATE:  # named near the scene's end: the face runs on into the next scene's first seconds
+            if not nxt or nxt.get("kind") == "portrait" or nxt["end"] - (cut + MIN_STATE) < MIN_STATE:
+                continue
+            end = round(cut + MIN_STATE, 3)
+            states[k + 1] = {**nxt, "start": end, "dissolve": False}
+        face = {"kind": "portrait", "entity": person, "place": place, "pan": s.get("pan", 1), "words": [], "start": cut, "end": end,
+                "dissolve": s.get("dissolve", False) if cut == s["start"] else False, "overlays": [o for o in s.get("overlays") or [] if o["at"] >= cut]}
+        before = {**s, "end": cut, "overlays": [o for o in s.get("overlays") or [] if o["at"] < cut]}
+        states[k:k + 1] = ([variety.inside(before)] if cut > s["start"] else []) + [face]
+        return
 
 
 def _face_on(states: list[dict], s: dict, at: float, person: str, place: str) -> bool:
@@ -528,7 +555,7 @@ def true_words(planned: list[dict], pack: list[dict], script: dict) -> list[dict
     return judged(planned, pack, script)[0]
 
 
-def judged(planned: list[dict], pack: list[dict], script: dict) -> tuple[list[dict], list[str]]:
+def judged(planned: list[dict], pack: list[dict], script: dict, folder=None) -> tuple[list[dict], list[str]]:
     """Every claim a drawn scene shows, judged against the facts and the narration; what they do not support is taken
     off the screen, and named. A lab pilot showed "$24 billion RESERVES REMAINING" where its fact says the Bank sold
     $24 billion: numbers were checked against their facts, the words around them were not (12 Nov 2026). No judge, no
@@ -538,7 +565,8 @@ def judged(planned: list[dict], pack: list[dict], script: dict) -> tuple[list[di
         return planned, []
     said = " ".join(x["text"] for x in _flat(script))
     facts = "\n".join(f'{e["id"]}: {e["quote"]}' for e in pack)
-    reply = llm.complete(TRUTH.format(facts=facts, said=said, items="\n".join(f"{a}: {b}" for a, b in items)), json_schema={}, temperature=0.0, models=TRUTH_MODELS)
+    ask = TRUTH.format(facts=facts, said=said, items="\n".join(f"{a}: {b}" for a, b in items))
+    reply = _kept(folder, ask, lambda: llm.complete(ask, json_schema={}, temperature=0.0, models=TRUTH_MODELS))
     if not isinstance(reply, dict) or not isinstance(reply.get("unsupported", []), list):
         raise LLMError("the words judge gave no answer")
     bad = _ids(reply.get("unsupported") or [], [a for a, _ in items])
@@ -569,7 +597,7 @@ def judged(planned: list[dict], pack: list[dict], script: dict) -> tuple[list[di
 
 
 FILL_WORD = 4  # letters at least, for a caption's word to name what is said ("the", "of" name nothing)
-SAID_WORDS = 4  # words at least of the narration on a card of its own words
+SAID_WORDS = 4  # words of the narration in a row that no card shows: it would repeat what is heard (redundancy)
 MARK_WORDS = 3  # words at least that a source and the narration share, to mark in the source
 
 
@@ -589,8 +617,9 @@ def _shared(sentence: str, quote: str) -> str:
 def filler(script: dict, pack: list[dict], words: list[dict], seconds: float, photos: list[dict] = ()):
     """What the second part of a long hold shows (variety._split), from what the film has for those seconds: first one
     of its photographs not yet shown whose caption names something said then; else the source the narration cites
-    then, its shared words marked, never within HEADLINE_EVERY of another document or headline; else None (the map of
-    the story's place is variety's own last resort). The lab pilot of 10 Nov 2026 was held on a 12.9 s counter."""
+    then, its shared words marked, never within HEADLINE_EVERY of another document or headline; else the number (from
+    its source) or name said then, as a card of its own; else None (the map of the story's place is variety's own last
+    resort). The lab pilot of 10 Nov 2026 was held on a 12.9 s counter."""
     sentences = _flat(script)
     per, times = _token_times(script, words, seconds)
     facts = {e["id"]: e for e in pack}
@@ -616,25 +645,136 @@ def filler(script: dict, pack: list[dict], words: list[dict], seconds: float, ph
                     mark = _shared(sentences[i]["text"], fact["quote"]) if fact else ""
                     if mark:
                         return {"kind": "document", "fact": fid, "mark": mark, "quote": kinds.quote_window(fact["quote"], mark), "source": fact.get("source", "")}
-        return said(a, span)
+        return key(a, b, around)
 
-    def said(a: float, span: list[int]) -> dict | None:
-        """The narrator's own words for these seconds, on screen: always there and always true. In a sparse minute
-        every photograph was used and the documents were too near each other, and every full film failed (11 Nov 2026)."""
-        if not span:
+    cards = _key_cards(script, pack, per, times)
+
+    def key(a: float, b: float, around: list[dict]) -> dict | None:
+        """The number (from its source) or the name said in these seconds, as a card of its own; never more than
+        KEY_PER_MINUTE a minute, nor the same one again within KEY_AGAIN."""
+        minute = int(a // 60)
+        if sum(1 for x in around if x.get("key") and int(x.get("start", 0) // 60) == minute) >= KEY_PER_MINUTE:
             return None
-        i = span[0]
-        words = sentences[i]["text"].split()
-        at = min(max((a - times[i][0]) / max(ends[i] - times[i][0], 1e-6), 0.0), 1.0)
-        k = min(int(at * len(words)), max(len(words) - SAID_WORDS, 0))
-        out = []
-        for w in words[k:]:
-            if len(" ".join(out + [w])) > kinds.TITLE:
-                break
-            out.append(w)
-        text = " ".join(out).rstrip(",;:—-")
-        return {"kind": "title", "text": text} if text else None
+        recent = {w for x in around if (x.get("key") or x.get("kind") == "portrait") and abs(x.get("start", 0) - a) < KEY_AGAIN
+                  for w in str(x.get("text") or x.get("number") or x.get("entity") or "").lower().split()}  # never a name card beside its face
+        for c in sorted((c for c in cards if a - 0.5 <= c[1] < b), key=lambda c: (c[0], abs(c[1] - a))):
+            card = c[2]
+            if not {w for w in str(card.get("text") or card.get("number")).lower().split() if len(w) >= 3} & recent:
+                return dict(card)
+        return None
     return fill
+
+
+KEY_PER_MINUTE = 3  # cards of a number or a name said, in any one minute: more read as a slideshow of words
+KEY_AGAIN = 30.0  # seconds before a card may name the same thing again
+LINKS = {"of", "de", "von", "van", "la", "le", "du", "al"}  # "Bank of England" is one name
+STOP = {"a", "an", "the", "of", "and", "or", "to", "in", "on", "at", "by", "for", "with", "than", "about", "from", "as", "that", "but"}
+STOP |= {"approximately", "around", "nearly", "almost", "roughly", "some", "over", "under", "versus", "vs", "compared", "while", "when", "which", "who", "per", "its", "their", "his", "her", "is", "was", "were", "are", "had", "has"}
+DANGLE = {"time", "times", "year", "years", "that", "this", "more", "less", "than"}  # a label of only these counts nothing
+PUNCT = ".,;:!?\"'()“”‘’"
+
+
+def _bare(word: str) -> str:
+    return re.sub(r"['’]s$", "", word.strip(PUNCT))
+
+
+def _capital(word: str) -> bool:
+    """A word of a name: capitalised letters, never a sum ("HK$269") nor a month."""
+    return bool(re.fullmatch(r"[A-Z][A-Za-z'.\-]*", word)) and not MONTH.match(word)
+
+
+STARTERS = {"but", "and", "the", "in", "on", "by", "this", "that", "it", "when", "so", "yet", "then", "now", "after", "before",
+            "for", "with", "as", "his", "her", "its", "their", "today", "still", "even", "while", "because", "if", "although",
+            "there", "here", "what", "why", "how", "a", "an", "at", "from", "to", "of", "we", "you", "they", "he", "she", "i",
+            "one", "every", "each", "most", "many", "some", "all", "no", "not", "only", "just", "also", "during", "since",
+            "until", "within", "without", "over", "under", "between", "these", "those", "instead", "meanwhile", "worse", "by"}
+DEMONYM = re.compile(r".*(ese|ian|ish|ean|ans)$")  # "Chinese", "European": a kind of thing, not its name
+
+
+def _key_cards(script: dict, pack: list[dict], per: list[list[str]], times: list[list[float]]) -> list[tuple[int, float, dict]]:
+    """(priority, time, card) of each number and name the narrator says: a number its sentence's own source holds, as a
+    counter with the words that say what it counts; a date as a card; a name as a card. A sentence's first word is a
+    name only where the film also writes it capitalised mid-sentence ("BlackRock", never "But")."""
+    facts = {e["id"]: e for e in pack}
+    out = []
+    for at, text, style in _spoken(script, per, times):
+        if style == "date":
+            out.append((1, at, {"kind": "title", "text": text, "key": True}))
+    flat = _flat(script)
+    for si, s in enumerate(flat):
+        raw = s["text"].split()
+        if len(raw) != len(per[si]):
+            continue
+        for at, text, style in _spoken({"chapters": [{"sentences": [s]}]}, [per[si]], [times[si]]):
+            if style == "date":
+                continue
+            quotes = [facts[f]["quote"] for f in s.get("sources") or [] if f in facts]
+            if text.split()[-1].lower() == "per":
+                continue  # "$816 per" says half of what it means
+            fid = next((f for f in s.get("sources") or [] if f in facts and all(p in facts[f]["quote"] for p in text.split())), None)
+            value, unit = kinds.number(text)
+            label = _count_label(raw, times[si].index(at), len(text.split()))
+            if fid and quotes and value is not None and label:
+                out.append((0, at, {"kind": "counter", "number": text, "value": value, "unit": unit, "label": label, "facts": [fid], "key": True}))
+    mid = {_bare(w) for s in flat for w in s["text"].split()[1:] if _capital(_bare(w))}
+    lower = {w.strip(PUNCT).lower() for t in [s["text"] for s in flat] + [e.get("quote", "") for e in pack] for w in t.split() if w.strip(PUNCT)[:1].islower()}
+    for si, s in enumerate(flat):
+        raw = s["text"].split()
+        if len(raw) != len(per[si]):
+            continue
+        j = 0
+        while j < len(raw):
+            w = _bare(raw[j])
+            starts = j == 0 and w not in mid and (w.lower() in STARTERS or len(raw) < 2 or not _capital(_bare(raw[1])))
+            if not _capital(w) or starts:
+                j += 1
+                continue
+            k, run = j, []
+            while k < len(raw):
+                w = _bare(raw[k])
+                nxt = _bare(raw[k + 1]) if k + 1 < len(raw) else ""
+                if _capital(w) or (run and re.fullmatch(r"[A-Z]?[0-9]{1,3}", w)):  # "Tesla Model 3", "B01"
+                    run.append(w)
+                elif w.lower() in LINKS and run and _capital(nxt):
+                    run.append(w)
+                else:
+                    break
+                k += 1
+                if raw[k - 1][-1:] in ".,;:!?)":
+                    break
+            text = " ".join(run)
+            one = len(run) == 1 and (run[0].lower() in lower or DEMONYM.match(run[0]) or (j == 0 and not run[0].isupper()))  # "Battery", "Chinese", a sentence's "Stock market": not a name
+            if run and not one and len(text.replace(" ", "")) >= 4 and len(text) <= kinds.NAME:
+                out.append((2, times[si][j], {"kind": "title", "text": text, "key": True}))
+            j = max(k, j + 1)
+    return out
+
+
+def _count_label(raw: list[str], j: int, n: int) -> str:
+    """What a number said at raw[j:j+n] counts: the words after it in its clause ("$1 billion" "in profit"), else the
+    words before it ("Britain's interest rate" "12%"); at most four words and kinds.NOTE characters, or ""."""
+    def tidy(ws: list[str]) -> str:
+        ws = [w.strip(PUNCT) for w in ws]
+        while ws and ws[-1].lower() in STOP:
+            ws.pop()
+        while ws and ws[0].lower() in STOP - {"in", "of", "for", "before", "after"}:
+            ws.pop(0)
+        text = " ".join(ws)
+        if any(c.isdigit() for c in text):
+            return ""  # "10%" labelled "70% refill" names another number
+        return text if len(ws) >= 2 and any(len(w) >= 4 and w.isalpha() and w.lower() not in DANGLE for w in ws) and len(text) <= kinds.NOTE else ""
+    after = []
+    if raw[j + n - 1][-1:] not in ".,;:!?)":
+        for w in raw[j + n:j + n + 4]:
+            after.append(w)
+            if w[-1:] in ".,;:!?)":
+                break
+    before = []
+    for w in reversed(raw[max(0, j - 4):j]):
+        if w[-1:] in ".,;:!?)":
+            break
+        before.insert(0, w)
+    return tidy(after) or tidy(before)
 
 
 PICTURE_LINE = """  {"kind":"picture","picture":"P1"}  (one of the film's photographs below, on the words about what it shows; each at most once)
@@ -691,9 +831,28 @@ AT_ONCE = 6  # minutes asked at the same time, each starting on its own Google k
 PATIENCE = 150  # seconds on one model before the next: a busy Gemini took 4-17 minutes a minute, the next 13 s
 
 
-def _plan_minute(i: int, ask: str):
-    with llm.first_key(i), llm.patience(PATIENCE):
-        return llm.complete(ask, json_schema={}, temperature=0.4, models=MODELS)
+KEPT = "plans"  # the film's folder of answers already paid for; the shots step clears it when it is planned afresh
+
+
+def _kept(folder, ask: str, get, go: int = 0):
+    """The answer to ask kept from an earlier try, else get()'s, kept. A quota that runs out part way through a long
+    film's minutes no longer costs the minutes already planned (11 Nov 2026)."""
+    f = folder / KEPT / (hashlib.sha1(f"{go}|{ask}".encode("utf-8")).hexdigest()[:20] + ".json") if folder else None
+    if f is not None and f.exists():
+        got = jsonio.read(f, None)
+        if isinstance(got, dict):
+            return got
+    got = get()
+    if f is not None and isinstance(got, dict):
+        jsonio.write(f, got)
+    return got
+
+
+def _plan_minute(i: int, ask: str, folder=None, go: int = 0):
+    def get():
+        with llm.first_key(i), llm.patience(PATIENCE):
+            return llm.complete(ask, json_schema={}, temperature=0.4, models=MODELS)
+    return _kept(folder, ask, get, go)  # by try: a re-ask of the same words wants a new answer
 
 
 def run(store, p) -> dict:
@@ -709,14 +868,14 @@ def run(store, p) -> dict:
     parts = spans(script)
     base = [prompt_for(script, pack, shown, span) for span in parts]
     asks, got, again, place, planned = list(base), [{} for _ in parts], set(range(len(parts))), "", []
-    for _ in range(TRIES):
+    for go in range(TRIES):
         order = sorted(again)  # each minute its own request; on a re-ask only the minutes that broke a rule
         with ThreadPoolExecutor(max_workers=max(1, min(AT_ONCE, len(order)))) as pool:
-            for i, r in zip(order, pool.map(lambda i: _plan_minute(i, asks[i]), order)):
+            for i, r in zip(order, pool.map(lambda i: _plan_minute(i, asks[i], wd, go), order)):
                 got[i] = r if isinstance(r, dict) else {}
         place = next((str(g["place"]) for g in got if g.get("place")), "")
         reply = {"place": place, "beats": [b for g in got for b in (g.get("beats") or [])]}
-        planned, wrong = judged(build(reply, script, pack, voice["words"], voice["seconds"], shown), pack, script)
+        planned, wrong = judged(build(reply, script, pack, voice["words"], voice["seconds"], shown), pack, script, wd)
         planned = faces_after(planned, script, voice["words"], voice["seconds"], place)  # in each try: what it drops can break the rules
         broke = variety.problems(variety.fix(planned, place, fill), voice["seconds"]) + unshown(planned, script, voice["words"], voice["seconds"])
         if not broke:

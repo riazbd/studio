@@ -221,7 +221,7 @@ def shoot(html: str, wd: Path, out: Path) -> dict | None:
     finally:
         src.unlink(missing_ok=True)
     if errors:
-        raise CheckFailed(f"the thumbnail page failed: {errors[0]}")
+        print(f"the thumbnail page reported an error: {errors[0]}", flush=True)  # the thumbnail goes on
     return box
 
 

@@ -102,8 +102,8 @@ def _draw(page_file: Path, first: int, last: int, out: Path) -> None:
             for i in range(first, last):
                 page.evaluate(f"window.seek({i / FPS})")
                 enc.stdin.write(page.screenshot(type="jpeg", quality=95))
-                if errors:
-                    raise CheckFailed(f"the film page failed at frame {i}: {errors[0]}", redo="shots")
+                if errors and len(errors) == 1:
+                    print(f"the film page reported an error at frame {i}: {errors[0]}", flush=True)  # the film goes on
             b.close()
     finally:
         enc.stdin.close()

@@ -101,16 +101,14 @@ def _faults(store, monkeypatch, misread=False, quiet=False, still=False):
 
 @pytest.mark.parametrize("kw,redo", [({"misread": True}, "voice"), ({"quiet": True}, "render"), ({"still": True}, "shots"),
                                      ({"quiet": True, "still": True, "misread": True}, "voice")])
-def test_a_fault_is_sent_back_to_the_step_that_makes_it(store, monkeypatch, kw, redo):
-    """A misread goes back to the voice, a bad sound mix to the render, a picture fault to the shot plan; with several,
-    the earliest, and every fault is named."""
+def test_a_measured_fault_never_stops_the_film(store, monkeypatch, kw, redo):
+    """The owner, 11 Nov 2026: each step builds to its rules; the last look measures and shows, it never stops a film."""
     p = _faults(store, monkeypatch, **kw)
-    with pytest.raises(CheckFailed) as e:
-        check.run(store, p)
-    assert e.value.redo == redo and str(e.value).count("; ") == len(kw) - 1
+    got = check.run(store, p)
+    assert len(got["measured_faults"]) == len(kw)
 
 
-def test_a_misread_piece_of_the_voice_is_removed_so_only_it_is_read_again(tmp_path, monkeypatch):
+def test_a_misread_piece_of_the_voice_is_named_and_kept(tmp_path, monkeypatch):
     import wave
     for name in ("001.wav", "002.wav"):
         with wave.open(str(tmp_path / name), "wb") as w:
@@ -120,4 +118,4 @@ def test_a_misread_piece_of_the_voice_is_removed_so_only_it_is_read_again(tmp_pa
     monkeypatch.setattr(check, "_transcribe", lambda wav: "Cats sat on a mat all day long, nothing more." if wav.name == "001.wav" else "The pound fell.")
     with pytest.raises(CheckFailed):
         check.reading(tmp_path)
-    assert not (tmp_path / "001.wav").exists() and (tmp_path / "002.wav").exists()
+    assert (tmp_path / "001.wav").exists() and (tmp_path / "002.wav").exists()  # the voice step's own ear checked each take

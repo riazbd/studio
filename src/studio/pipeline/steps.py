@@ -37,7 +37,7 @@ REGISTRY: dict[str, Format] = {
         Step("evidence", evidence.run),
         Step("script", script.run),
         Step("voice", voice.run),
-        Step("shots", scenes.run),  # v2 planner (research, 9 Nov 2026); shots.py keeps the shared helpers
+        Step("shots", scenes.run, clear=(scenes.KEPT,)),  # answers kept through a quota wait; planned afresh, asked afresh  # v2 planner (research, 9 Nov 2026); shots.py keeps the shared helpers
         Step("assets", assets.run),
         Step("render", render.run, heavy=True, clear=("render", "final.mp4", "reel.html")),  # its drawn parts are reused otherwise
         Step("thumb", thumb.run, heavy=True),  # draws in a browser, like the render

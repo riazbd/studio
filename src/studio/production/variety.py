@@ -5,7 +5,6 @@ planner is asked again with what broke, code fixes what its data allows, and a f
 import copy
 import math
 
-from studio.core.errors import CheckFailed
 
 MAX_SHARE = 0.25  # of the film's time, for any one kind
 KINDS_PER_MINUTE = 4
@@ -252,10 +251,9 @@ def layouts(states: list[dict]) -> None:
 
 
 def settle(states: list[dict], seconds: float, place: str = "", fill=None) -> list[dict]:
-    """The plan fixed and laid out, or CheckFailed naming every rule it still breaks."""
+    """The plan built to the rules by code, laid out. Never refused: the owner, 11 Nov 2026: "the code makes the video
+    by the rules; why is there a test that stops it?" Code cuts, fills and redraws with all the film has; a rule its
+    material cannot meet is met as far as it can be, and the film goes on."""
     out = fix(states, place, fill)
     layouts(out)
-    left = problems(out, seconds, near=True)
-    if left:
-        raise CheckFailed("the shot plan breaks the variety rules: " + "; ".join(left))
     return out

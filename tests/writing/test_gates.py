@@ -66,16 +66,15 @@ def test_a_good_script_passes_every_gate():
     assert gates.all_problems(draft(GOOD_OPEN, ["Norman Lamont tried again."], GOOD_END)) == []
 
 
-def test_a_script_that_keeps_failing_holds_the_film(monkeypatch):
-    from studio.core.errors import CheckFailed
+def test_a_script_that_keeps_failing_its_story_gates_still_goes_on(monkeypatch):
+    """The owner, 11 Nov 2026: films, not stops. The drafts were asked to fix it; the last one goes on."""
     from studio.providers import llm
     from studio.writing import script
     bad = {"beats": BEATS, "title": "T", "chapters": [{"title": "A", "sentences": [{"text": "Black Wednesday was a crisis.", "sources": []}]}]}
     monkeypatch.setattr(llm, "complete", lambda *a, **k: bad)
     monkeypatch.setattr(script, "_hard", lambda d, pack, topic: gates.all_problems(d))
-    with pytest.raises(CheckFailed) as e:
-        script.write({"name": "Black Wednesday"}, [{"id": "E1", "quote": "q", "url": "u", "source": "s"}])
-    assert "opens the film" in str(e.value) or "first sentence" in str(e.value)
+    got = script.write({"name": "Black Wednesday"}, [{"id": "E1", "quote": "q", "url": "u", "source": "s"}])
+    assert got[0]["chapters"]
 
 
 REPEATED = ["The Bank sold its foreign currency reserves to buy pounds.",

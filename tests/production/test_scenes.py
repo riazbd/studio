@@ -243,32 +243,16 @@ def _planning(store, monkeypatch, replies):
     return p, wd, asked
 
 
-def test_a_plan_that_breaks_the_variety_rules_is_asked_for_again_with_what_broke(store, monkeypatch):
-    bad = {"place": "", "beats": [{"sentence": 0, "from": "On", "scene": {"kind": "title", "text": "A"}},  # no place: code cannot cut the hold
-                                   {"sentence": 1, "from": "But", "scene": {"kind": "title", "text": "B"}}]}
-    good = {"place": "London", "beats": [{"sentence": 0, "from": "On", "scene": {"kind": "map", "places": ["London"]}},
-                                          {"sentence": 0, "from": "raised Britain's", "scene": {"kind": "title", "text": "Rates"}},
-                                          {"sentence": 1, "from": "But", "scene": {"kind": "portrait", "entity": "George Soros"}},
-                                          {"sentence": 2, "from": "By evening", "scene": {"kind": "counter", "number": "$1 billion", "label": "profit", "fact": "E2"}}]}
-    p, wd, asked = _planning(store, monkeypatch, [bad, good])
-    monkeypatch.setattr(scenes, "filler", lambda *a, **k: (lambda a, b, around: None))  # nothing of the film's own to cut the hold with
-    from studio.core import jsonio
-    got = scenes.run(store, p)
-    plan = jsonio.read(wd / "shots.json", {})
-    planner = [a for a in asked if a.startswith("You are the motion designer")]  # the words judge is asked too
-    assert len(planner) == 2 and "broke these rules" in planner[1] and "holds" in planner[1]
-    assert got["shots"] == len(plan["shots"]) and plan["look"]["palette"] and all("layout" in s for s in plan["shots"])
-
-
-def test_a_plan_still_broken_after_the_re_asks_holds_the_film(store, monkeypatch):
-    import pytest
-    from studio.core.errors import CheckFailed
+def test_each_minute_is_asked_once_and_code_builds_the_plan_whatever_it_gets(store, monkeypatch):
+    """The owner, 11 Nov 2026: the code makes the video by the rules; a plan is never refused and asked again."""
     bad = {"place": "London", "beats": [{"sentence": 0, "from": "On", "scene": {"kind": "map", "places": ["London"]}}]}
     p, wd, asked = _planning(store, monkeypatch, [bad])
     monkeypatch.setattr(scenes, "filler", lambda *a, **k: (lambda a, b, around: None))  # nothing of the film's own to cut a hold with
-    with pytest.raises(CheckFailed, match="variety"):
-        scenes.run(store, p)
-    assert len(asked) == scenes.TRIES
+    from studio.core import jsonio
+    got = scenes.run(store, p)
+    plan = jsonio.read(wd / "shots.json", {})
+    assert len([a for a in asked if a.startswith("You are the motion designer")]) == 1
+    assert got["shots"] == len(plan["shots"]) >= 1 and plan["look"]["palette"] and all("layout" in s for s in plan["shots"])
 
 
 PEOPLE = {**SCRIPT, "beats": {"people": "Norman Lamont, George Soros"}}
@@ -341,20 +325,17 @@ def test_elements_with_no_words_named_arrive_spread_through_their_scene():
     assert at == sorted(at) and at[0] >= s["start"] and at[-1] <= s["end"] - .5 and at[-1] - at[0] >= min(2.0, (s["end"] - s["start"]) * .4)
 
 
-def test_words_the_facts_do_not_hold_are_judged_inside_each_try_and_named_in_the_re_ask(store, monkeypatch):
-    """A lab pilot lost scenes to the words judge after its plan had passed the variety rules, and was held."""
+def test_words_the_facts_do_not_hold_are_taken_off_the_screen_without_asking_again(store, monkeypatch):
     wrong = {"place": "", "beats": [{"sentence": 0, "from": "On", "scene": {"kind": "map", "places": ["London"]}},
                                     {"sentence": 1, "from": "But George", "scene": {"kind": "flow", "source": {"name": "Traders", "icon": "users"},
                                                                                    "target": {"name": "Soros", "icon": "user"}, "label": "profits paid"}}]}
-    good = {"place": "London", "beats": [{"sentence": 0, "from": "On", "scene": {"kind": "map", "places": ["London"]}},
-                                          {"sentence": 0, "from": "raised Britain's", "scene": {"kind": "title", "text": "Rates"}},
-                                          {"sentence": 1, "from": "But", "scene": {"kind": "portrait", "entity": "George Soros"}},
-                                          {"sentence": 2, "from": "By evening", "scene": {"kind": "counter", "number": "$1 billion", "label": "profit", "fact": "E2"}}]}
-    p, wd, asked = _planning(store, monkeypatch, [wrong, {"unsupported": ["1.claim"]}, good, {"unsupported": []}])
-    monkeypatch.setattr(scenes, "filler", lambda *a, **k: (lambda a, b, around: None))  # nothing of the film's own to cut a hold with
+    p, wd, asked = _planning(store, monkeypatch, [wrong, {"unsupported": ["1.claim"]}])
+    monkeypatch.setattr(scenes, "filler", lambda *a, **k: (lambda a, b, around: None))
+    from studio.core import jsonio
     scenes.run(store, p)
-    planner = [a for a in asked if a.startswith("You are the motion designer")]
-    assert len(planner) == 2 and "Traders send to Soros (profits paid)" in planner[1] and "not what the facts say" in planner[1]
+    shown = jsonio.read(wd / "shots.json", {})["shots"]
+    assert len([a for a in asked if a.startswith("You are the motion designer")]) == 1
+    assert not any(s.get("label") == "profits paid" for s in shown)
 
 
 def _versus(right_on):
@@ -410,14 +391,50 @@ def test_never_a_document_within_fifteen_seconds_of_another():
     assert fill(0.0, 4.0, [{"kind": "paper", "start": 10, "end": 14, "overlays": [{"type": "headline", "at": 11}]}])["kind"] != "document"
 
 
-def test_with_nothing_else_left_the_narrators_own_words_fill_the_seconds(store):
-    """11 Nov 2026: in a sparse minute every photograph was used and documents were too near each other, so holds and
-    short minutes stayed and every full film failed. The words being said are always there and always true."""
+NEAR_DOC = [{"kind": "document", "start": 10, "end": 14}]  # a document too near for another: photos and documents used up
+
+
+def test_with_no_photo_or_document_left_the_number_said_then_is_counted_from_its_source():
+    """11 Nov 2026: sparse minutes failed every full film. A run of the narration's own words on screen repeats what is
+    heard, which viewers learn least from (redundancy); the one number said, from its source, is what helps."""
     fill = scenes.filler(SCRIPT, PACK, WORDS, SECONDS, [])
-    got = fill(0.4, 2.4, [{"kind": "document", "start": 10, "end": 14}])
-    said = SCRIPT["chapters"][0]["sentences"][0]["text"]
-    assert got["kind"] == "title" and got["text"] and len(got["text"]) <= scenes.kinds.TITLE
-    assert " ".join(got["text"].split()) in " ".join(said.split())
+    got = fill(3.0, 4.6, NEAR_DOC)  # "...interest rate to 12% before lunch."
+    assert got["kind"] == "counter" and got["number"] == "12%" and got["value"] == 12.0 and got["facts"] == ["E1"]
+    assert got["label"] == "before lunch" and got["key"]
+
+
+def test_else_the_name_said_then_is_a_card_of_its_own():
+    fill = scenes.filler(SCRIPT, PACK, WORDS, SECONDS, [])
+    assert fill(5.0, 6.5, NEAR_DOC) == {"kind": "title", "text": "George Soros", "key": True}
+
+
+def test_a_date_said_is_a_card_never_a_count():
+    fill = scenes.filler(SCRIPT, PACK, WORDS, SECONDS, [])
+    assert fill(0.2, 1.6, NEAR_DOC) == {"kind": "title", "text": "16 September 1992", "key": True}
+
+
+def test_a_sentence_never_starts_a_name_with_its_first_word():
+    fill = scenes.filler(SCRIPT, PACK, WORDS, SECONDS, [])
+    got = fill(4.8, 5.1, NEAR_DOC)  # "But" begins a sentence: it names no one
+    assert not got or "But" not in got.get("text", "")
+
+
+def test_never_the_narrations_words_in_a_row():
+    fill = scenes.filler(SCRIPT, PACK, WORDS, SECONDS, [])
+    said = [s["text"].split() for c in SCRIPT["chapters"] for s in c["sentences"]]
+    for a in [x * 0.5 for x in range(int(SECONDS * 2) - 2)]:
+        got = fill(a, a + 1.5, NEAR_DOC)
+        if got and got["kind"] == "title":
+            assert len(got["text"].split()) < scenes.SAID_WORDS or got["text"] == "16 September 1992"
+
+
+def test_the_same_name_is_not_carded_again_soon_nor_more_than_three_cards_a_minute():
+    fill = scenes.filler(SCRIPT, PACK, WORDS, SECONDS, [])
+    soros = {"kind": "title", "text": "George Soros", "key": True, "start": 20, "end": 24}
+    got = fill(5.0, 6.5, NEAR_DOC + [soros])
+    assert not got or "Soros" not in got.get("text", "")
+    cards = [{"kind": "title", "text": t, "key": True, "start": s, "end": s + 3} for t, s in (("A", 30), ("B", 40), ("C", 50))]
+    assert fill(3.0, 4.6, NEAR_DOC + cards) is None
 
 
 def test_a_hold_the_films_own_source_can_fill_is_cut_by_code_without_asking_again(store, monkeypatch):
@@ -481,7 +498,7 @@ def test_a_face_is_never_shown_before_its_person_is_named():
     assert all(s["start"] >= soros_at - 1.0 for s in got if s["kind"] == "portrait")
 
 
-def test_a_person_named_but_never_shown_sends_the_plan_back(store, monkeypatch):
+def test_a_person_named_but_never_shown_never_stops_the_plan(store, monkeypatch):
     """The fifteenth pilot named Norman Lamont at the start of a three-second flow and never showed him."""
     from studio.core import jsonio
     flow = {"kind": "flow", "source": {"name": "Treasury", "icon": "building-bank"}, "target": {"name": "Markets", "icon": "users"}, "label": "rates", "on": "12%"}
@@ -495,7 +512,7 @@ def test_a_person_named_but_never_shown_sends_the_plan_back(store, monkeypatch):
     jsonio.write(wd / "script.json", {**SCRIPT, "beats": {"people": "Norman Lamont"}})
     scenes.run(store, p)
     planner = [a for a in asked if a.startswith("You are the motion designer")]
-    assert len(planner) == 2 and "Norman Lamont is named" in planner[1]
+    assert len(planner) == 1 and jsonio.read(wd / "shots.json", {})["shots"]
     assert any(s.get("entity") == "Norman Lamont" for s in jsonio.read(wd / "shots.json", {})["shots"])
 
 
@@ -531,3 +548,40 @@ def test_the_minutes_are_asked_at_once_each_starting_on_its_own_key(store, monke
     with contextlib.suppress(CheckFailed):
         scenes.run(store, p)
     assert sorted(set(firsts)) == list(range(len(scenes.spans(SCRIPT))))
+
+
+def test_a_count_is_labelled_by_what_it_counts_never_by_another_number_or_a_dangling_word():
+    assert scenes._count_label("Soros made $1 billion in profit.".split(), 2, 2) == "in profit"
+    assert scenes._count_label("a refill from 10% to 70% in minutes".split(), 3, 1) == ""
+    assert scenes._count_label("That converted to approximately US$10,000 at the time.".split(), 4, 1) == ""
+
+
+def test_a_minute_already_planned_is_never_asked_again_after_the_quota_runs_out(store, monkeypatch):
+    """11 Nov 2026: the quota ran out part way through a 14-minute film's minutes, and every try began the plan again,
+    spending tomorrow's quota on the minutes it already had."""
+    from studio.core.errors import QuotaExhausted
+    from studio.providers import llm
+    good = {"place": "London", "beats": [{"sentence": 0, "from": "On", "scene": {"kind": "map", "places": ["London"]}},
+                                          {"sentence": 1, "from": "But", "scene": {"kind": "portrait", "entity": "George Soros"}}]}
+    p, wd, asked = _planning(store, monkeypatch, [good])
+    monkeypatch.setattr(scenes, "spans", lambda script: [(0, 1), (1, 3)])
+    planner = lambda: [a for a in asked if a.startswith("You are the motion designer")]  # noqa: E731
+
+    def first_then_out(prompt, **k):
+        if prompt.startswith("You are the motion designer") and planner():
+            raise QuotaExhausted("every free allowance is used up for now")
+        asked.append(prompt)
+        return good
+    monkeypatch.setattr(llm, "complete", first_then_out)
+    monkeypatch.setattr(scenes, "AT_ONCE", 1)
+    try:
+        scenes.run(store, p)
+    except QuotaExhausted:
+        pass
+    assert len(planner()) == 1
+    monkeypatch.setattr(llm, "complete", lambda prompt, **k: asked.append(prompt) or good)
+    try:
+        scenes.run(store, p)
+    except Exception:  # noqa: BLE001 - the plan's own rules are not what this test is about
+        pass
+    assert len(planner()) == 2  # only the minute it did not have

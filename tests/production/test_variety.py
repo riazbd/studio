@@ -58,9 +58,10 @@ def test_layouts_never_repeat_for_one_kind_in_a_row():
     assert [s["layout"] for s in states if s["kind"] == "bars"] == [0, 1, 2]
 
 
-def test_what_code_cannot_fix_holds_the_film():
-    with pytest.raises(CheckFailed, match="minute"):
-        variety.settle([st(k, i * 3.0, i * 3.0 + 3) for i, k in enumerate(["map", "title", "portrait"] * 7)], 63)
+def test_what_code_cannot_fix_never_stops_the_film():
+    """The owner, 11 Nov 2026: the code makes the video by the rules; nothing after it refuses the plan."""
+    plan = [st(k, i * 3.0, i * 3.0 + 3) for i, k in enumerate(["map", "title", "portrait"] * 7)]
+    assert variety.settle(plan, 63)
 
 
 def test_a_counter_made_from_bars_keeps_its_currency_in_front():
@@ -175,7 +176,7 @@ def test_a_kind_over_its_share_gives_its_longest_scenes_to_what_the_film_offers(
     assert not variety.problems(got, 64.4)
 
 
-def test_after_the_re_asks_a_near_miss_is_accepted_and_a_real_break_still_holds():
+def test_a_near_miss_and_a_real_break_both_go_on():
     """The Argentina pilot was held for a 6.4 s quote and counters at 28% after three plans (11 Nov 2026): no viewer is
     served by holding a film for that. The planner is still asked for the strict limits."""
     kinds = ["counter", "map", "counter", "title", "counter", "bars", "document", "flow", "icons", "versus", "line", "ranking", "icons", "timeline"]
@@ -186,8 +187,7 @@ def test_after_the_re_asks_a_near_miss_is_accepted_and_a_real_break_still_holds(
     variety.settle(ok, 64.4)  # but not a held film
     bad = [dict(s) for s in ok]
     bad[6]["end"] = bad[7]["start"] = round(bad[6]["start"] + 9.0, 3)
-    with pytest.raises(CheckFailed):
-        variety.settle(bad, 64.4)
+    assert variety.settle(bad, 64.4)  # cut by code where it can be, never a stopped film
 
 
 # 11 Nov 2026: the planner gave 17-19 beats a minute, but the truth checks and the joining of alike neighbours left 11-12,

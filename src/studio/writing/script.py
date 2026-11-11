@@ -370,8 +370,8 @@ def write(topic: dict, pack: list[dict], log=None, avoid: list[str] = ()) -> tup
         fixes = ("\nYour last draft is below. Keep every sentence that is not listed as wrong, word for word, and change only these:\n"
                  + "\n".join(f"- {x}" for x in problems) + "\n\nLast draft:\n" + json.dumps(draft, ensure_ascii=False))
     story = gates.all_problems(draft)
-    if story:  # facts can be repaired after the last try; a story with no hook, no people or a recap ending cannot
-        raise CheckFailed("the script failed the story gates after " + str(made) + " drafts: " + "; ".join(story)[:500])
+    if story:  # the drafts were asked to fix it; the best one goes on (the owner, 11 Nov 2026: films, not stops)
+        print("the story gates still name: " + "; ".join(story)[:500], flush=True)
     draft, cut, left = _finish(draft, None if hard else doubts, pack, topic)
     return draft, made, cut, left
 
