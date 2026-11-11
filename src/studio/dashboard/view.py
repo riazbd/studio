@@ -7,6 +7,7 @@ changes anything; the buttons post to the app, which does.
   topics      the subjects the data picked, with their measurements
   system      free credit, quotas, and what the machine last decided"""
 import html
+import re
 from datetime import datetime, timedelta, timezone
 
 from studio.core import channel as channels
@@ -209,8 +210,13 @@ def _approval(store, p) -> str:
     key = f"{store.channel.slug}/{p.id}"
     wd = store.workdir(p)
     poster = f' poster="v/{key}/thumb.jpg"' if (wd / "thumb.jpg").exists() else ""
-    player = (f'<video controls preload="metadata"{poster} src="v/{key}/final.mp4"></video>' if (wd / "final.mp4").exists()
-              else '<div class="novideo">ভিডিও ফাইল এই সার্ভারে নেই</div>')
+    kept = str((p.steps.get("keep") or {}).get("drive") or "")
+    if (wd / "final.mp4").exists():
+        player = f'<video controls preload="metadata"{poster} src="v/{key}/final.mp4"></video>'
+    elif re.fullmatch(r"[A-Za-z0-9_-]{5,}", kept):  # the film went to the owner's Drive; it plays from there
+        player = f'<iframe class="drive" src="https://drive.google.com/file/d/{kept}/preview" allow="autoplay; fullscreen" allowfullscreen></iframe>'
+    else:
+        player = '<div class="novideo">ভিডিও ফাইল এই সার্ভারে নেই</div>'
     error = f'<p class="alert">{esc(p.note)}</p>' if p.note else ""
     secs = p.steps.get("check", {}).get("seconds")
     length = f'<span class="muted num">{_clock(secs)}</span>' if secs else ""
@@ -475,7 +481,7 @@ a{color:var(--blue);text-decoration:none}a:hover{text-decoration:underline}
 .facts .label{display:block;color:var(--mute);font-size:12.5px}.facts b{font-size:16px;font-weight:600}
 .queue .approve{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(280px,1fr);gap:24px;padding:20px}
 .queue .approve+.approve{border-top:1px solid var(--line2)}
-video{display:block;width:100%;aspect-ratio:16/9;background:#000;border-radius:8px}
+video,iframe.drive{display:block;width:100%;aspect-ratio:16/9;background:#000;border-radius:8px;border:0}
 .novideo{aspect-ratio:16/9;border-radius:8px;background:var(--grey-bg);display:grid;place-items:center;color:var(--mute)}
 .decide h3{font:600 18px/1.35 Inter,"Noto Sans Bengali",sans-serif;margin:4px 0 0}
 .decide .muted.small{margin:0}

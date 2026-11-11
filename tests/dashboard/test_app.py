@@ -236,6 +236,16 @@ def test_a_waiting_video_with_no_file_says_so(site):
     assert "<video" not in text and "নেই" in text
 
 
+def test_a_film_kept_in_drive_plays_from_drive_in_the_dashboard(site):
+    """Finished films leave the server for the owner's Drive (11 Nov 2026); the owner still watches them in the studio."""
+    store, url = site
+    p = _ready(store)
+    (store.workdir(p) / "final.mp4").unlink()
+    store.mark(p, "keep", drive="1AbC-x_9", link="https://drive.google.com/file/d/1AbC-x_9/view")
+    text = _call(url + "/studio/")[1].decode()
+    assert 'src="https://drive.google.com/file/d/1AbC-x_9/preview"' in text and "নেই" not in text
+
+
 def test_a_held_film_is_sent_back_to_work_from_the_studio(site):
     store, url = site
     p = store.create("stuck", TOPIC, "Stuck film")
