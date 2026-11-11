@@ -9,7 +9,7 @@ from studio.core.errors import CheckFailed
 
 MAX_SHARE = 0.25  # of the film's time, for any one kind
 KINDS_PER_MINUTE = 4
-SCENES_PER_MINUTE = 13  # the top channels cut 13-15 times a minute; the tenth pilot planned 12 in 62 s and sat still
+SCENES_PER_MINUTE = 10  # what scenes of at most LONGEST make; 13 failed every full-length film after the truth checks (11 Nov 2026), and the finished film is still measured (check.pace)
 LONGEST = 6.0  # seconds one scene may hold: drawn scenes held 7-8 s measured 20-33% moving (lab pilot, 10 Nov 2026)
 PLACE_AGAIN = 30.0  # seconds before the story's place may be drawn again as the filler of a long hold
 LAYOUTS = 3
@@ -144,7 +144,8 @@ def _split(states: list[dict], place: str, fill=None) -> list[dict]:
                                      **({"again": True} if is_map and k else {})}))  # its own elements; a map comes back already landed
                 continue
             around = out + parts + states[i + 1:]
-            other = (fill(a, b, around) if fill else None) or (None if is_map else _place_map(
+            offered = fill(a, b, around) if fill else None
+            other = (offered if offered and offered.get("kind") != s.get("kind") else None) or (None if is_map else _place_map(
                 a, b, place, out + parts + states[:i] + states[i + 1:], k == n - 1 and bool(after) and after.get("kind") == "map"))
             if other is None:
                 parts = None

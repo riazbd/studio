@@ -118,6 +118,17 @@ def first_key(i: int):
         _first.i = 0
 
 
+@contextlib.contextmanager
+def patience(seconds: float):
+    """This thread waits at most seconds on one Gemini model before the next: the planner's minutes waited up to 17
+    minutes on a busy model while the next answered in 13 s (11 Nov 2026)."""
+    _first.wait = seconds
+    try:
+        yield
+    finally:
+        _first.wait = None
+
+
 def _gemini(prompt, want_json, image_paths, temperature, model):
     keys = list(runtime.cfg().gemini_keys)
     if keys:
@@ -131,7 +142,7 @@ def _gemini(prompt, want_json, image_paths, temperature, model):
     for key in keys:  # each Google project has its own daily allowance: the second key is read when the first runs out
         r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
                           headers={"x-goog-api-key": key}, json={"contents": [{"parts": parts}], "generationConfig": gen},
-                          timeout=GEMINI_WAIT)
+                          timeout=getattr(_first, "wait", None) or GEMINI_WAIT)
         if r.status_code != 429:
             break
     if r.status_code in (404, 429) or r.status_code >= 500:

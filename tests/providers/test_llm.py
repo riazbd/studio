@@ -247,3 +247,14 @@ def test_a_thread_can_start_on_another_google_key(rt, monkeypatch):
     with llm.first_key(1):
         assert llm.complete("x", models=["gemini-3.8-flash"]) == "ok"
     assert used == ["b", "c", "a"]
+
+
+def test_a_caller_can_give_a_slow_model_less_time_before_the_next(rt, monkeypatch):
+    """The planner's minutes waited up to 17 minutes on a busy Gemini while the next model answered in 13 s (11 Nov 2026)."""
+    waited = []
+    _keys(rt, gemini_key="one")
+    monkeypatch.setattr(llm.requests, "post", lambda url, headers, json, timeout: waited.append(timeout) or _gemini_reply("ok"))
+    with llm.patience(150):
+        llm.complete("x", models=["gemini-3.6-flash"])
+    llm.complete("x", models=["gemini-3.6-flash"])
+    assert waited == [150, llm.GEMINI_WAIT]

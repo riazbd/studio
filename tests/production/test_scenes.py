@@ -265,6 +265,7 @@ def test_a_plan_still_broken_after_the_re_asks_holds_the_film(store, monkeypatch
     from studio.core.errors import CheckFailed
     bad = {"place": "London", "beats": [{"sentence": 0, "from": "On", "scene": {"kind": "map", "places": ["London"]}}]}
     p, wd, asked = _planning(store, monkeypatch, [bad])
+    monkeypatch.setattr(scenes, "filler", lambda *a, **k: (lambda a, b, around: None))  # nothing of the film's own to cut a hold with
     with pytest.raises(CheckFailed, match="variety"):
         scenes.run(store, p)
     assert len(asked) == scenes.TRIES
@@ -350,6 +351,7 @@ def test_words_the_facts_do_not_hold_are_judged_inside_each_try_and_named_in_the
                                           {"sentence": 1, "from": "But", "scene": {"kind": "portrait", "entity": "George Soros"}},
                                           {"sentence": 2, "from": "By evening", "scene": {"kind": "counter", "number": "$1 billion", "label": "profit", "fact": "E2"}}]}
     p, wd, asked = _planning(store, monkeypatch, [wrong, {"unsupported": ["1.claim"]}, good, {"unsupported": []}])
+    monkeypatch.setattr(scenes, "filler", lambda *a, **k: (lambda a, b, around: None))  # nothing of the film's own to cut a hold with
     scenes.run(store, p)
     planner = [a for a in asked if a.startswith("You are the motion designer")]
     assert len(planner) == 2 and "Traders send to Soros (profits paid)" in planner[1] and "not what the facts say" in planner[1]
@@ -404,8 +406,18 @@ def test_then_with_the_source_itself_marked_where_the_narration_says_it():
 
 def test_never_a_document_within_fifteen_seconds_of_another():
     fill = scenes.filler(SCRIPT, PACK, WORDS, SECONDS, [])
-    assert fill(0.0, 4.0, [{"kind": "document", "start": 10, "end": 14}]) is None
-    assert fill(0.0, 4.0, [{"kind": "paper", "start": 10, "end": 14, "overlays": [{"type": "headline", "at": 11}]}]) is None
+    assert fill(0.0, 4.0, [{"kind": "document", "start": 10, "end": 14}])["kind"] != "document"
+    assert fill(0.0, 4.0, [{"kind": "paper", "start": 10, "end": 14, "overlays": [{"type": "headline", "at": 11}]}])["kind"] != "document"
+
+
+def test_with_nothing_else_left_the_narrators_own_words_fill_the_seconds(store):
+    """11 Nov 2026: in a sparse minute every photograph was used and documents were too near each other, so holds and
+    short minutes stayed and every full film failed. The words being said are always there and always true."""
+    fill = scenes.filler(SCRIPT, PACK, WORDS, SECONDS, [])
+    got = fill(0.4, 2.4, [{"kind": "document", "start": 10, "end": 14}])
+    said = SCRIPT["chapters"][0]["sentences"][0]["text"]
+    assert got["kind"] == "title" and got["text"] and len(got["text"]) <= scenes.kinds.TITLE
+    assert " ".join(got["text"].split()) in " ".join(said.split())
 
 
 def test_a_hold_the_films_own_source_can_fill_is_cut_by_code_without_asking_again(store, monkeypatch):

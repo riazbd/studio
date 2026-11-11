@@ -101,8 +101,8 @@ def test_the_place_is_not_drawn_again_within_half_a_minute_of_its_last_map():
 
 
 def test_a_minute_with_too_few_scenes_is_reported():
-    """The top channels cut 13-15 times a minute; the tenth pilot's plan had 12 scenes in 62 s and sat still between."""
-    slow = [st(k, i * 6.0, i * 6.0 + 6) for i, k in enumerate(["map", "title", "counter", "bars", "icons", "flow", "line", "versus", "document", "ranking"])]
+    """Fewer than SCENES_PER_MINUTE (ten, what scenes of at most six seconds make) is reported for the planner."""
+    slow = [st(k, i * 7.5, i * 7.5 + 7.5) for i, k in enumerate(["map", "title", "counter", "bars", "icons", "flow", "line", "versus"])]
     assert any("scenes" in p and "minute 1" in p for p in variety.problems(slow, 60))
     quick = [st(k, i * 4.6, i * 4.6 + 4.6) for i, k in enumerate(["map", "title", "counter", "bars", "icons", "flow", "line", "versus", "document", "ranking", "map", "title", "counter"])]
     assert not any("scenes" in p for p in variety.problems(quick, 60))
@@ -139,7 +139,7 @@ def test_the_pace_is_the_top_channels_a_cut_every_four_to_five_seconds():
     """They cut 13 to 15 times a minute (measured 10 Nov 2026). The lab pilot held drawn scenes 7 to 8 s and they
     measured 20 to 33% moving against the channels' 75%."""
     twelve = [st(k, i * 5.0, i * 5.0 + 5) for i, k in enumerate(["map", "title", "counter", "bars", "icons", "flow", "line", "versus", "document", "ranking", "map", "title"])]
-    assert any("minute 1 has 12 scenes" in p for p in variety.problems(twelve, 60))
+    assert not any("minute 1 has" in p for p in variety.problems(twelve, 60))  # twelve a minute is the pace; no hold past 6 s is the rule
     assert any("holds 6.5s" in p for p in variety.problems([st("title", 0, 6.5, text="x"), st("map", 6.5, 9, places=["A"])], 9))
     assert not variety.problems([st("title", 0, 6.0, text="x"), st("map", 6, 9, places=["A"])], 9)
 
@@ -197,7 +197,8 @@ def _photo(a, b, around):
     return {"kind": "picture", "picture": "P1", "image": "assets/picture_1.jpg"}
 
 
-def test_a_minute_short_of_scenes_is_filled_with_the_films_own_material():
+def test_a_minute_short_of_scenes_is_filled_with_the_films_own_material(monkeypatch):
+    monkeypatch.setattr(variety, "SCENES_PER_MINUTE", 13)  # the mechanism, at a count above what the holds give
     cycle = ["bars", "map", "line", "ranking", "timeline"]
     states = [st(cycle[i % 5], i * 6.0, i * 6.0 + 6, **(BARS3 if cycle[i % 5] == "bars" else {})) for i in range(11)]  # 10 a minute
     assert any("minute 1 has" in x for x in variety.problems(states, 66))
@@ -208,8 +209,14 @@ def test_a_minute_short_of_scenes_is_filled_with_the_films_own_material():
     assert min(s["end"] - s["start"] for s in out) >= variety.SHORTEST
 
 
-def test_with_nothing_of_its_own_to_show_a_short_minute_is_left_for_the_planner():
+def test_with_nothing_of_its_own_to_show_a_short_minute_is_left_for_the_planner(monkeypatch):
+    monkeypatch.setattr(variety, "SCENES_PER_MINUTE", 13)  # the mechanism, at a count above what the holds give
     cycle = ["bars", "line", "ranking", "timeline"]
     states = [st(cycle[i % 4], i * 6.0, i * 6.0 + 6, **(BARS3 if cycle[i % 4] == "bars" else {})) for i in range(11)]
     out = variety.fix(states, "", None)
     assert any("minute 1 has" in x for x in variety.problems(out, 66))
+
+
+def test_a_film_whose_scenes_never_hold_past_six_seconds_has_the_pace_it_needs():
+    """Ten a minute is what scenes of at most LONGEST make: the count asks for no more than the holds already do."""
+    assert variety.SCENES_PER_MINUTE <= 60 / variety.LONGEST

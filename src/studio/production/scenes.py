@@ -569,6 +569,7 @@ def judged(planned: list[dict], pack: list[dict], script: dict) -> tuple[list[di
 
 
 FILL_WORD = 4  # letters at least, for a caption's word to name what is said ("the", "of" name nothing)
+SAID_WORDS = 4  # words at least of the narration on a card of its own words
 MARK_WORDS = 3  # words at least that a source and the narration share, to mark in the source
 
 
@@ -608,15 +609,31 @@ def filler(script: dict, pack: list[dict], words: list[dict], seconds: float, ph
         score, pic = max(((len(set(_tokens(p["caption"])) & heard), p) for p in photos if p["id"] not in shown), key=lambda x: x[0], default=(0, None))
         if score:
             return {"kind": "picture", "picture": pic["id"], **{k: pic[k] for k in ("image", "credit", "source_title", "caption") if k in pic}}
-        if any(near(x, a, b) for x in around):
+        if not any(near(x, a, b) for x in around):
+            for i in span:
+                for fid in sentences[i].get("sources") or []:
+                    fact = facts.get(fid)
+                    mark = _shared(sentences[i]["text"], fact["quote"]) if fact else ""
+                    if mark:
+                        return {"kind": "document", "fact": fid, "mark": mark, "quote": kinds.quote_window(fact["quote"], mark), "source": fact.get("source", "")}
+        return said(a, span)
+
+    def said(a: float, span: list[int]) -> dict | None:
+        """The narrator's own words for these seconds, on screen: always there and always true. In a sparse minute
+        every photograph was used and the documents were too near each other, and every full film failed (11 Nov 2026)."""
+        if not span:
             return None
-        for i in span:
-            for fid in sentences[i].get("sources") or []:
-                fact = facts.get(fid)
-                mark = _shared(sentences[i]["text"], fact["quote"]) if fact else ""
-                if mark:
-                    return {"kind": "document", "fact": fid, "mark": mark, "quote": kinds.quote_window(fact["quote"], mark), "source": fact.get("source", "")}
-        return None
+        i = span[0]
+        words = sentences[i]["text"].split()
+        at = min(max((a - times[i][0]) / max(ends[i] - times[i][0], 1e-6), 0.0), 1.0)
+        k = min(int(at * len(words)), max(len(words) - SAID_WORDS, 0))
+        out = []
+        for w in words[k:]:
+            if len(" ".join(out + [w])) > kinds.TITLE:
+                break
+            out.append(w)
+        text = " ".join(out).rstrip(",;:—-")
+        return {"kind": "title", "text": text} if text else None
     return fill
 
 
@@ -671,8 +688,11 @@ def prompt_for(script: dict, pack: list[dict], photos: list[dict], span: tuple[i
 AT_ONCE = 6  # minutes asked at the same time, each starting on its own Google key: the same requests, minutes not hours
 
 
+PATIENCE = 150  # seconds on one model before the next: a busy Gemini took 4-17 minutes a minute, the next 13 s
+
+
 def _plan_minute(i: int, ask: str):
-    with llm.first_key(i):
+    with llm.first_key(i), llm.patience(PATIENCE):
         return llm.complete(ask, json_schema={}, temperature=0.4, models=MODELS)
 
 
