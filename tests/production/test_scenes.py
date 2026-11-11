@@ -500,7 +500,22 @@ def test_a_long_film_is_planned_a_minute_at_a_time(store, monkeypatch):
     plans = [a for a in asked if a.startswith("You are the motion designer")]
     n = len(scenes._flat(SCRIPT))
     assert len(scenes.spans(SCRIPT)) > 1 and len(plans) >= len(scenes.spans(SCRIPT))
-    for a, (lo, hi) in zip(plans, scenes.spans(SCRIPT)):
-        listed = [int(x.split(":")[0]) for x in a.split("Sentences (number: text [fact ids]):\n")[1].splitlines() if x[:1].isdigit()]
-        assert listed == list(range(lo, hi))
+    listed = sorted([int(x.split(":")[0]) for x in a.split("Sentences (number: text [fact ids]):\n")[1].splitlines() if x[:1].isdigit()]
+                    for a in plans[:len(scenes.spans(SCRIPT))])
+    assert listed == [list(range(lo, hi)) for lo, hi in scenes.spans(SCRIPT)]
     assert scenes.spans(SCRIPT)[0][0] == 0 and scenes.spans(SCRIPT)[-1][1] == n
+
+
+def test_the_minutes_are_asked_at_once_each_starting_on_its_own_key(store, monkeypatch):
+    import contextlib
+    from studio.core.errors import CheckFailed
+    from studio.providers import llm
+    monkeypatch.setattr(scenes, "CHUNK_WORDS", 6)
+    beat = {"place": "London", "beats": [{"sentence": 0, "from": "On", "scene": {"kind": "map", "places": ["London"]}}]}
+    p, wd, asked = _planning(store, monkeypatch, [beat])
+    firsts = []
+    real = llm.complete
+    monkeypatch.setattr(llm, "complete", lambda prompt, **k: (firsts.append(getattr(llm._first, "i", 0)) if prompt.startswith("You are the motion designer") else None) or real(prompt, **k))
+    with contextlib.suppress(CheckFailed):
+        scenes.run(store, p)
+    assert sorted(set(firsts)) == list(range(len(scenes.spans(SCRIPT))))

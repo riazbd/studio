@@ -184,6 +184,42 @@ def _balance(states: list[dict], place: str, fill=None) -> list[dict]:
             return out  # nothing fits: the planner is told, and asked again
 
 
+SHORTEST = 2.0  # seconds: no part of a cut scene is shorter
+
+
+def _pace(states: list[dict], place: str, fill=None) -> list[dict]:
+    """A minute short of SCENES_PER_MINUTE has its longest scenes cut in two, the second half given to what the film
+    offers for those seconds (fill), else its place's map, never making two neighbours alike. The truth checks and
+    the joining of alike neighbours left 11-12 of the planner's 17-19 beats a minute (11 Nov 2026)."""
+    out = [dict(s) for s in states]
+    if not out:
+        return out
+    for m in range(int((out[-1]["end"] - out[0]["start"]) // 60)):
+        lo, hi = out[0]["start"] + m * 60.0, out[0]["start"] + m * 60.0 + 60
+        tried = set()
+        while sum(1 for s in out if lo <= s["start"] < hi) < SCENES_PER_MINUTE:
+            cands = [i for i, s in enumerate(out) if id(s) not in tried and s["end"] - s["start"] >= 2 * SHORTEST
+                     and lo <= (s["start"] + s["end"]) / 2 < hi]
+            if not cands:
+                break
+            i = max(cands, key=lambda j: out[j]["end"] - out[j]["start"])
+            s = out[i]
+            tried.add(id(s))
+            a, mid, b = s["start"], round((s["start"] + s["end"]) / 2, 3), s["end"]
+            after = out[i + 1] if i + 1 < len(out) else None
+            rest = out[:i] + out[i + 1:]
+            fits = lambda o: o and o.get("kind") != s["kind"] and (not after or o.get("kind") != after.get("kind"))  # noqa: E731
+            other = next((o for o in ((fill(mid, b, rest) if fill else None),
+                                      None if s["kind"] == "map" else _place_map(mid, b, place, rest, bool(after) and after.get("kind") == "map")) if fits(o)), None)
+            if other is None:
+                continue
+            first = inside({**s, "end": mid, "overlays": [o for o in s.get("overlays") or [] if o["at"] < mid]})
+            second = {**other, "start": mid, "end": b, "overlays": [o for o in s.get("overlays") or [] if o["at"] >= mid], "dissolve": False, "pan": s.get("pan", 1)}
+            out[i:i + 1] = [first, second]
+            tried.update((id(first), id(second)))
+    return out
+
+
 def fix(states: list[dict], place: str = "", fill=None) -> list[dict]:
     """Repeats redrawn as another kind where their data allows; otherwise joined to the scene before (two maps become
     one map of both places). Then a scene held too long is cut with the story's place. One pass, so it always ends."""
@@ -202,7 +238,7 @@ def fix(states: list[dict], place: str = "", fill=None) -> list[dict]:
                 prev["places"] = list(dict.fromkeys((prev.get("places") or []) + (s.get("places") or [])))
             continue
         out.append(s)
-    return [inside(s) for s in _balance(_split(out, place, fill), place, fill)]
+    return [inside(s) for s in _balance(_pace(_split(out, place, fill), place, fill), place, fill)]
 
 
 def layouts(states: list[dict]) -> None:

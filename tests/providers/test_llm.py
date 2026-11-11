@@ -233,3 +233,17 @@ def test_a_writer_failure_names_every_models_failure_not_only_the_last(rt, monke
     with pytest.raises(llm.LLMError) as e:
         llm.complete("x", models=["gemini-3.6-flash", "gemini-3.8-flash"], fallback=False)
     assert "gemini-3.6-flash 500" in str(e.value) and "gemini-3.8-flash 503" in str(e.value)
+
+
+def test_a_thread_can_start_on_another_google_key(rt, monkeypatch):
+    """Minutes planned at once each start on their own key, so no one key takes the whole burst (11 Nov 2026)."""
+    _keys(rt, gemini_key="a", gemini_key2="b", gemini_more=("c",))
+    used = []
+
+    def post(url, headers, json, timeout):
+        used.append(headers["x-goog-api-key"])
+        return _R(429) if len(used) < 3 else _gemini_reply("ok")
+    monkeypatch.setattr(llm.requests, "post", post)
+    with llm.first_key(1):
+        assert llm.complete("x", models=["gemini-3.8-flash"]) == "ok"
+    assert used == ["b", "c", "a"]

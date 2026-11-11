@@ -3,10 +3,12 @@
   then the free tiers of Groq, Cerebras, Mistral and OpenRouter (each only when its key is in .env),
   then Cloudflare Workers AI. Running out of one is never a stop while another still has room."""
 import base64
+import contextlib
 import io
 import json
 import os
 import re
+import threading
 import time
 from pathlib import Path
 
@@ -103,8 +105,24 @@ def _elsewhere(prompt, want_json, temperature, checker: bool):
 GEMINI_WAIT = 420  # seconds: a re-draft (the last draft and its faults in, a whole script out) timed out at 180 (11 Nov 2026)
 
 
+_first = threading.local()
+
+
+@contextlib.contextmanager
+def first_key(i: int):
+    """This thread asks Google key i first: minutes planned at once each start on their own key (11 Nov 2026)."""
+    _first.i = i
+    try:
+        yield
+    finally:
+        _first.i = 0
+
+
 def _gemini(prompt, want_json, image_paths, temperature, model):
-    keys = runtime.cfg().gemini_keys
+    keys = list(runtime.cfg().gemini_keys)
+    if keys:
+        k = getattr(_first, "i", 0) % len(keys)
+        keys = keys[k:] + keys[:k]
     parts = [{"text": prompt}] + [{"inline_data": {"mime_type": "image/jpeg", "data": _jpeg_b64(p)}}
                                   for p in image_paths]
     gen = {"temperature": temperature}

@@ -5,6 +5,7 @@ ways, so the picture is now drawn from the film's own facts (kinds.py), except p
 A model proposes beats: a scene plus overlays pinned to the words they name. Code checks every scene against the facts,
 times every beat, overlay and timed part from the voice's own word timings, and applies the rules the pilots taught."""
 import re
+from concurrent.futures import ThreadPoolExecutor
 from difflib import SequenceMatcher
 
 from studio.core import jsonio
@@ -667,6 +668,14 @@ def prompt_for(script: dict, pack: list[dict], photos: list[dict], span: tuple[i
                          picture_list=f"\nThe film's photographs (id: what it shows):\n{shown}\n" if photos else "")
 
 
+AT_ONCE = 6  # minutes asked at the same time, each starting on its own Google key: the same requests, minutes not hours
+
+
+def _plan_minute(i: int, ask: str):
+    with llm.first_key(i):
+        return llm.complete(ask, json_schema={}, temperature=0.4, models=MODELS)
+
+
 def run(store, p) -> dict:
     wd = store.workdir(p)
     script = jsonio.read(wd / "script.json", None)
@@ -681,9 +690,10 @@ def run(store, p) -> dict:
     base = [prompt_for(script, pack, shown, span) for span in parts]
     asks, got, again, place, planned = list(base), [{} for _ in parts], set(range(len(parts))), "", []
     for _ in range(TRIES):
-        for i in sorted(again):  # a minute at a time; on a re-ask only the minutes that broke a rule
-            r = llm.complete(asks[i], json_schema={}, temperature=0.4, models=MODELS)
-            got[i] = r if isinstance(r, dict) else {}
+        order = sorted(again)  # each minute its own request; on a re-ask only the minutes that broke a rule
+        with ThreadPoolExecutor(max_workers=max(1, min(AT_ONCE, len(order)))) as pool:
+            for i, r in zip(order, pool.map(lambda i: _plan_minute(i, asks[i]), order)):
+                got[i] = r if isinstance(r, dict) else {}
         place = next((str(g["place"]) for g in got if g.get("place")), "")
         reply = {"place": place, "beats": [b for g in got for b in (g.get("beats") or [])]}
         planned, wrong = judged(build(reply, script, pack, voice["words"], voice["seconds"], shown), pack, script)

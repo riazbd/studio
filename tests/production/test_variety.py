@@ -188,3 +188,28 @@ def test_after_the_re_asks_a_near_miss_is_accepted_and_a_real_break_still_holds(
     bad[6]["end"] = bad[7]["start"] = round(bad[6]["start"] + 9.0, 3)
     with pytest.raises(CheckFailed):
         variety.settle(bad, 64.4)
+
+
+# 11 Nov 2026: the planner gave 17-19 beats a minute, but the truth checks and the joining of alike neighbours left 11-12,
+# and every full-length film failed "13 scenes in every minute", try after try. Code fills the count, as it cuts a hold.
+
+def _photo(a, b, around):
+    return {"kind": "picture", "picture": "P1", "image": "assets/picture_1.jpg"}
+
+
+def test_a_minute_short_of_scenes_is_filled_with_the_films_own_material():
+    cycle = ["bars", "map", "line", "ranking", "timeline"]
+    states = [st(cycle[i % 5], i * 6.0, i * 6.0 + 6, **(BARS3 if cycle[i % 5] == "bars" else {})) for i in range(11)]  # 10 a minute
+    assert any("minute 1 has" in x for x in variety.problems(states, 66))
+    out = variety.fix(states, "", _photo)
+    assert not any("minute 1 has" in x for x in variety.problems(out, 66))
+    assert not any(variety._repeat(a, b) for a, b in zip(out, out[1:]))
+    assert out[0]["start"] == 0 and out[-1]["end"] == 66 and all(a["end"] == b["start"] for a, b in zip(out, out[1:]))
+    assert min(s["end"] - s["start"] for s in out) >= variety.SHORTEST
+
+
+def test_with_nothing_of_its_own_to_show_a_short_minute_is_left_for_the_planner():
+    cycle = ["bars", "line", "ranking", "timeline"]
+    states = [st(cycle[i % 4], i * 6.0, i * 6.0 + 6, **(BARS3 if cycle[i % 4] == "bars" else {})) for i in range(11)]
+    out = variety.fix(states, "", None)
+    assert any("minute 1 has" in x for x in variety.problems(out, 66))
