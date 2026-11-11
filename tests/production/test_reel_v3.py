@@ -485,7 +485,8 @@ def test_text_moves_smoothly_from_frame_to_frame(page, tmp_path, kind):
 
 def test_a_title_too_long_for_its_card_is_drawn_never_a_stopped_film(page):
     """BlackRock, 11 Nov 2026: a 90-character question did not fit its card, the page threw, and the render failed."""
-    long = "How did one asset manager grow to control more wealth than most countries on the planet earn in a decade together"
+    long = "How did one asset manager come to control more wealth than most countries earn together?"  # 90 characters, the most a title takes
     at = page([{"kind": "title", "text": long, "start": 0, "end": 6, "layout": 0, "overlays": []}])
     assert at(5.9, INSIDE) == []
-    assert at(5.9, "document.querySelector('.ask').textContent.length") > 20
+    shown = " ".join(at(5.9, "document.querySelector('.ask').textContent").split())
+    assert shown == long  # every word, never cut (the owner, 11 Nov 2026)

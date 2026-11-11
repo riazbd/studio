@@ -304,13 +304,14 @@ function fitW(e,maxW,px,minPx){e.style.fontSize=px+'px';while(textW(e)>maxW+.5&&
 // a name or date too long for one line wraps to at most n lines first (review, 10 Nov 2026: "International Monetary
 // Fund" stopped the render in the modern type)
 function lineCount(e){const r=document.createRange();r.selectNodeContents(e);return new Set([...r.getClientRects()].filter(x=>x.width>0).map(x=>Math.round(x.top))).size}
-// text too long for its place at its smallest size never stops the film (BlackRock, 11 Nov 2026): it goes a little
-// smaller, then loses whole words from its end, an ellipsis showing the cut
-function squeeze(e,ok,px,minPx){const floor=Math.max(12,Math.round(minPx*.75));while(!ok()&&px>floor){px-=2;e.style.fontSize=px+'px'}
-  const words=e.textContent.split(' ');while(!ok()&&words.length>1){words.pop();e.textContent=words.join(' ').replace(/[,;:.\u2014-]+$/,'')+'\u2026'}return px}
-function fitN(e,maxW,n,px,minPx){e.style.whiteSpace='normal';e.style.maxWidth=maxW+'px';const ok=()=>textW(e)<=maxW+.5&&lineCount(e)<=n;
-  e.style.fontSize=px+'px';while(!ok()&&px>minPx){px-=2;e.style.fontSize=px+'px'}
-  return ok()?px:squeeze(e,ok,px,minPx)}
+// Every word is always shown (the owner, 11 Nov 2026: a cut text with "..." says nothing). Text too long for its
+// place at its smallest size goes on a line more, up to two more, then a little smaller still. BlackRock's render
+// stopped on a question its card could not hold.
+function squeeze(e,ok,px,minPx){const floor=Math.max(12,Math.round(minPx*.6));while(!ok()&&px>floor){px-=2;e.style.fontSize=px+'px'}return px}
+function fitN(e,maxW,n,px,minPx){e.style.whiteSpace='normal';e.style.maxWidth=maxW+'px';
+  for(let m=n;m<=n+2;m++){const ok=()=>textW(e)<=maxW+.5&&lineCount(e)<=m;let q=px;
+    e.style.fontSize=q+'px';while(!ok()&&q>minPx){q-=2;e.style.fontSize=q+'px'}if(ok())return q}
+  return squeeze(e,()=>textW(e)<=maxW+.5&&lineCount(e)<=n+2,minPx,minPx)}
 // every name of one scene at the size the longest needs: one tiny name beside large ones read as a mistake
 function fitAll(es,maxW,n,px,minPx){if(!es.length)return px;const size=Math.min(...es.map(e=>fitN(e,maxW,n,px,minPx)));es.forEach(e=>fitN(e,maxW,n,size,size));return size}
 function fitH(e,maxH,px,minPx){e.style.fontSize=px+'px';while(e.scrollHeight>maxH+.5&&px>minPx){px-=2;e.style.fontSize=px+'px'}
