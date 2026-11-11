@@ -127,3 +127,19 @@ def test_a_heavy_step_runs_where_it_is_allowed(store, sent, rt):
     runtime.set(cfg=replace(runtime.cfg(), heavy=True), ledger=runtime.ledger())
     p = store.create("a-film", TOPIC, "T")
     assert engine.advance(store, p, fmt(Step("render", ok, heavy=True), Step("next", ok))).startswith("did")
+
+
+
+def test_a_step_trying_again_no_longer_shows_its_old_fault_as_current(store, sent):
+    """The dashboard said "voice failed ... tries again 08:29" for an hour while the voice was reading (11 Nov 2026)."""
+    p = store.create("a-film", TOPIC, "T")
+    p.status, p.fails, p.note, p.retry_after = "working", 2, "voice failed: 503", "2020-01-01T00:00:00+00:00"
+    store.save(p)
+    seen = {}
+
+    def run(s, x):
+        q = s.get("a-film")
+        seen.update(note=q.note, retry=q.retry_after)
+        return {}
+    engine.advance(store, p, fmt(Step("voice", run), Step("two", ok)))
+    assert seen["note"].startswith("trying again") and "503" in seen["note"] and seen["retry"] == ""

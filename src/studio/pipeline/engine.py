@@ -30,6 +30,10 @@ def advance(store, p, fmt) -> str:
     if name is None:
         return _finish(store, p, label)
     step = fmt.step(name)
+    if p.note or p.retry_after:  # the dashboard shows it trying again, not an old fault as if it were now
+        p.note = ("trying again (last time: " + p.note.removeprefix("trying again (last time: ").removesuffix(")") + ")")[:600] if p.note else ""
+        p.retry_after = ""
+        store.save(p)
     if step.heavy and not runtime.cfg().heavy:
         return f"waiting {label}: {name} needs a machine with STUDIO_HEAVY=1"
     try:

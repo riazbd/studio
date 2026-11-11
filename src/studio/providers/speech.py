@@ -16,6 +16,7 @@ from studio.providers.llm import GEMINI_MODELS
 
 MAX_WORDS = 220  # under two minutes of speech per request: flowing intonation, few requests, no drift
 RATE = 24000
+BUSY_WAIT = 45  # seconds, growing with each try, while the model is too busy to read (503)
 TRIES = 3  # per model, with a minute's wait after a per-minute 429 (the free tier allows a few requests a minute)
 MIN_COVERAGE = 0.8  # share of a chunk's words whisper must hear back, or the chunk is read again
 MAX_EXTRA = 8  # words heard that were never in the chunk (whisper slips, years heard as words), or read again
@@ -79,6 +80,9 @@ def synth(text: str, voice: Voice, models=None) -> tuple[bytes, str]:
                         break  # the daily limit: no use waiting a minute
                     if attempt < TRIES - 1:
                         time.sleep(65)
+                    continue
+                if r.status_code >= 500 and attempt < TRIES - 1:
+                    time.sleep(BUSY_WAIT * (attempt + 1))  # "high demand": Google's spike passes; every key hits the same model
                     continue
                 if r.status_code == 404 or r.status_code >= 500:
                     break

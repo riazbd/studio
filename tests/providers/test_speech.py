@@ -182,3 +182,15 @@ def _tone(hz: float, seconds: float = 2.0) -> bytes:
 def test_the_voice_print_hears_pitch_and_pace():
     vp = speech.voice_print(_tone(120.0, 2.0), words=5)
     assert abs(vp["f0"] - 120) < 6 and abs(vp["wpm"] - 150) < 1
+
+
+
+def test_a_busy_voice_model_is_waited_out_not_failed(monkeypatch, rt):
+    """11 Nov 2026: "high demand" (503) failed the voice on every key at once; it is Google's spike, not quota, and
+    another key reads from the same busy model. The chunk waits and asks again."""
+    answers = [Resp(503), Resp(503), Resp(200, b"\0\0" * 10)]
+    slept = []
+    monkeypatch.setattr(speech.requests, "post", lambda url, **kw: answers.pop(0))
+    monkeypatch.setattr(speech.time, "sleep", lambda s: slept.append(s))
+    wav, model = speech.synth("Hi.", VOICE, models=["m-one"])
+    assert wav[:4] == b"RIFF" and model == "m-one" and len(slept) == 2 and all(s >= 30 for s in slept)
