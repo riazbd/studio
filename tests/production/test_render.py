@@ -36,12 +36,12 @@ def test_a_chunk_already_drawn_is_not_drawn_again(store, monkeypatch):
     (wd / "render").mkdir()
     (wd / "render" / "0000000.mp4").write_bytes(b"done")
     drawn = []
-    monkeypatch.setattr(render, "_draw", lambda page, a, b, out: (drawn.append(a), out.write_bytes(b"new")))
+    monkeypatch.setattr(render, "_draw", lambda page, a, b, out, scale=1.0: (drawn.append((a, scale)), out.write_bytes(b"new")))
     monkeypatch.setattr(render, "assemble", lambda wd, parts, voice, out: out.write_bytes(b"film"))
     from studio.production import sound
     monkeypatch.setattr(sound, "mix", lambda wd, voice, plan, slug, seconds: {"music": [], "effects": 0})
     assert render.run(store, p)["chunks"] == 2
-    assert drawn == [1800]
+    assert drawn == [(1800, 1.0)]  # a film begun at 1080p is finished at 1080p: its chunks must join
 
 
 def test_with_nothing_to_draw_the_film_holds(store):
@@ -91,3 +91,21 @@ def test_every_kind_of_shot_draws_without_a_page_error(store, tmp_path):
 def test_a_drawn_scene_gets_the_sources_of_its_facts():
     plan = {"seconds": 4, "shots": [{"kind": "counter", "number": "$1 billion", "value": 1, "unit": "$billion", "label": "x", "facts": ["E1"], "start": 0, "end": 4}]}
     assert render.film_data(plan, [{"id": "E1", "quote": "q", "source": "BBC", "url": "u"}])["shots"][0]["cite"] == "BBC"
+
+
+def test_a_new_film_is_drawn_at_1440p(store, monkeypatch):
+    """The owner, 14 Nov 2026: 2K. YouTube streams a 1440p upload in its better codec even to 1080p screens, which keeps
+    the drawn type and lines sharp; the page draws the same 1920x1080 layout at 4/3 scale."""
+    p = store.create("a-film", TOPIC, "T")
+    wd = store.workdir(p)
+    jsonio.write(wd / "shots.json", {"seconds": 30.0, "shots": []})
+    jsonio.write(wd / "evidence.json", PACK)
+    (wd / "audio").mkdir()
+    (wd / "audio" / "voice.wav").write_bytes(b"x")
+    drawn = []
+    monkeypatch.setattr(render, "_draw", lambda page, a, b, out, scale=1.0: (drawn.append(scale), out.write_bytes(b"new")))
+    monkeypatch.setattr(render, "assemble", lambda wd, parts, voice, out: out.write_bytes(b"film"))
+    from studio.production import sound
+    monkeypatch.setattr(sound, "mix", lambda wd, voice, plan, slug, seconds: {"music": [], "effects": 0})
+    render.run(store, p)
+    assert drawn == [render.SCALE] and round(1920 * render.SCALE) == 2560

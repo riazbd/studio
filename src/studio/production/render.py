@@ -15,6 +15,9 @@ from studio.core.errors import CheckFailed
 FPS = 30
 TAIL = .8  # the fade after the last word
 CHUNK = 1800  # frames: a minute of film, and a fresh browser each time so memory can't creep
+# The page lays out 1920x1080 and is drawn at 4/3 scale, 2560x1440 (the owner, 14 Nov 2026: 2K): YouTube streams a 1440p
+# upload in its better codec even to 1080p screens, which keeps drawn type and lines sharp. About 1.7 times the drawing.
+SCALE = 4 / 3
 PAGE = Path(__file__).parent / "page"
 # one grade over every frame so photos, maps and charts read as one film; fresh grain each frame (research, 9 Nov 2026)
 GRADE = "eq=contrast=1.04:saturation=0.92,vignette=PI/6,noise=alls=3:allf=t"  # alls=5 made a minute 324 MB
@@ -85,7 +88,7 @@ def build_page(wd: Path, plan: dict, pack: list[dict]) -> Path:
     return page
 
 
-def _draw(page_file: Path, first: int, last: int, out: Path) -> None:
+def _draw(page_file: Path, first: int, last: int, out: Path, scale: float = 1.0) -> None:
     from playwright.sync_api import sync_playwright  # only the machines that render have it
 
     temp = out.with_suffix(".part.mp4")
@@ -95,7 +98,7 @@ def _draw(page_file: Path, first: int, last: int, out: Path) -> None:
     try:
         with sync_playwright() as pw:
             b = pw.chromium.launch(headless=True, args=["--disable-gpu", "--allow-file-access-from-files"])
-            page = b.new_page(viewport={"width": 1920, "height": 1080})
+            page = b.new_page(viewport={"width": 1920, "height": 1080}, device_scale_factor=scale)
             page.on("pageerror", lambda e: errors.append(str(e)[:300]))
             page.goto(page_file.as_uri(), timeout=120000)
             page.evaluate("window.ready")
@@ -121,6 +124,14 @@ def assemble(wd: Path, parts: list[Path], audio: Path, out: Path) -> None:
                     "-c:v", "copy", "-c:a", "aac", "-b:a", "256k", "-ar", "48000", "-shortest", str(out)], check=True)
 
 
+def _scale(folder: Path) -> float:
+    """A film keeps the size it was begun at: its chunks are joined without encoding again."""
+    mark = folder / "scale.txt"
+    if not mark.exists():
+        mark.write_text(str(1.0 if any(folder.glob("*.mp4")) else SCALE), encoding="utf-8")
+    return float(mark.read_text(encoding="utf-8"))
+
+
 def run(store, p) -> dict:
     wd = store.workdir(p)
     plan = jsonio.read(wd / "shots.json", None)
@@ -131,11 +142,12 @@ def run(store, p) -> dict:
     folder = wd / "render"
     folder.mkdir(exist_ok=True)
     page = build_page(wd, plan, pack)
+    scale = _scale(folder)
     parts = []
     for first, last in chunks(frames(plan["seconds"])):
         part = folder / f"{first:07d}.mp4"
         if not part.exists():
-            _draw(page, first, last, part)
+            _draw(page, first, last, part, scale)
         parts.append(part)
     from studio.production import sound
     heard = sound.mix(wd, voice, plan, store.channel.slug, plan["seconds"] + TAIL)
