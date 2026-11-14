@@ -37,7 +37,7 @@ def test_a_film_youtube_has_goes_to_drive_and_leaves_the_server(store, monkeypat
     assert all((wd / f).exists() for f in ("thumb.jpg", "script.json", "state.json"))
 
 
-def test_without_drive_the_film_goes_on_and_keeps_its_one_copy(store, monkeypatch):
+def test_without_drive_the_film_goes_on_and_the_server_keeps_no_copy(store, monkeypatch):
     p, wd = _made(store)
 
     def no(f, name):
@@ -45,14 +45,14 @@ def test_without_drive_the_film_goes_on_and_keeps_its_one_copy(store, monkeypatc
     monkeypatch.setattr(drive, "save", no)
     out = keep.run(store, p)
     assert out["drive"] is None and "sign-in" in out["why"]
-    assert (wd / "final.mp4").exists() and not (wd / "render").exists()
+    assert not (wd / "final.mp4").exists() and not (wd / "render").exists()  # YouTube has it; the server keeps no film
 
 
 def test_a_drive_failure_never_stops_the_film(store, monkeypatch):
     p, wd = _made(store)
     monkeypatch.setattr(drive, "save", lambda f, name: (_ for _ in ()).throw(RuntimeError("drive 500")))
     out = keep.run(store, p)
-    assert out["drive"] is None and "500" in out["why"] and (wd / "final.mp4").exists()
+    assert out["drive"] is None and "500" in out["why"] and not (wd / "final.mp4").exists()
 
 
 def test_the_film_is_kept_once_youtube_has_made_it():
@@ -99,3 +99,18 @@ def test_drive_puts_every_film_in_one_studio_folder(rt, tmp_path, monkeypatch):
     assert drive.save(f, "One.mp4") == {"id": "file1", "link": "https://drive/file1"}
     drive.save(f, "Two.mp4")
     assert calls["folders"] == 1 and [b["parents"] for b in calls["files"]] == [["folder1"], ["folder1"]]
+
+
+def test_drive_keeps_only_the_newest_films_the_oldest_leaving_first(store, monkeypatch):
+    """The owner, 14 Nov 2026: the films are on YouTube; Drive keeps the latest few, the oldest go to make room."""
+    monkeypatch.setattr(keep, "KEEP_FILMS", 2)
+    gone = []
+    monkeypatch.setattr(drive, "delete", lambda fid: gone.append(fid))
+    for n in range(3):
+        old = store.create(f"old-{n}", TOPIC, f"Old {n}")
+        store.mark(old, "keep", drive=f"d{n}", link="l")
+    p, wd = _made(store)
+    monkeypatch.setattr(drive, "save", lambda f, name: {"id": "new", "link": "l"})
+    keep.run(store, p)
+    assert gone == ["d0", "d1"]
+    assert store.get("old-0").steps["keep"]["drive"] is None and store.get("old-2").steps["keep"]["drive"] == "d2"
