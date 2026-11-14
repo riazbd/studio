@@ -9,8 +9,10 @@ from studio.core.errors import CheckFailed, LLMError
 from studio.providers import modal_client, speech
 
 MAX_CHARS = 1200  # Gemini 3.8 drifts into another voice about every 1,900 characters of one request (forum, Nov 2026)
-PACE = (140, 190)  # words a minute: the top explainer narrators measured 140 (PolyMatter) to 182 (Wendover), research 9 Nov 2026
-DENSE_PACE = (125, 175)  # a chunk thick with numbers is read slower (its digits are spoken as several words)
+# words a minute of a take. 140-190 (PolyMatter to Wendover, research 9 Nov 2026) sounded hurried to the owner (14 Nov):
+# Gemini's takes ran 182 while speaking. Now the calm end, as PolyMatter and Kurzgesagt are heard.
+PACE = (125, 160)
+DENSE_PACE = (110, 145)  # a chunk thick with numbers is read slower (its digits are spoken as several words)
 DRIFT = 0.15  # a take whose median pitch is this far from the film's first take is another voice
 GAP = 0.55
 CHAPTER_GAP = 1.6

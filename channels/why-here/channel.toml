@@ -14,7 +14,7 @@ name = "Rasalgethi"
 models = ["gemini-3.8-flash-tts"]  # no lesser voice model as a fallback: the voice waits for its allowance instead (the owner, 8 November 2026)
 # Gemini 3.8 takes one short constant style line; the long direction block it replaced is, per Google's docs, the most
 # common cause of the voice drifting (research, 9 Nov 2026). Measured on 9 Nov: 179 words a minute, inside the band.
-style = "lively storyteller, brisk conversational pace"
+style = "warm documentary storyteller, calm unhurried pace"  # "brisk" sounded hurried to the owner (14 Nov 2026)
 
 [publish]
 category = "27"  # Education

@@ -19,7 +19,7 @@ def test_a_chunk_already_read_is_not_read_again_until_its_text_changes(tmp_path,
     reads = []
     monkeypatch.setattr(voice.speech, "synth", lambda t, v: reads.append(t) or (b"RIFF", "m"))
     monkeypatch.setattr(voice.speech, "heard_right", lambda w, t: True)
-    monkeypatch.setattr(voice.speech, "voice_print", lambda w, words: {"f0": 110, "wpm": 165})
+    monkeypatch.setattr(voice.speech, "voice_print", lambda w, words: {"f0": 110, "wpm": 145})
     v = Voice("Puck", "d", ("m",))
     voice.read_chunks(v, ["One.", "Two."], tmp_path)
     voice.read_chunks(v, ["One.", "Two."], tmp_path)
@@ -57,7 +57,7 @@ def _ok(monkeypatch, prints):
 def test_a_take_whose_pitch_drifts_15_percent_is_read_again(tmp_path, monkeypatch):
     reads = []
     monkeypatch.setattr(voice.speech, "synth", lambda t, v: reads.append(t) or (b"RIFF", "m"))
-    _ok(monkeypatch, [{"f0": 110, "wpm": 165}, {"f0": 140, "wpm": 165}, {"f0": 112, "wpm": 165}])
+    _ok(monkeypatch, [{"f0": 110, "wpm": 145}, {"f0": 140, "wpm": 145}, {"f0": 112, "wpm": 145}])
     voice.read_chunks(Voice("Puck", "", ("m",)), ["One.", "Two."], tmp_path)
     assert reads == ["One.", "Two.", "Two."]
 
@@ -73,7 +73,18 @@ def test_a_slow_take_is_read_again_faster_and_the_closest_take_is_kept(tmp_path,
 
 def test_every_take_drifting_waits_instead_of_looping(tmp_path, monkeypatch):
     monkeypatch.setattr(voice.speech, "synth", lambda t, v: (b"RIFF", "m"))
-    _ok(monkeypatch, [{"f0": 110, "wpm": 165}] + [{"f0": 160, "wpm": 165}] * voice.TRIES)
+    _ok(monkeypatch, [{"f0": 110, "wpm": 145}] + [{"f0": 160, "wpm": 145}] * voice.TRIES)
     with pytest.raises(LLMError):
         voice.read_chunks(Voice("Puck", "", ("m",)), ["One.", "Two."], tmp_path)
     assert not (tmp_path / "001.wav").exists()
+
+
+def test_a_hurried_take_is_read_again_slower(tmp_path, monkeypatch):
+    """The owner, 14 Nov 2026: "why is the voice-over so fast?" 151 wpm overall, but 182 while speaking: a take over
+    160 is read again, slower."""
+    styles = []
+    monkeypatch.setattr(voice.speech, "synth", lambda t, v: styles.append(v.style) or (b"RIFF" + bytes([len(styles)]), "m"))
+    _ok(monkeypatch, [{"f0": 110, "wpm": 172}, {"f0": 110, "wpm": 150}])
+    voice.read_chunks(Voice("Puck", "storyteller", ("m",)), ["One two three."], tmp_path)
+    assert len(styles) == 2 and "slowly" in styles[1]
+    assert (tmp_path / "000.wav").read_bytes() == b"RIFF" + bytes([2])
