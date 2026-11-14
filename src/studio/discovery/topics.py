@@ -5,6 +5,7 @@ Gap = demand x repeatability x freshness x fit, less a penalty for a crowd. Othe
 file, which housekeeping deletes on the same 30-day rule as the clone test; what is kept is our own subject names and counts."""
 import hashlib
 import math
+import re
 from datetime import datetime, timedelta, timezone
 from statistics import median
 
@@ -102,7 +103,12 @@ def pick(ranked: list[dict], made: list, explore: list[dict]) -> dict | None:
     for m in made:  # names, or the made films' topics: one Wikipedia article is one subject whatever it is called
         done |= {_key(m.get("name") or ""), _key(m.get("wikipedia") or "")} if isinstance(m, dict) else {_key(m)}
     done.discard("")
-    new = lambda t: _key(t["name"]) not in done and _key(t.get("wikipedia") or "") not in done  # noqa: E731
+    names = [w for w in (_words(m.get("name") if isinstance(m, dict) else m) for m in made) if len(w) >= 2]
+
+    def new(t):  # nor a subject whose name holds a made one's whole name ("US National Debt and Treasury Bonds"), or the other way
+        mine = _words(t["name"])
+        held = any(w <= mine or (len(mine) >= 2 and mine <= w) for w in names)
+        return not held and _key(t["name"]) not in done and _key(t.get("wikipedia") or "") not in done
     best = [t for t in ranked if new(t)]
     far = [t for t in explore if new(t)]
     if far and (len(made) + 1) % EXPLORE_EVERY == 0:
@@ -110,6 +116,13 @@ def pick(ranked: list[dict], made: list, explore: list[dict]) -> dict | None:
     if best:
         return best[0]
     return far[0] if far else None  # a subject one channel broke out on beats making nothing (the owner, 8 November 2026)
+
+
+FILLER = {"the", "a", "an", "of", "and", "in", "on", "for", "to", "how", "why", "what"}
+
+
+def _words(name) -> set[str]:
+    return {w for w in re.findall(r"[a-z0-9]+", str(name or "").casefold()) if w not in FILLER}
 
 
 def _key(title: str) -> str:

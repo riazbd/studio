@@ -63,6 +63,10 @@ def plan(channel, now: datetime | None = None) -> str:
             topic = topics.pick(found["topics"], made=made, explore=found.get("explore", []))
     except QuotaExhausted as e:
         return f"waiting: {e}"
+    taken = {p.id for p in films}
+    while topic is not None and _slug(topic["name"]) in taken:  # never over a film already made under that folder name
+        made.append(topic)
+        topic = topics.pick(found["topics"], made=made, explore=found.get("explore", []))
     if topic is None:
         return "nothing to make"
     pid = _slug(topic["name"])

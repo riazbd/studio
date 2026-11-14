@@ -196,3 +196,12 @@ def test_a_subject_already_made_under_another_name_is_not_made_again():
     ranked = [{"name": "US National Debt and Currency", "wikipedia": "National debt of the United States"}, {"name": "Costco", "wikipedia": "Costco"}]
     made = [{"name": "US National Debt", "wikipedia": "National debt of the United States"}]
     assert topics.pick(ranked, made=made, explore=[])["name"] == "Costco"
+
+
+def test_a_subject_whose_name_holds_one_already_made_is_the_same_subject():
+    """14 Nov 2026's list: "US National Debt and Treasury Bonds" (another article) after "US National Debt" was made."""
+    ranked = [{"name": "US National Debt and Treasury Bonds", "wikipedia": "United States public debt"},
+              {"name": "The National Debt of the US", "wikipedia": "x"}, {"name": "Costco", "wikipedia": "Costco"}]
+    made = [{"name": "US National Debt", "wikipedia": "National debt of the United States"}]
+    assert topics.pick(ranked, made=made, explore=[])["name"] == "Costco"
+    assert topics.pick([{"name": "Apple Pay", "wikipedia": "Apple Pay"}], made=[{"name": "Apple", "wikipedia": "Apple Inc."}], explore=[])  # one word is not a subject

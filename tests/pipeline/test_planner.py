@@ -141,3 +141,14 @@ def test_a_used_up_list_is_found_afresh_the_next_day_not_after_a_week(world, sto
     assert world["topics"] == 1  # not asked again the same day
     planner.plan(world["channel"], NOW + timedelta(days=1, hours=1))
     assert world["topics"] == 2
+
+
+def test_a_new_subject_never_takes_the_place_of_a_film_already_made(world, store, monkeypatch):
+    """Two names that make the same folder name would overwrite the first film's record."""
+    monkeypatch.setattr(planner, "_busy", lambda s, now: False)
+    jsonio.write(runtime.cfg().data_dir / "discovery" / f"clone_test-{NOW:%Y-%m}.json", {"chosen": "geography"})
+    first = store.create("suez-canal", {**TOPIC, "name": "Old name", "wikipedia": "Old"}, "Old")
+    first.status = "published"
+    store.save(first)
+    assert planner.plan(world["channel"], NOW) == "nothing to make"
+    assert store.get("suez-canal").title == "Old"
