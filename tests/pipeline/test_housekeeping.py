@@ -226,3 +226,24 @@ def test_a_film_already_in_the_owners_drive_keeps_nothing_bulky_on_the_server(st
     (wd / "script.json").write_text("{}")
     housekeeping.cleanup(store.channel, SATURDAY)
     assert not (wd / "audio").exists() and not (wd / "shots.json").exists() and (wd / "script.json").exists()
+
+
+def test_the_daily_summary_names_a_stuck_film_and_a_publish_that_keeps_failing(store, monkeypatch):
+    """The owner may not look for a month (14 Nov 2026): the one message they get each day says what needs a hand."""
+    from dataclasses import replace
+
+    from studio.core.state import ProductionStore
+    from studio.publishing import approval
+    ch = replace(store.channel, auto_publish=True)
+    store = ProductionStore(ch)
+    sent = []
+    monkeypatch.setattr(notify, "send", lambda t: sent.append(t))
+    stuck = store.create("stuck-film", TOPIC, "Stuck")
+    stuck.status, stuck.fails, stuck.note = "working", 5, "render failed: a broken page"
+    store.save(stuck)
+    _ready(store, "a-film", SATURDAY - timedelta(days=1))
+    monkeypatch.setattr(approval, "approve", lambda s, p: (_ for _ in ()).throw(RuntimeError("invalid_grant: token expired")))
+    housekeeping.publish(ch, SATURDAY)
+    assert housekeeping.summary([ch], SATURDAY) is True
+    assert "stuck-film" in sent[0] and "a broken page" in sent[0]
+    assert "invalid_grant" in sent[0]

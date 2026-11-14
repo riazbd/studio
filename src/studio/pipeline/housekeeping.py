@@ -16,6 +16,7 @@ SUMMARY_HOUR = 16
 KEEP_DAYS = 14
 BULKY_DIRS = ("audio", "cache", "media", "out")
 STATS_EVERY = timedelta(hours=6)
+STUCK_AFTER = 4  # tries of one step: past this a fault is not passing, and the daily summary names it
 PUBLISH_HOUR = 15  # UTC: 10 am in New York, 3 pm in London, 8:30 pm in India, so the first hours have an audience awake
 PUBLISH_GAP = timedelta(hours=20)  # one film a day: a steady day-by-day rhythm, never two fighting for the same first hours
 
@@ -56,8 +57,10 @@ def publish(ch, now: datetime) -> str:
         return "nothing ready"
     try:
         approval.approve(store, ready[0])
-    except Exception as e:  # noqa: BLE001 - quota or network: the next tick tries again
+    except Exception as e:  # noqa: BLE001 - quota or network: the next tick tries again; the daily summary says so
+        jsonio.write(ch.data / "publish.json", {"error": str(e)[:300], "at": now.isoformat(timespec="seconds")})
         return f"waiting: {e}"[:300]
+    (ch.data / "publish.json").unlink(missing_ok=True)
     return f"published {ready[0].id}"
 
 
@@ -72,6 +75,11 @@ def summary(chans, now: datetime) -> bool:
         prods = ProductionStore(ch).all()
         count = lambda s: sum(p.status == s for p in prods)  # noqa: E731
         lines.append(f"{ch.name}: {count('ready')} waiting for approval, {count('working')} in progress, {count('held')} held, {count('published')} published")
+        # what needs a hand, so a month without looking loses nothing silently (the owner, 14 Nov 2026)
+        lines += [f"  stuck: {p.id}, tried {p.fails} times: {p.note[:200]}" for p in prods if p.fails >= STUCK_AFTER and p.status in ("draft", "working")]
+        failed = jsonio.read(ch.data / "publish.json", {})
+        if failed.get("error"):
+            lines.append(f"  could not publish since {failed['at'][:16]}: {failed['error'][:200]}")
     lines.append(f"Modal credit left this month (before the stop line): ${runtime.ledger().modal_left():.2f}")
     notify.send("\n".join(lines))
     st["summary"] = today
