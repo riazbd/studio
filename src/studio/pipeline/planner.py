@@ -55,7 +55,7 @@ def plan(channel, now: datetime | None = None) -> str:
         niche = _clone_verdict(channel, now)
         if niche is None:
             return "no niche passed the clone test"
-        made = [p.topic.get("name") for p in films]
+        made = [p.topic for p in films]
         found = _topics(channel, niche, now)
         topic = topics.pick(found["topics"], made=made, explore=found.get("explore", []))
         if topic is None:

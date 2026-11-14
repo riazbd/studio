@@ -189,3 +189,10 @@ def test_a_subject_sensitive_in_any_batch_stays_out(monkeypatch):
 def test_a_title_the_model_copied_with_its_spacing_or_case_changed_still_counts(monkeypatch):
     fake_world(monkeypatch, {"subjects": [{**GROUPS["subjects"][0], "titles": ["why  suez Matters ", "The Suez problem"]}]})
     assert topics.run("why-here", Niche, now=NOW)["topics"][0]["broke_out"] == 2
+
+
+def test_a_subject_already_made_under_another_name_is_not_made_again():
+    """14 Nov 2026: "US National Debt and Currency" came up after "US National Debt" was made; both are one article."""
+    ranked = [{"name": "US National Debt and Currency", "wikipedia": "National debt of the United States"}, {"name": "Costco", "wikipedia": "Costco"}]
+    made = [{"name": "US National Debt", "wikipedia": "National debt of the United States"}]
+    assert topics.pick(ranked, made=made, explore=[])["name"] == "Costco"

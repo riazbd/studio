@@ -95,11 +95,16 @@ def allowed(subject: dict) -> bool:
     return all(subject.get(k) is False for k in SENSITIVE)
 
 
-def pick(ranked: list[dict], made: list[str], explore: list[dict]) -> dict | None:
+def pick(ranked: list[dict], made: list, explore: list[dict]) -> dict | None:
     """The next subject, or None: with nothing left it makes nothing rather than inventing a topic. When no subject has
     broken out on two channels yet, the ones that broke out on one are made instead."""
-    best = [t for t in ranked if t["name"] not in made]
-    far = [t for t in explore if t["name"] not in made]
+    done = set()
+    for m in made:  # names, or the made films' topics: one Wikipedia article is one subject whatever it is called
+        done |= {_key(m.get("name") or ""), _key(m.get("wikipedia") or "")} if isinstance(m, dict) else {_key(m)}
+    done.discard("")
+    new = lambda t: _key(t["name"]) not in done and _key(t.get("wikipedia") or "") not in done  # noqa: E731
+    best = [t for t in ranked if new(t)]
+    far = [t for t in explore if new(t)]
     if far and (len(made) + 1) % EXPLORE_EVERY == 0:
         return far[0]
     if best:
