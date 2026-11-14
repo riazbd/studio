@@ -20,6 +20,8 @@ def _made(store):
     (wd / "audio" / "voice.wav").write_bytes(b"voice")
     (wd / "thumb.jpg").write_bytes(b"thumb")
     (wd / "script.json").write_text("{}")
+    (wd / "reel.html").write_text("page")
+    (wd / "shots.json").write_text("{}")
     return p, wd
 
 
@@ -30,8 +32,9 @@ def test_a_film_youtube_has_goes_to_drive_and_leaves_the_server(store, monkeypat
     out = keep.run(store, p)
     assert sent == [(b"film", "A film.mp4")] and out["drive"] == "f1" and out["link"] == "https://drive/f1"
     assert not (wd / "final.mp4").exists() and not (wd / "render").exists() and not (wd / "assets" / "clip3").exists()
-    # what a remake or an appeal needs stays: the voice, the photographs, the thumbnail, the script
-    assert all((wd / f).exists() for f in ("audio/voice.wav", "assets/picture_1.jpg", "thumb.jpg", "script.json"))
+    # the owner, 14 Nov 2026: nothing bulky stays on the server; what an appeal needs is the script, sources and record
+    assert not any((wd / f).exists() for f in ("audio", "assets", "reel.html", "shots.json"))
+    assert all((wd / f).exists() for f in ("thumb.jpg", "script.json", "state.json"))
 
 
 def test_without_drive_the_film_goes_on_and_keeps_its_one_copy(store, monkeypatch):

@@ -26,8 +26,11 @@ def _published_at(p) -> datetime | None:
 
 
 def cleanup(channel, now: datetime) -> None:
+    from studio.publishing import keep
     store = ProductionStore(channel)
     for p in store.all():
+        if "keep" in p.steps:  # in the owner's Drive and on YouTube: nothing it was made from stays here
+            keep.clear(store.workdir(p))
         at = _published_at(p)
         if p.status != "published" or not at or now - at < timedelta(days=KEEP_DAYS):
             continue

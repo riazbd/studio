@@ -224,7 +224,10 @@ def mix(wd: Path, voice: Path, plan: dict, slug: str, seconds: float) -> dict:
     """Writes audio/mix.wav: the voice, its music and its effects, at YouTube's loudness. Returns what went in."""
     audio = wd / "audio"
     folder = library(slug)
-    tags = jsonio.read(folder / "tags.json", {})
+    try:  # a track added to the library is heard once, when a film first needs music (nothing ever called this: 14 Nov 2026)
+        tags = tag(folder)
+    except QuotaExhausted:  # the tracks heard so far will do; music never holds the film
+        tags = jsonio.read(folder / "tags.json", {})
     used = jsonio.read(folder / "used.json", {})
     chosen = beds(plan.get("chapters") or [{"start": 0}], seconds, tags, used)
     fx, n = effects(plan["shots"], seconds)

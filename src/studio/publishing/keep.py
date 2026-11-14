@@ -4,15 +4,20 @@ import shutil
 
 from studio.providers import drive
 
-BULKY = ("render",)  # the drawn parts; the film has them now
+# Everything the film was made from: the film has it now. What stays is small: the script, its sources, the record,
+# the thumbnails and captions (the owner, 14 Nov 2026: the server is no place to keep films or their parts).
+BULKY = ("render", "audio", "assets", "plans", "reel.html", "shots.json", "short.ass", "short.mp4")
+
+
+def clear(wd) -> None:
+    for name in BULKY:
+        f = wd / name
+        shutil.rmtree(f, ignore_errors=True) if f.is_dir() else f.unlink(missing_ok=True)
 
 
 def run(store, p) -> dict:
     wd = store.workdir(p)
-    for name in BULKY:
-        shutil.rmtree(wd / name, ignore_errors=True)
-    for clip in (wd / "assets").glob("clip*"):
-        shutil.rmtree(clip, ignore_errors=True)
+    clear(wd)
     film = wd / "final.mp4"
     if not film.exists():
         return {"drive": None, "why": "no film on the server"}

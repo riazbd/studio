@@ -212,3 +212,17 @@ def test_a_film_youtube_will_not_make_public_is_tried_again_next_tick(store, mon
     monkeypatch.setattr(approval, "approve", no)
     _ready(ProductionStore(ch), "a-film", SATURDAY - timedelta(days=1))
     assert housekeeping.publish(ch, SATURDAY).startswith("waiting")
+
+
+def test_a_film_already_in_the_owners_drive_keeps_nothing_bulky_on_the_server(store):
+    """The owner, 14 Nov 2026: the server is no place to keep films or their parts."""
+    v = store.create("kept-film", TOPIC)
+    v.status = "ready"
+    store.mark(v, "keep", drive="f1")
+    wd = store.workdir(v)
+    (wd / "audio").mkdir()
+    (wd / "audio" / "voice.wav").write_bytes(b"x")
+    (wd / "shots.json").write_text("{}")
+    (wd / "script.json").write_text("{}")
+    housekeeping.cleanup(store.channel, SATURDAY)
+    assert not (wd / "audio").exists() and not (wd / "shots.json").exists() and (wd / "script.json").exists()

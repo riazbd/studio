@@ -106,7 +106,14 @@ def checked(extra: dict | None, script: dict, chapters: list[dict], phrases: lis
     return out
 
 
-def build(script: dict, chapters: list[dict], pack: list[dict], used: set[str], topic: dict, extra: dict | None = None, channel_id: str = "") -> dict:
+def credits(music: list[str]) -> str:
+    """The tracks under the film, as the Audio Library names its files: "Title - Artist.mp3"."""
+    names = [f.rsplit(".", 1)[0].rsplit(" - ", 1) for f in music]
+    return "Music: " + "; ".join(f"{n[0]} by {n[1]}" if len(n) == 2 else n[0] for n in names) + " (YouTube Audio Library)" if names else ""
+
+
+def build(script: dict, chapters: list[dict], pack: list[dict], used: set[str], topic: dict, extra: dict | None = None, channel_id: str = "",
+          music: list[str] | None = None) -> dict:
     extra = extra or {}
     sentences = [s["text"] for c in script["chapters"] for s in c["sentences"]]
     parts = [extra.get("summary") or " ".join(sentences[:2])]
@@ -116,6 +123,8 @@ def build(script: dict, chapters: list[dict], pack: list[dict], used: set[str], 
     seen = dict.fromkeys((e["source"], e["url"]) for e in pack if e["id"] in used)
     if seen:
         parts.append(CHECKED + "\nSources:\n" + "\n".join(f"{name}: {url}" for name, url in seen))
+    if music:
+        parts.append(credits(music))
     if channel_id:
         parts.append(SUBSCRIBE.format(id=channel_id))
     if extra.get("hashtags"):
@@ -187,7 +196,8 @@ def run(store, p) -> dict:
     voice = jsonio.read(wd / "audio" / "words.json", None)
     if voice and voice.get("words"):
         (wd / "captions.srt").write_text(captions.srt(script, voice["words"], voice["seconds"]), encoding="utf-8")
-    meta = build({**script, "title": named[0]}, chapters, pack, used, p.topic, extra, store.channel.youtube_id)
+    meta = build({**script, "title": named[0]}, chapters, pack, used, p.topic, extra, store.channel.youtube_id,
+                 music=(p.steps.get("render") or {}).get("music"))
     summary = meta["description"].split(BREAK, 1)[0]
     series = " ".join(str(raw.get("series", "")).split())[:60] if isinstance(raw, dict) else ""
     return {**meta, "titles": named, "keywords": phrases[:10], "series": series, "localizations": localize(meta["title"], meta["description"], summary)}

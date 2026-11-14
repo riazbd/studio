@@ -120,3 +120,40 @@ def test_drawn_sounds_follow_each_elements_own_time():
     got = sound.cues(shots)
     assert [t for t, n in got if n == "thock"] == [round(max(x - sound.LEAD, 0), 3) for x in (0.0, 2.0, 4.0)]  # the page runs LEAD ahead
     assert [t for t, n in got if n == "pop"] == [round(x - sound.LEAD, 3) for x in (6.0, 9.0)]
+
+
+def test_tracks_the_owner_added_are_heard_and_used_without_anyone_tagging_them(tmp_path, monkeypatch):
+    """14 Nov 2026: twelve tracks sat in the library and four films went out with no music: nothing ever tagged them."""
+    pytest.importorskip("imageio_ffmpeg")
+    lib = tmp_path / "music"
+    lib.mkdir()
+    _tone(lib / "bed.wav", 20, 220, .5)
+    (lib / "bed.mp3").write_bytes((lib / "bed.wav").read_bytes())
+    (lib / "bed.wav").unlink()
+    monkeypatch.setattr(sound, "library", lambda slug: lib)
+    monkeypatch.setattr(sound, "_listen", lambda clip: {"mood": "tense", "energy": 3, "fits": True})
+    wd = tmp_path / "film"
+    (wd / "audio").mkdir(parents=True)
+    _tone(wd / "audio" / "voice.wav", 30, 300, .3)
+    plan = {"seconds": 30, "chapters": [{"start": 0}], "shots": [{"kind": "map", "start": 0, "end": 30, "overlays": []}]}
+    assert sound.mix(wd, wd / "audio" / "voice.wav", plan, "c", 30.8)["music"] == ["bed.mp3"]
+    assert "bed.mp3" in jsonio.read(lib / "tags.json", {})
+
+
+def test_music_nobody_could_listen_to_yet_never_stops_the_film(tmp_path, monkeypatch):
+    pytest.importorskip("imageio_ffmpeg")
+    lib = tmp_path / "music"
+    lib.mkdir()
+    _tone(lib / "bed.wav", 20, 220, .5)
+    (lib / "bed.mp3").write_bytes((lib / "bed.wav").read_bytes())
+    (lib / "bed.wav").unlink()
+    monkeypatch.setattr(sound, "library", lambda slug: lib)
+
+    def deaf(clip):
+        raise sound.QuotaExhausted("no model could listen")
+    monkeypatch.setattr(sound, "_listen", deaf)
+    wd = tmp_path / "film"
+    (wd / "audio").mkdir(parents=True)
+    _tone(wd / "audio" / "voice.wav", 30, 300, .3)
+    plan = {"seconds": 30, "chapters": [{"start": 0}], "shots": [{"kind": "map", "start": 0, "end": 30, "overlays": []}]}
+    assert sound.mix(wd, wd / "audio" / "voice.wav", plan, "c", 30.8)["music"] == []

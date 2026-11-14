@@ -114,3 +114,13 @@ def test_a_summary_that_talks_about_the_video_instead_of_the_story_falls_back():
     """The first film's summary began 'Viewers will see ... explained': words about the video, not the story."""
     for meta in ("Viewers will see why one ditch rules trade.", "In this video, one ship stopped everything.", "This video shows why one ship stopped."):
         assert package.checked({**EXTRA, "summary": meta}, SCRIPT, CHAPTERS, [])["summary"] == ""
+
+
+def test_the_music_under_the_film_is_credited_in_its_description():
+    """Audio Library tracks under a Creative Commons licence must be credited; a credit on the others costs nothing."""
+    got = package.build(SCRIPT, CHAPTERS, PACK, {"E1"}, {"name": "Suez Canal"}, {}, "UCabc",
+                        music=["Duty Calls - Rod Kim.mp3", "Habanera from Carmen (Georges Bizet) - Golden Cut Reborn.mp3"])
+    d = got["description"]
+    assert "Music: Duty Calls by Rod Kim; Habanera from Carmen (Georges Bizet) by Golden Cut Reborn (YouTube Audio Library)" in d
+    assert d.index("Music:") < d.index("sub_confirmation")
+    assert "Music:" not in package.build(SCRIPT, CHAPTERS, PACK, {"E1"}, {"name": "Suez Canal"}, {}, "UCabc")["description"]
