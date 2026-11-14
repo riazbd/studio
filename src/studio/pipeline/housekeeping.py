@@ -16,6 +16,8 @@ SUMMARY_HOUR = 16
 KEEP_DAYS = 14
 BULKY_DIRS = ("audio", "cache", "media", "out")
 STATS_EVERY = timedelta(hours=6)
+PUBLISH_HOUR = 15  # UTC: 10 am in New York, 3 pm in London, 8:30 pm in India, so the first hours have an audience awake
+PUBLISH_GAP = timedelta(hours=20)  # one film a day: a steady day-by-day rhythm, never two fighting for the same first hours
 
 
 def _published_at(p) -> datetime | None:
@@ -33,6 +35,27 @@ def cleanup(channel, now: datetime) -> None:
         for name in BULKY_DIRS:
             shutil.rmtree(wd / name, ignore_errors=True)
         (wd / "final.mp4").unlink(missing_ok=True)
+
+
+def publish(ch, now: datetime) -> str:
+    """A channel set to publish by itself (the owner, 14 Nov 2026: "I want to do nothing") puts its oldest ready film
+    out at the daily slot, with its thumbnail, captions and playlist; a refusal or a spent quota waits for the next tick."""
+    if not ch.auto_publish:
+        return "owner"
+    from studio.publishing import approval
+    store = ProductionStore(ch)
+    films = store.all()
+    last = max((at for at in map(_published_at, films) if at), default=None)
+    if now.hour < PUBLISH_HOUR or (last and now - last < PUBLISH_GAP):
+        return "not yet"
+    ready = sorted((p for p in films if p.status == "ready" and "upload" in p.steps), key=lambda p: p.steps["upload"].get("at", ""))
+    if not ready:
+        return "nothing ready"
+    try:
+        approval.approve(store, ready[0])
+    except Exception as e:  # noqa: BLE001 - quota or network: the next tick tries again
+        return f"waiting: {e}"[:300]
+    return f"published {ready[0].id}"
 
 
 def summary(chans, now: datetime) -> bool:
@@ -174,6 +197,9 @@ def run(now: datetime | None = None) -> dict:
         stats(ch, now)
         brand(ch, now)
         reports(ch, now)
+        out = publish(ch, now)
+        if out.startswith("waiting"):
+            print(f"{ch.slug}: {out}")
     clone_test.purge(now)
     topics.purge(now)
     plans = {}

@@ -164,3 +164,51 @@ def test_a_failed_report_fetch_changes_nothing_and_tries_again_next_tick(store, 
     assert housekeeping.reports(store.channel, SATURDAY) == 0
     monkeypatch.setattr(youtube, "new_reports", lambda ch, since: [])
     assert housekeeping.reports(store.channel, SATURDAY + timedelta(minutes=10)) == 0
+
+
+def _ready(store, pid, uploaded):
+    v = store.create(pid, TOPIC, pid)
+    store.mark(v, "upload", video_id=f"yt-{pid}", at=uploaded.isoformat(), extras={})
+    v.status = "ready"
+    store.save(v)
+    return v
+
+
+def test_a_channel_set_to_publish_by_itself_puts_its_oldest_ready_film_out_once_a_day(store, monkeypatch):
+    """The owner, 14 Nov 2026: "I do not want to publish either. I want to do nothing." """
+    from dataclasses import replace
+
+    from studio.core.state import ProductionStore
+    from studio.publishing import approval
+    ch = replace(store.channel, auto_publish=True)
+    store = ProductionStore(ch)
+    out = []
+    monkeypatch.setattr(approval, "approve", lambda s, p: out.append(p.id) or (setattr(p, "status", "published"), s.mark(p, "publish", at=SATURDAY.isoformat())))
+    _ready(store, "older", SATURDAY - timedelta(days=2))
+    _ready(store, "newer", SATURDAY - timedelta(days=1))
+    morning = SATURDAY.replace(hour=housekeeping.PUBLISH_HOUR - 1)
+    assert housekeeping.publish(ch, morning) == "not yet" and out == []
+    assert housekeeping.publish(ch, SATURDAY) == "published older" and out == ["older"]
+    assert housekeeping.publish(ch, SATURDAY + timedelta(hours=3)) == "not yet"  # one a day
+    assert housekeeping.publish(ch, SATURDAY + timedelta(days=1)) == "published newer"
+
+
+def test_a_channel_not_set_to_publish_by_itself_waits_for_the_owner(store, monkeypatch):
+    from studio.publishing import approval
+    monkeypatch.setattr(approval, "approve", lambda s, p: (_ for _ in ()).throw(AssertionError("published")))
+    _ready(store, "a-film", SATURDAY - timedelta(days=1))
+    assert housekeeping.publish(store.channel, SATURDAY) == "owner"
+
+
+def test_a_film_youtube_will_not_make_public_is_tried_again_next_tick(store, monkeypatch):
+    from dataclasses import replace
+
+    from studio.core.state import ProductionStore
+    from studio.publishing import approval
+    ch = replace(store.channel, auto_publish=True)
+
+    def no(s, p):
+        raise RuntimeError("quota")
+    monkeypatch.setattr(approval, "approve", no)
+    _ready(ProductionStore(ch), "a-film", SATURDAY - timedelta(days=1))
+    assert housekeeping.publish(ch, SATURDAY).startswith("waiting")

@@ -25,7 +25,7 @@ PAGES = ("dashboard", "content", "production", "topics", "system")
 
 STEP_NAMES = {"evidence": "তথ্য সংগ্রহ", "script": "স্ক্রিপ্ট", "voice": "ভয়েস", "shots": "দৃশ্য পরিকল্পনা",
               "assets": "ম্যাপ, ছবি, ফুটেজ", "render": "রেন্ডার", "thumb": "থাম্বনেইল", "package": "টাইটেল ও বর্ণনা",
-              "check": "শেষ পরীক্ষা", "upload": "প্রাইভেট আপলোড", "hd": "YouTube-এ HD তৈরি"}
+              "check": "শেষ পরীক্ষা", "upload": "প্রাইভেট আপলোড", "short": "Short তৈরি ও আপলোড", "hd": "YouTube-এ HD তৈরি"}
 STATUS = {"draft": ("তৈরি হচ্ছে", "blue"), "working": ("তৈরি হচ্ছে", "blue"), "ready": ("অনুমোদন বাকি", "amber"),
           "published": ("প্রকাশিত", "green"), "held": ("আটকে আছে", "red"), "dropped": ("বাদ", "grey")}
 
@@ -231,6 +231,8 @@ def _approval(store, p) -> str:
     secs = p.steps.get("check", {}).get("seconds") or p.steps.get("voice", {}).get("seconds")
     length = f'<span class="muted num">{_clock(secs)}</span>' if secs else ""
     why = f'<p class="sub">{esc(p.topic["why"])}</p>' if p.topic.get("why") else ""
+    if store.channel.auto_publish:  # housekeeping.PUBLISH_HOUR is 15 UTC, 9 pm in Bangladesh
+        why += '<p class="muted small">আপনাকে কিছু করতে হবে না: প্রতিদিন বাংলাদেশ সময় রাত ৯টায় একটা করে নিজে থেকেই প্রকাশ হয়।</p>'
     return f"""<div class="approve"><div class="screen">{player}</div><div class="decide">
 <p class="muted small">{esc(store.channel.name)} {length}</p><h3>{esc(_title(p))}</h3>{why}{error}{_alternates(store, p)}
 <form method="post" action="approve/{key}" data-confirm="এই ভিডিও এখনই সবার জন্য প্রকাশ হবে।"><button class="btn primary wide">প্রকাশ করুন</button></form>

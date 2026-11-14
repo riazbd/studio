@@ -89,6 +89,9 @@ def approve(store, p) -> None:
     video_id = _waiting(p)
     try:
         finish(store, p)  # never public without its thumbnail
+        clip = (p.steps.get("short") or {}).get("video_id")
+        if clip:  # the Short first: a failure leaves both private, and the next try does both
+            youtube.make_public(store.channel, clip)
         youtube.make_public(store.channel, video_id)
     except Exception as e:
         p.note = f"could not go public: {e}"[:300]
@@ -105,6 +108,7 @@ def reject(store, p, reason: str = "") -> None:
     p.status, p.note = "dropped", f"rejected: {reason}"[:600]
     store.save(p)
     try:
-        youtube.delete(store.channel, video_id)
+        for vid in filter(None, [(p.steps.get("short") or {}).get("video_id"), video_id]):
+            youtube.delete(store.channel, vid)
     except Exception as e:  # noqa: BLE001 - it is private, so a leftover harms nothing; the owner just needs to know
         notify.send(f"Rejected {p.id}, but its private copy {video_id} is still on YouTube: {e}"[:500])

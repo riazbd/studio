@@ -60,7 +60,10 @@ def advance(store, p, fmt) -> str:
 def _finish(store, p, label: str) -> str:
     p.status = "ready"
     store.save(p)
-    notify.send(f"Waiting for your approval on {store.channel.name}: {p.title or p.id}")
+    if store.channel.auto_publish:
+        notify.send(f"Ready on {store.channel.name}: {p.title or p.id}. It goes public by itself at the next daily slot.")
+    else:
+        notify.send(f"Waiting for your approval on {store.channel.name}: {p.title or p.id}")
     return f"ready {label}"
 
 

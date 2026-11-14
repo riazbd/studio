@@ -143,6 +143,49 @@ def test_a_subject_that_pulls_clicks_by_itself_ranks_higher_than_the_same_subjec
     strong = {**GROUPS["subjects"][0], "pull": 1.0}
     fake_world(monkeypatch, {"subjects": [strong]})
     high = topics.run("why-here", Niche, now=NOW)["topics"][0]["score"]
+    for f in (runtime.cfg().data_dir / "discovery").glob("groups-*.json"):
+        f.unlink()  # a day's answers are kept; this is another answer
     fake_world(monkeypatch, {"subjects": [{**strong, "pull": 0.0}]})
     low = topics.run("why-here", Niche, now=NOW)["topics"][0]["score"]
     assert high > low > 0 and abs(low / high - 0.6) < 0.01
+
+
+def test_every_breakout_is_grouped_best_first_not_only_the_first_400_by_alphabet(monkeypatch):
+    """14 Nov 2026: 1,707 breakouts, but only the first 400 by alphabet went to the model in one call; four subjects came
+    back and the line stood idle. Every breakout now goes, the strongest first, a batch a call."""
+    monkeypatch.setattr(topics, "BATCH", 10)
+    n = 25
+    uploads = {f"c{i}": [vid(f"Title {i:04d}", 1000 + i)] + [vid(f"o{i}-{k}", 100) for k in range(4)] for i in range(n)}
+    monkeypatch.setattr(youtube_public, "search_channels", lambda q, after, order="viewCount": set(uploads))
+    monkeypatch.setattr(youtube_public, "deep_uploads", lambda ch: uploads[ch])
+    monkeypatch.setattr(wikipedia, "monthly_views", lambda title, now: 50_000)
+    seen = []
+    monkeypatch.setattr(llm, "complete", lambda prompt, **k: seen.append(prompt.split("Titles:\n", 1)[1].splitlines()) or {"subjects": []})
+    topics.run("why-here", Niche, now=NOW)
+    assert len(seen) == 3 and sum(map(len, seen)) == n
+    assert seen[0][0] == f"Title {n - 1:04d}"  # the biggest breakout first
+
+
+def test_one_subject_found_in_two_batches_is_one_subject_with_both_channels(monkeypatch):
+    fake_world(monkeypatch, {})
+    halves = iter([{"subjects": [{**GROUPS["subjects"][0], "titles": ["Why Suez matters"]}]},
+                   {"subjects": [{**GROUPS["subjects"][0], "name": "The Suez Canal", "titles": ["The Suez problem"]}]}])
+    monkeypatch.setattr(topics, "BATCH", 1)
+    monkeypatch.setattr(llm, "complete", lambda *a, **k: next(halves, {"subjects": []}))
+    got = topics.run("why-here", Niche, now=NOW)["topics"]
+    assert len(got) == 1 and got[0]["broke_out"] == 2
+
+
+def test_a_subject_sensitive_in_any_batch_stays_out(monkeypatch):
+    fake_world(monkeypatch, {})
+    halves = iter([{"subjects": [{**GROUPS["subjects"][0], "titles": ["Why Suez matters"]}]},
+                   {"subjects": [{**GROUPS["subjects"][0], "titles": ["The Suez problem"], "partisan": True}]}])
+    monkeypatch.setattr(topics, "BATCH", 1)
+    monkeypatch.setattr(llm, "complete", lambda *a, **k: next(halves, {"subjects": []}))
+    got = topics.run("why-here", Niche, now=NOW)
+    assert got["topics"] == [] and got["explore"] == []
+
+
+def test_a_title_the_model_copied_with_its_spacing_or_case_changed_still_counts(monkeypatch):
+    fake_world(monkeypatch, {"subjects": [{**GROUPS["subjects"][0], "titles": ["why  suez Matters ", "The Suez problem"]}]})
+    assert topics.run("why-here", Niche, now=NOW)["topics"][0]["broke_out"] == 2

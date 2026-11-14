@@ -38,6 +38,7 @@ class Channel:
     active: bool = True
     category: str = "27"
     synthetic_media: bool = True
+    auto_publish: bool = False  # true: a ready film goes public by itself at the daily slot; false: the owner's yes on the dashboard
     google_client: str = ""
     niches: tuple[Niche, ...] = ()  # in order of preference; the clone test picks from them
     niche: str = ""  # the niche this channel is built for; the monthly clone test then only watches it (the owner, 8 November 2026)
@@ -71,6 +72,7 @@ def _load(path: Path) -> Channel:
                        active=c.get("active", True), google_client=c.get("google_client", ""),
                        voice=Voice(v["name"], " ".join(v.get("style", "").split()), tuple(v["models"])),
                        category=str(p.get("category", "27")), synthetic_media=p.get("synthetic_media", True),
+                       auto_publish=p.get("auto", False),
                        niches=tuple(Niche(n["name"], tuple(n["queries"]), n.get("control", False)) for n in d.get("niche", ())),
                        niche=c.get("niche", ""))
     except KeyError as e:

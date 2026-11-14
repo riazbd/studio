@@ -9,6 +9,7 @@ from studio.discovery import clone_test, topics
 
 MAX_WAITING = 4  # films waiting for the owner; more than this and the owner is the bottleneck, not the machine
 TOPICS_EVERY = timedelta(days=7)
+USED_UP_AGAIN = timedelta(days=1)  # the census is a day's; the same day would find the same list
 UNFINISHED = ("draft", "working")  # a held film waits for attention without stopping the line
 MAX_UNFINISHED = 3  # films being made at once: one waiting to try again lets the next start, but only so many
 
@@ -29,9 +30,11 @@ def _clone_verdict(channel, now):
     return next((n for n in channel.niches if n.name == clone_test.verdict(result)), None)
 
 
-def _topics(channel, niche, now) -> dict:
+def _topics(channel, niche, now, used_up: bool = False) -> dict:
+    """The week's list; one whose every subject is made is found afresh after a day, not left idle for the week."""
     saved = jsonio.read(runtime.cfg().data_dir / "channels" / channel.slug / "topics.json", None)
-    if saved and now - datetime.fromisoformat(saved["at"]) < TOPICS_EVERY:
+    age = now - datetime.fromisoformat(saved["at"]) if saved else None
+    if saved and age < TOPICS_EVERY and not (used_up and age >= USED_UP_AGAIN):
         return saved
     return topics.run(channel.slug, niche, now=now)
 
@@ -52,11 +55,14 @@ def plan(channel, now: datetime | None = None) -> str:
         niche = _clone_verdict(channel, now)
         if niche is None:
             return "no niche passed the clone test"
+        made = [p.topic.get("name") for p in films]
         found = _topics(channel, niche, now)
+        topic = topics.pick(found["topics"], made=made, explore=found.get("explore", []))
+        if topic is None:
+            found = _topics(channel, niche, now, used_up=True)
+            topic = topics.pick(found["topics"], made=made, explore=found.get("explore", []))
     except QuotaExhausted as e:
         return f"waiting: {e}"
-    made = [p.topic.get("name") for p in films]
-    topic = topics.pick(found["topics"], made=made, explore=found.get("explore", []))
     if topic is None:
         return "nothing to make"
     pid = _slug(topic["name"])

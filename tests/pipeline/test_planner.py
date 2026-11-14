@@ -98,7 +98,7 @@ def test_the_clone_test_runs_once_a_month_and_topics_once_a_week(world, store, m
     assert (world["clone"], world["topics"]) == (1, 1)
     jsonio.write(runtime.cfg().data_dir / "discovery" / f"clone_test-{NOW:%Y-%m}.json", {"chosen": "geography"})
     monkeypatch.setattr(planner, "_busy", lambda s, now: False)
-    planner.plan(world["channel"], NOW + timedelta(days=1))
+    planner.plan(world["channel"], NOW + timedelta(hours=12))
     assert (world["clone"], world["topics"]) == (1, 1)
     planner.plan(world["channel"], NOW + timedelta(days=8))
     assert (world["clone"], world["topics"]) == (1, 2)
@@ -129,3 +129,15 @@ def test_a_saved_test_with_no_choice_is_judged_again_by_the_current_rule(world, 
 def test_a_channel_fixed_to_its_niche_starts_films_in_it_without_waiting_for_the_monthly_test(world, store):
     ch = replace(world["channel"], niches=(Niche("geography"), Niche("economics"), Niche("clones", control=True)), niche="economics")
     assert planner.plan(ch, NOW).startswith("started") and world["clone"] == 0
+
+
+def test_a_used_up_list_is_found_afresh_the_next_day_not_after_a_week(world, store, monkeypatch):
+    """14 Nov 2026: every subject on the list was made and the line stood idle for days waiting for the weekly refresh."""
+    monkeypatch.setattr(planner, "_busy", lambda s, now: False)
+    jsonio.write(runtime.cfg().data_dir / "discovery" / f"clone_test-{NOW:%Y-%m}.json", {"chosen": "geography"})
+    assert planner.plan(world["channel"], NOW).startswith("started")
+    assert world["topics"] == 1
+    assert planner.plan(world["channel"], NOW + timedelta(hours=3)) == "nothing to make"
+    assert world["topics"] == 1  # not asked again the same day
+    planner.plan(world["channel"], NOW + timedelta(days=1, hours=1))
+    assert world["topics"] == 2

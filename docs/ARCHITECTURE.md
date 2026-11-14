@@ -1,6 +1,6 @@
 # Studio architecture
 
-Studio is an automated YouTube business. It picks topics from data, makes the video, and asks the owner for one approval.
+Studio is an automated YouTube business. It picks topics from data, makes the video and its Short, and publishes them: by itself where the channel says so, otherwise on the owner's one approval.
 [PLAN.md](PLAN.md) says what is being built and why. This file says how the code is laid out.
 
 ## The ideas
@@ -46,7 +46,7 @@ These stages arrive with their part of the plan: `discovery/` (census, demand, G
 5. **Secrets are read in one place**, `core.settings`, and are never printed or committed.
 6. **Nothing starts without a scored topic.** `ProductionStore.create` refuses a topic with no score and reason, so hand-picked videos cannot enter.
 7. **A failed check holds a video back.** Nothing publishes around a failed step.
-8. **Nothing goes public without the owner.** Uploads are always private. Only `publishing.approval.approve` makes a video public, and it reads the status back.
+8. **Nothing goes public except through `publishing.approval.approve`.** Uploads are always private. `approve` makes a video (and its Short) public and reads the status back. It runs on the owner's yes on the dashboard, or, for a channel whose `[publish] auto = true` (the owner's standing choice, 14 Nov 2026), at the daily slot in `pipeline.housekeeping.publish`: one film a day at 15:00 UTC.
 9. **A video's record is kept.** Cleanup removes bulky files only, because the script, evidence and state are the proof for an appeal.
 
 `tests/test_architecture.py` enforces rules 1, 2, 3 and 5. The rest have their own tests.

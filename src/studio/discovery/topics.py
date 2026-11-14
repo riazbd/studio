@@ -3,6 +3,7 @@ channels that did not expect it, by people looking it up, and by nobody having d
 
 Gap = demand x repeatability x freshness x fit, less a penalty for a crowd. Other channels' titles stay only in the census
 file, which housekeeping deletes on the same 30-day rule as the clone test; what is kept is our own subject names and counts."""
+import hashlib
 import math
 from datetime import datetime, timedelta, timezone
 from statistics import median
@@ -21,7 +22,8 @@ CROWD_PENALTY = 10.0
 RECENT_DAYS = 90
 ROSTER_DAYS = 365
 MAX_CHANNELS = 300
-MAX_TITLES = 400
+MAX_TITLES = 3000
+BATCH = 150  # titles a call: one call on the first 400 by alphabet, of 1,707, gave four subjects and an idle line (14 Nov 2026)
 KEEP_DAYS = 30
 EXPLORE_EVERY = 5  # four in five go to the best subject, the fifth somewhere new
 SENSITIVE = ("war", "casualties", "partisan", "living_person", "crime", "advice")  # advice: YouTube does not pay for AI voices giving financial advice
@@ -105,6 +107,42 @@ def pick(ranked: list[dict], made: list[str], explore: list[dict]) -> dict | Non
     return far[0] if far else None  # a subject one channel broke out on beats making nothing (the owner, 8 November 2026)
 
 
+def _key(title: str) -> str:
+    """A title as the model may copy it back: spacing and case changed."""
+    return " ".join(str(title).casefold().split())
+
+
+def _grouped(niche: str, titles: list[str], now: datetime) -> list[dict]:
+    """One batch's subjects, kept as they come: a run the quota stops resumes without asking again."""
+    path = _folder() / f"groups-{now:%Y-%m-%d}.json"
+    kept = jsonio.read(path, {})
+    k = hashlib.sha1("\n".join([niche, *titles]).encode()).hexdigest()[:20]
+    if k not in kept:
+        got = llm.complete(PROMPT.format(niche=niche, titles="\n".join(titles)), json_schema=SCHEMA, temperature=0.1, models=MODEL)
+        kept[k] = llm.keyed(got, "subjects").get("subjects", [])
+        jsonio.write(path, kept)
+    return [g for g in kept[k] if isinstance(g, dict)]
+
+
+def _merge(groups: list[dict]) -> list[dict]:
+    """A subject found in two batches is one subject, with the titles of both; sensitive if either batch said so."""
+    out = {}
+    for g in groups:
+        k = _key(g.get("wikipedia") or g.get("name") or "")
+        if not k:
+            continue
+        if k not in out:
+            out[k] = {**g, "titles": list(g.get("titles") or [])}
+            continue
+        m = out[k]
+        m["titles"] += [x for x in g.get("titles") or [] if x not in m["titles"]]
+        for s in SENSITIVE:
+            m[s] = not (m.get(s) is False and g.get(s) is False)
+        for s in ("fit", "pull"):
+            m[s] = max(float(m.get(s, 0) or 0), float(g.get(s, 0) or 0))
+    return list(out.values())
+
+
 def _census(queries, now: datetime) -> dict[str, list[dict]]:
     """The newest long videos of channels in this field, saved as it goes: a run that hits the daily quota resumes."""
     path = _folder() / f"census-{now:%Y-%m-%d}.json"
@@ -126,13 +164,13 @@ def _census(queries, now: datetime) -> dict[str, list[dict]]:
 
 
 def _measure(found: dict, census: dict[str, list[dict]], now: datetime) -> dict | None:
-    titles = {t.casefold() for t in found.get("titles", [])}
-    hits = [(c, b) for c, vids in census.items() for b in breakouts(vids) if b["title"].casefold() in titles]
+    titles = {_key(t) for t in found.get("titles", [])}
+    hits = [(c, b) for c, vids in census.items() for b in breakouts(vids) if _key(b["title"]) in titles]
     if not hits:
         return None  # a title the model made up counts for nothing
     recent = [v for vids in census.values() for v in _long(vids) if now - v["published"] <= timedelta(days=RECENT_DAYS)]
     name = found["name"].casefold()
-    near = [v for v in recent if v["title"].casefold() in titles or name in v["title"].casefold()]
+    near = [v for v in recent if _key(v["title"]) in titles or name in v["title"].casefold()]
     s = {"name": found["name"], "wikipedia": found["wikipedia"], "demand": wikipedia.monthly_views(found["wikipedia"], now),
          "broke_out": len({c for c, _ in hits}), "best_ratio": round(max(b["ratio"] for _, b in hits), 1),
          "days_since": (now - max(b["published"] for _, b in hits)).days,
@@ -145,11 +183,12 @@ def _measure(found: dict, census: dict[str, list[dict]], now: datetime) -> dict 
 def run(slug: str, niche, now: datetime | None = None) -> dict:
     now = now or datetime.now(timezone.utc)
     census = _census(niche.queries, now)
-    titles = sorted({b["title"] for vids in census.values() for b in breakouts(vids)})[:MAX_TITLES]
-    groups = []
-    if titles:
-        groups = llm.complete(PROMPT.format(niche=niche.name, titles="\n".join(titles)), json_schema=SCHEMA, temperature=0.1, models=MODEL)
-        groups = llm.keyed(groups, "subjects").get("subjects", [])
+    strongest = {}
+    for vids in census.values():
+        for b in breakouts(vids):
+            strongest[b["title"]] = max(b["ratio"], strongest.get(b["title"], 0))
+    titles = sorted(strongest, key=lambda x: -strongest[x])[:MAX_TITLES]
+    groups = _merge(sum((_grouped(niche.name, titles[i:i + BATCH], now) for i in range(0, len(titles), BATCH)), []))
     measured = [m for m in (_measure(g, census, now) for g in groups if allowed(g)) if m and m["score"] > 0]
     measured.sort(key=lambda t: -t["score"])
     out = {"at": now.isoformat(timespec="seconds"), "niche": niche.name, "channels": len(census),
@@ -163,7 +202,7 @@ def run(slug: str, niche, now: datetime | None = None) -> dict:
 
 def purge(now: datetime | None = None) -> None:
     now = now or datetime.now(timezone.utc)
-    for f in _folder().glob("census-*.json"):
-        at = jsonio.read(f, {}).get("at")
-        if at and now - datetime.fromisoformat(at) > timedelta(days=KEEP_DAYS):
+    for f in [*_folder().glob("census-*.json"), *_folder().glob("groups-*.json")]:  # both hold other channels' titles
+        at = datetime.strptime(f.stem.split("-", 1)[1], "%Y-%m-%d").replace(tzinfo=timezone.utc)
+        if now - at > timedelta(days=KEEP_DAYS):
             f.unlink()
