@@ -2,6 +2,7 @@
 import re
 from datetime import datetime, timedelta, timezone
 
+from studio.agency import advice
 from studio.core import jsonio, runtime
 from studio.core.errors import QuotaExhausted
 from studio.core.state import ProductionStore
@@ -56,10 +57,10 @@ def plan(channel, now: datetime | None = None) -> str:
         if niche is None:
             return "no niche passed the clone test"
         made = [p.topic for p in films]
-        found = _topics(channel, niche, now)
+        found = advice.advise(channel, _topics(channel, niche, now), films, now)  # the agency's order and reasons (agency.advice)
         topic = topics.pick(found["topics"], made=made, explore=found.get("explore", []))
         if topic is None:
-            found = _topics(channel, niche, now, used_up=True)
+            found = advice.advise(channel, _topics(channel, niche, now, used_up=True), films, now)
             topic = topics.pick(found["topics"], made=made, explore=found.get("explore", []))
     except QuotaExhausted as e:
         return f"waiting: {e}"

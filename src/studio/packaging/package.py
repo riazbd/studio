@@ -7,7 +7,7 @@ role (YouTube's words) but cost nothing. Everything a model writes here is check
 chapter list that does not match, falls back to the script's own words."""
 import re
 
-from studio.core import jsonio
+from studio.core import jsonio, lessons
 from studio.core.errors import CheckFailed, LLMError
 from studio.core.numbers import numbers, value
 from studio.packaging import captions
@@ -51,7 +51,7 @@ Return JSON: {{"es": {{"title": "...", "summary": "..."}}}}
 Title: {title}
 Summary: {summary}"""
 TITLE_MIN, TITLE_MAX = 30, 70
-TITLES = """Write 6 YouTube titles for this documentary. What the research on 747 videos of economics and business channels
+TITLES = """Write 6 YouTube titles for this documentary, for a channel of {niche}. What the research on 747 explainer videos
 found (November 2026):
 - A confident statement beats a question: never end with a question mark.
 - Name the subject in the first 3 to 5 words, the way a searcher would type it, then make a claim that opens one gap.
@@ -63,7 +63,7 @@ Return JSON: {{"titles": ["best first", "..."]}}
 
 Working title: {title}
 Search phrases people type: {phrases}
-Narration: {opening}"""
+{lessons}Narration: {opening}"""
 
 
 def titles(raw, script: dict, thumb: str) -> list[str]:
@@ -188,7 +188,8 @@ def run(store, p) -> dict:
     extra = checked(raw, script, chapters, phrases)
     thumb = jsonio.read(wd / "thumb.json", {}).get("words", "")
     try:
-        named = titles(llm.complete(TITLES.format(thumb=thumb, title=script["title"], phrases=phrases or "(none found)", opening=opening[:2000]),
+        named = titles(llm.complete(TITLES.format(niche=store.channel.niche or store.channel.format, thumb=thumb, title=script["title"], phrases=phrases or "(none found)", opening=opening[:2000],
+                                                  lessons=lessons.brief(store.channel, ("packaging", "subject"))),
                                     json_schema={}, temperature=0.8, models=MODELS), script, thumb)
     except LLMError:
         named = []

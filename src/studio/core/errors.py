@@ -6,7 +6,12 @@ class LLMError(RuntimeError):
 
 
 class QuotaExhausted(LLMError):
-    """Every provider is out of free quota for now; try again after the daily reset."""
+    """Every provider is out of free quota for now; try again after the daily reset. retry_at (epoch seconds), when
+    known, is when a key returns: the film waits until then and the channel's other films go on meanwhile."""
+
+    def __init__(self, message: str = "", retry_at: float | None = None):
+        super().__init__(message)
+        self.retry_at = retry_at
 
 
 class BudgetWait(RuntimeError):

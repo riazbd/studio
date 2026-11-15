@@ -12,14 +12,15 @@ import wave
 from pathlib import Path
 
 import numpy as np
-import requests
 
 from studio.core import jsonio, runtime
 from studio.core.errors import QuotaExhausted
-from studio.providers.llm import GEMINI_MODELS
+from studio.providers import llm
 
 RATE = 48000
 MOODS = ("tense", "dark", "calm", "hopeful", "upbeat")
+NEAR = {"tense": ("dark",), "dark": ("tense", "calm"), "calm": ("hopeful", "dark"), "hopeful": ("upbeat", "calm"),
+        "upbeat": ("hopeful", "calm")}  # a mood the library lacks gives way to the nearest in feeling: hopeful never falls to dark
 ARC = {"first": ("tense", "dark", "calm"), "middle": ("dark", "calm", "tense", "hopeful"), "last": ("hopeful", "calm", "dark")}
 VOICE = -16.0  # LUFS the narration is set to before mixing
 BED = -31.0  # LUFS of the music before it ducks: 15 dB under the voice, about 21 dB under while the voice speaks
@@ -27,7 +28,7 @@ DUCK = "sidechaincompress=threshold=0.05:ratio=6:attack=15:release=450:knee=4"
 FADE = 1.5  # seconds of crossfade between two chapters' music
 MIN_BED = 12.0  # a chapter shorter than this keeps the music already playing
 LOUDNESS = {"I": -14.0, "TP": -1.0, "LRA": 11.0}
-TAG = """You are the music supervisor of a documentary YouTube channel about money and economics. Listen to this excerpt.
+TAG = """You are the music supervisor of a documentary YouTube channel. Listen to this excerpt.
 Return JSON: {"mood": one of "tense", "dark", "calm", "hopeful", "upbeat"; "energy": 1 (still) to 5 (driving);
 "fits": true only if it could sit quietly under a serious documentary narration: no singing, nothing comic, cartoonish,
 cute or made for dancing}"""
@@ -54,16 +55,12 @@ def measure(path: Path) -> dict:
 def _listen(clip: bytes) -> dict:
     body = {"contents": [{"parts": [{"inline_data": {"mime_type": "audio/mpeg", "data": base64.b64encode(clip).decode()}}, {"text": TAG}]}],
             "generationConfig": {"temperature": 0, "responseMimeType": "application/json"}}
-    for model in GEMINI_MODELS:
-        for key in runtime.cfg().gemini_keys or [""]:
-            try:
-                r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                                  headers={"x-goog-api-key": key}, json=body, timeout=300)
-                got = json.loads(r.json()["candidates"][0]["content"]["parts"][0]["text"]) if r.status_code == 200 else None
-            except (requests.RequestException, KeyError, IndexError, ValueError):
-                got = None
-            if isinstance(got, dict) and got.get("mood") in MOODS:
-                return {"mood": got["mood"], "energy": int(got.get("energy") or 3), "fits": got.get("fits") is True}
+    def read(text):
+        got = json.loads(text)
+        return got if isinstance(got, dict) and got.get("mood") in MOODS else None
+    got = llm.generate(body, read)
+    if got:
+        return {"mood": got["mood"], "energy": int(got.get("energy") or 3), "fits": got.get("fits") is True}
     raise QuotaExhausted("no model could listen to the music; trying later")
 
 
@@ -82,21 +79,27 @@ def tag(folder: Path) -> dict:
     return tags
 
 
-def beds(chapters: list[dict], seconds: float, tags: dict, used: dict) -> list[dict]:
-    """The music under each chapter: tense or dark to open, darker or calmer through the middle, hopeful to close; the
-    least used fitting track for its mood, never one already in this film while another is left."""
+def beds(chapters: list[dict], seconds: float, tags: dict, used: dict, moods=()) -> list[dict]:
+    """The music under each chapter: the mood the film's director chose for it (moods, by chapter in order), else tense
+    or dark to open, darker or calmer through the middle, hopeful to close; the least used fitting track for its mood,
+    never one already in this film while another is left."""
     pool = {f: t for f, t in tags.items() if t.get("fits")}
     if not pool:
         return []
-    starts = [0.0]
-    for c in sorted(chapters, key=lambda c: c["start"])[1:]:
+    starts, which = [0.0], [0]
+    for n, c in sorted(enumerate(chapters), key=lambda x: x[1]["start"])[1:]:
         if c["start"] - starts[-1] >= MIN_BED and seconds - c["start"] >= MIN_BED:
             starts.append(float(c["start"]))
+            which.append(n)
     out, taken = [], set()
     for i, start in enumerate(starts):
         role = "first" if i == 0 else "last" if i == len(starts) - 1 else "middle"
         k = (i - 1) % 2  # the middle chapters take turns: dark, then calm
         want = ARC[role] if role != "middle" else ARC["middle"][k:] + ARC["middle"][:k]
+        chosen = moods[which[i]] if which[i] < len(moods) and moods[which[i]] in MOODS else None
+        if chosen:  # the director's mood, then the moods nearest it in feeling, and only then the film's arc
+            near = (chosen,) + NEAR[chosen]
+            want = near + tuple(m for m in want if m not in near)
         free = [f for f in pool if f not in taken] or list(pool)
         best = min(free, key=lambda f: (want.index(pool[f]["mood"]) if pool[f]["mood"] in want else len(want), used.get(f, 0), f))
         taken.add(best)
@@ -229,7 +232,9 @@ def mix(wd: Path, voice: Path, plan: dict, slug: str, seconds: float) -> dict:
     except QuotaExhausted:  # the tracks heard so far will do; music never holds the film
         tags = jsonio.read(folder / "tags.json", {})
     used = jsonio.read(folder / "used.json", {})
-    chosen = beds(plan.get("chapters") or [{"start": 0}], seconds, tags, used)
+    steer = jsonio.read(wd / "direction.json", {}) or {}
+    moods = [c.get("music", "") for c in steer.get("chapters") or []]
+    chosen = beds(plan.get("chapters") or [{"start": 0}], seconds, tags, used, moods)
     fx, n = effects(plan["shots"], seconds)
     _write(audio / "effects.wav", fx)
     gain = VOICE - measure(voice)["lufs"]

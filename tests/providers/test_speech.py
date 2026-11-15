@@ -65,22 +65,6 @@ def test_synth_falls_back_to_the_next_model(monkeypatch, rt):
     assert wav[:4] == b"RIFF" and model == "m-two"
 
 
-def test_a_second_key_reads_when_the_first_is_out_of_quota(monkeypatch, rt):
-    from dataclasses import replace
-
-    from studio.core import runtime
-    runtime.set(cfg=replace(runtime.cfg(), gemini_key="k1", gemini_key2="k2"))
-    seen = []
-
-    def post(url, headers, **kw):
-        seen.append((url, headers["x-goog-api-key"]))
-        return Resp(429) if headers["x-goog-api-key"] == "k1" else Resp(200, b"\0\0" * 10)
-    monkeypatch.setattr(speech.requests, "post", post)
-    wav, model = speech.synth("Hi.", VOICE, models=("m-one",))
-    assert wav[:4] == b"RIFF" and model == "m-one"
-    assert [k for _, k in seen] == ["k1", "k2"]  # the same model: the voice stays the same
-
-
 def test_a_pinned_model_waits_for_its_own_quota(monkeypatch, rt):
     calls = []
     monkeypatch.setattr(speech.requests, "post", lambda url, **kw: calls.append(_model(kw)) or Resp(429))
@@ -151,18 +135,6 @@ def test_a_reading_full_of_numbers_passes_when_it_is_right(monkeypatch, rt):
     assert speech.heard_right(b"RIFF", LINE) and "in digits" in asked[0] and "in words" not in asked[0]
 
 
-def test_the_ear_uses_the_next_google_key_when_one_is_out(monkeypatch, rt):
-    from dataclasses import replace
-    rt.set(cfg=replace(rt.cfg(), gemini_key="one", gemini_key2="two"), ledger=rt.ledger())
-    keys = []
-
-    def post(url, headers, **kw):
-        keys.append(headers["x-goog-api-key"])
-        return _Said("", 429) if headers["x-goog-api-key"] == "one" else _Said("Snow fell on the town.")
-    monkeypatch.setattr(speech.requests, "post", post)
-    assert speech.heard_right(b"RIFF", "Snow fell on the town.") and keys[:2] == ["one", "two"]
-
-
 def test_extras_catch_words_the_script_never_had():
     heard = [{"word": w} for w in "the dog ran you are a narrator snow fell".split()]
     assert speech.extras(["The dog ran.", "Snow fell."], heard) == [0, 4]
@@ -194,3 +166,84 @@ def test_a_busy_voice_model_is_waited_out_not_failed(monkeypatch, rt):
     monkeypatch.setattr(speech.time, "sleep", lambda s: slept.append(s))
     wav, model = speech.synth("Hi.", VOICE, models=["m-one"])
     assert wav[:4] == b"RIFF" and model == "m-one" and len(slept) == 2 and all(s >= 30 for s in slept)
+
+
+def _three_keys(rt):
+    from dataclasses import replace
+    rt.set(cfg=replace(rt.cfg(), gemini_key="a", gemini_more=("b", "c")), ledger=rt.ledger())
+
+
+def test_a_key_out_of_its_days_voice_allowance_hands_over_to_the_next_and_is_not_asked_again(monkeypatch, rt):
+    """The owner, 15 Nov 2026: "A film must not silently remain stuck because one TTS key has exhausted its daily quota.\""""
+    _three_keys(rt)
+    asked = []
+
+    def post(url, headers, json, timeout):
+        asked.append(headers["x-goog-api-key"])
+        return Resp(429) if headers["x-goog-api-key"] == "a" else Resp(200, b"\0\0" * 10)
+    monkeypatch.setattr(speech.requests, "post", post)
+    speech.synth("One.", VOICE, models=("m-one",))
+    speech.synth("Two.", VOICE, models=("m-one",))
+    speech.synth("Three.", VOICE, models=("m-one",))
+    assert asked.count("a") == 1 and len(asked) == 4
+
+
+def test_a_per_minute_limit_moves_to_the_next_key_without_sleeping(monkeypatch, rt):
+    _three_keys(rt)
+    monkeypatch.setattr(speech.time, "sleep", lambda s: (_ for _ in ()).throw(AssertionError(f"slept {s}")))
+    answers = iter([type("R", (), {"status_code": 429, "text": '{"retryDelay": "40s"}'})(), Resp(200, b"\0\0" * 10)])
+    monkeypatch.setattr(speech.requests, "post", lambda url, **kw: next(answers))
+    wav, model = speech.synth("Hi.", VOICE, models=("m-one",))
+    assert wav[:4] == b"RIFF"
+
+
+def test_with_every_key_spent_the_wait_says_when_a_key_returns(monkeypatch, rt):
+    _three_keys(rt)
+    monkeypatch.setattr(speech.requests, "post", lambda url, **kw: Resp(429))
+    with pytest.raises(speech.QuotaExhausted) as e:
+        speech.synth("Hi.", VOICE, models=("m-one",))
+    assert e.value.retry_at and e.value.retry_at > __import__("time").time()
+
+
+def test_a_key_google_refuses_is_never_lent_again(monkeypatch, rt):
+    _three_keys(rt)
+    asked = []
+
+    def post(url, headers, json, timeout):
+        asked.append(headers["x-goog-api-key"])
+        if headers["x-goog-api-key"] == "a":
+            return type("R", (), {"status_code": 400, "text": "API key not valid. Please pass a valid API key."})()
+        return Resp(200, b"\0\0" * 10)
+    monkeypatch.setattr(speech.requests, "post", post)
+    for _ in range(4):
+        speech.synth("Hi.", VOICE, models=("m-one",))
+    assert asked.count("a") == 1
+
+
+def _tones(parts, rate=24000):
+    """parts: [(seconds, amplitude 0..1 or 0 for silence)] of a 150 Hz tone, as a 16-bit wav."""
+    import numpy as np
+    x = np.concatenate([a * np.sin(2 * np.pi * 150 * np.arange(int(s * rate)) / rate) for s, a in parts])
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes((np.clip(x, -1, 1) * 32767).astype("<i2").tobytes())
+    return buf.getvalue()
+
+
+def test_a_take_is_measured_for_clipping_loudness_and_the_longest_pause_inside_it():
+    clean = speech.voice_print(_tones([(1, 0.3), (0.4, 0), (1, 0.3)]), 5)
+    assert clean["clipped"] == 0 and clean["pause"] < 0.6 and -16 < clean["rms_db"] < -10
+    harsh = speech.voice_print(_tones([(2, 1.6)]), 5)
+    assert harsh["clipped"] > 0.01
+    gap = speech.voice_print(_tones([(1, 0.3), (2.5, 0), (1, 0.3)]), 5)
+    assert 2.3 < gap["pause"] < 2.7
+
+
+def test_the_pace_is_measured_over_the_speech_not_the_silence_around_it():
+    """A one-line take read at 120 words a minute measured 75 with its silence counted (Charon, 15 Nov 2026)."""
+    bare = speech.voice_print(_tones([(2, 0.3)]), 5)
+    padded = speech.voice_print(_tones([(1.5, 0), (2, 0.3), (1.5, 0)]), 5)
+    assert abs(bare["wpm"] - 150) < 8 and abs(padded["wpm"] - bare["wpm"]) < 8

@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 from studio.packaging import package
-from studio.production import assets, render, scenes, short, thumb, voice
+from studio.production import assets, critic, render, scenes, short, thumb, voice
 from studio.publishing import approval, keep
 from studio.writing import evidence, script
 
@@ -40,6 +40,7 @@ REGISTRY: dict[str, Format] = {
         Step("assets", assets.run),
         Step("render", render.run, heavy=True, clear=("render", "final.mp4", "reel.html")),  # its drawn parts are reused otherwise
         Step("thumb", thumb.run, heavy=True),  # draws in a browser, like the render
+        Step("critic", critic.run),  # a model watches the finished film; never stops it, teaches the next (15 Nov 2026)
         Step("package", package.run),
         # no "check" step (11 Nov 2026): what it measured is built in: each voice take is heard when it is made, the
         # sound is levelled by the render, the pace is the plan's; it only heard the whole film again on Gemini's quota

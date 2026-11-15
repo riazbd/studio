@@ -157,3 +157,19 @@ def test_music_nobody_could_listen_to_yet_never_stops_the_film(tmp_path, monkeyp
     _tone(wd / "audio" / "voice.wav", 30, 300, .3)
     plan = {"seconds": 30, "chapters": [{"start": 0}], "shots": [{"kind": "map", "start": 0, "end": 30, "overlays": []}]}
     assert sound.mix(wd, wd / "audio" / "voice.wav", plan, "c", 30.8)["music"] == []
+
+
+def test_the_directors_mood_for_each_chapter_comes_before_the_fixed_arc():
+    """A film's music follows its own story (15 Nov 2026): a calm opening the director asked for is not made tense."""
+    got = sound.beds([{"start": 0}, {"start": 60}, {"start": 150}], 240, TAGS, {}, moods=["calm", "hopeful", "tense"])
+    assert [b["file"] for b in got] == ["e.mp3", "c.mp3", "a.mp3"]
+    assert [b["file"] for b in sound.beds([{"start": 0}, {"start": 60}, {"start": 150}], 240, TAGS, {}, moods=["", "", ""])] == ["a.mp3", "b.mp3", "c.mp3"]
+
+
+def test_a_mood_the_library_lacks_falls_to_the_nearest_feeling_not_to_the_films_default_arc():
+    """The monarchs' opening asked for hopeful music; the library had none and the opening got the darkest track, as
+    did the dollar's and the canal's (16 Nov 2026)."""
+    tags = {"dark.mp3": {"mood": "dark", "fits": True}, "calm.mp3": {"mood": "calm", "fits": True}, "upbeat.mp3": {"mood": "upbeat", "fits": True}}
+    got = sound.beds([{"start": 0.0}], 60.0, tags, {}, moods=("hopeful",))
+    assert got[0]["file"] in ("calm.mp3", "upbeat.mp3")
+    assert sound.beds([{"start": 0.0}], 60.0, {**tags, "t.mp3": {"mood": "tense", "fits": False}}, {}, moods=("tense",))[0]["file"] == "dark.mp3"

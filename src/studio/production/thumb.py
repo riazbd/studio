@@ -13,7 +13,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageStat
 
-from studio.core import jsonio, runtime
+from studio.core import jsonio, lessons, runtime
 from studio.core.errors import CheckFailed, LLMError
 from studio.core.numbers import numbers, value
 from studio.providers import llm
@@ -33,7 +33,7 @@ MAX_SIZE = 250
 RECENT = 2  # a layout used by either of the last two films loses a point
 CORNERS = {"bl": (0.0, 0.45, 0.55, 1.0), "tl": (0.0, 0.0, 0.55, 0.55), "tr": (0.45, 0.0, 1.0, 0.55)}  # never bottom-right: the timestamp
 
-DIRECTOR = """You are the art director of a top YouTube explainer channel about economics and business. Design {count} thumbnails
+DIRECTOR = """You are the art director of a top YouTube channel of {niche}. Design {count} thumbnails
 for this film, each in a different layout where the material allows. What gets clicked is what the picture is of: a famous
 face, a known brand or building, a place on a map, a before and after, one shocking number.
 
@@ -54,7 +54,7 @@ photo for a number, one photo otherwise. "labels" only for a split.
 
 Title: {title}
 Opening: {opening}
-
+{history}
 Material:
 {material}
 
@@ -62,9 +62,12 @@ Facts:
 {facts}"""
 
 JUDGE = """These are {n} thumbnail candidates for a YouTube video titled "{title}", shown at phone size, numbered in the top
-left corner. Score each from 1 to 10 as a top YouTube packaging expert would: does the story read in one second, is there one
+left corner. The film: {summary}
+Score each from 1 to 10 as a top YouTube packaging expert would: does the story read in one second, is there one
 clear subject, are the words easy to read and do they add to the title, would a curious viewer click, does it look made by
-hand by a top channel. Name any defect: words hard to read, a face or subject cut off, clutter, something broken or ugly.
+hand by a top channel, and does it make the same honest promise as the title and the film (a thumbnail that promises what
+the film does not deliver scores 2 at most). Name any defect: words hard to read, a face or subject cut off, clutter,
+something broken or ugly, a promise the film does not keep.
 Return JSON: {{"scores": [{{"n": 1, "score": 7, "defect": ""}}]}}"""
 
 
@@ -245,12 +248,12 @@ def grid(paths: list[Path], out: Path) -> None:
     sheet.save(out, quality=90)
 
 
-def judge(paths: list[Path], title: str, wd: Path) -> list[float]:
+def judge(paths: list[Path], title: str, wd: Path, summary: str = "") -> list[float]:
     """Scores from a model looking at all of them at phone size; it catches defects better than it picks winners."""
     sheet = wd / ".thumbs.jpg"
     grid(paths, sheet)
     try:
-        res = llm.complete(JUDGE.format(n=len(paths), title=title), json_schema={}, image_paths=[sheet], temperature=0.0, models=JUDGE_MODELS)
+        res = llm.complete(JUDGE.format(n=len(paths), title=title, summary=summary or "(not given)"), json_schema={}, image_paths=[sheet], temperature=0.0, models=JUDGE_MODELS)
     except LLMError:
         return [5.0] * len(paths)  # no judge today: the art director's order stands
     finally:
@@ -290,7 +293,8 @@ def run(store, p) -> dict:
     listing = "\n".join(f'{m["id"]} ({m["kind"]}): {m["about"]}' for m in mats) or "(no pictures)"
     facts = "\n".join(f'{e["id"]}: {e["quote"]}' for e in pack)
     try:
-        res = llm.complete(DIRECTOR.format(count=DESIGNS, max_words=MAX_WORDS, title=title, opening=opening, material=listing, facts=facts),
+        res = llm.complete(DIRECTOR.format(niche=store.channel.niche or store.channel.format, count=DESIGNS, max_words=MAX_WORDS, title=title, opening=opening, material=listing, facts=facts,
+                                                 history=lessons.thumbnails(store)),
                            json_schema={}, temperature=0.9, models=DIRECTOR_MODELS)
         raw = llm.keyed(res, "designs").get("designs", [])
     except LLMError:
@@ -313,7 +317,7 @@ def run(store, p) -> dict:
         out = wd / ".cand0.jpg"
         shoot(page(d, wd, logo), wd, out)
         drawn = [(d, out)]
-    scores = judge([o for _, o in drawn], title, wd) if len(drawn) > 1 else [5.0]
+    scores = judge([o for _, o in drawn], title, wd, opening) if len(drawn) > 1 else [5.0]
     recent = recent_families(store, p)
     ranked = sorted(range(len(drawn)), key=lambda k: -(scores[k] - (1 if drawn[k][0]["family"] in recent else 0)))
     keep, seen = [], set()

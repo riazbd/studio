@@ -240,3 +240,38 @@ def test_youtubes_quota_refusal_becomes_a_wait(monkeypatch, tmp_path):
     for call in (lambda: youtube.processing(ch, "V"), lambda: youtube.make_public(ch, "V"), lambda: youtube.set_thumbnail(ch, "V", tmp_path / "t.jpg")):
         with pytest.raises(QuotaExhausted):
             call()
+
+
+def test_once_public_the_films_drive_copy_is_deleted_and_the_record_kept(store, sent, monkeypatch):
+    """The owner, 14-15 Nov 2026: why keep a film YouTube already has. Deleted only after YouTube says it is public."""
+    from studio.providers import drive
+    p = uploaded(store, packaged(store))
+    store.mark(p, "keep", drive="DRIVE1", link="https://drive/1")
+    gone = []
+    monkeypatch.setattr(drive, "delete", lambda fid: gone.append(fid))
+    monkeypatch.setattr(youtube, "make_public", lambda c, v: None)
+    approval.approve(store, p)
+    keep = store.get(p.id).steps["keep"]
+    assert gone == ["DRIVE1"] and keep["drive"] is None and keep["deleted"] == "DRIVE1" and "public" in keep["why"]
+
+
+def test_a_film_that_failed_to_go_public_keeps_its_drive_copy(store, sent, monkeypatch):
+    from studio.providers import drive
+    p = uploaded(store, packaged(store))
+    store.mark(p, "keep", drive="DRIVE1", link="https://drive/1")
+    monkeypatch.setattr(drive, "delete", lambda fid: (_ for _ in ()).throw(AssertionError("never before it is public")))
+    monkeypatch.setattr(youtube, "make_public", lambda c, v: (_ for _ in ()).throw(RuntimeError("quota gone")))
+    with pytest.raises(RuntimeError):
+        approval.approve(store, p)
+    assert store.get(p.id).steps["keep"]["drive"] == "DRIVE1"
+
+
+def test_a_drive_that_cannot_delete_never_unpublishes_anything(store, sent, monkeypatch):
+    from studio.providers import drive
+    p = uploaded(store, packaged(store))
+    store.mark(p, "keep", drive="DRIVE1", link="https://drive/1")
+    monkeypatch.setattr(drive, "delete", lambda fid: (_ for _ in ()).throw(RuntimeError("no sign-in")))
+    monkeypatch.setattr(youtube, "make_public", lambda c, v: None)
+    approval.approve(store, p)
+    again = store.get(p.id)
+    assert again.status == "published" and again.steps["keep"]["drive"] == "DRIVE1"  # the oldest-first rolling deletes it later

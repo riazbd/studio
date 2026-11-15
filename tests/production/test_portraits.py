@@ -34,7 +34,7 @@ def test_a_portrait_is_the_wikipedia_lead_image_when_its_licence_is_free(store, 
     assert shot["image"] == "assets/portrait_000.jpg" and shot["source_title"] == "File:A.jpg" and "CC BY" in shot["credit"] and got == ["File:A.jpg"]
 
 
-def test_a_lead_image_that_is_not_free_or_missing_makes_a_name_card(store, monkeypatch):
+def test_a_lead_image_that_is_not_free_or_missing_leaves_the_scene_before_on_screen(store, monkeypatch):
     no_search(monkeypatch)
     monkeypatch.setattr(commons, "download", lambda title, path: True)
     monkeypatch.setattr(commons, "file_info", lambda title: page(title, "CC BY-SA 4.0"))
@@ -44,8 +44,7 @@ def test_a_lead_image_that_is_not_free_or_missing_makes_a_name_card(store, monke
                          {"kind": "portrait", "entity": "Helmut Schlesinger", "start": 6, "end": 10}])
     assets.run(store, p)
     shots = jsonio.read(wd / "shots.json", {})["shots"]
-    assert (shots[0]["kind"], shots[0]["card"]) == ("paper", "John Major") and (shots[2]["kind"], shots[2]["card"]) == ("paper", "Helmut Schlesinger")
-    assert shots[2]["person"] and shots[2]["role"] == "German economist" and shots[0]["role"] == ""  # who they are, beside the name
+    assert [(s["kind"], s["start"], s["end"]) for s in shots] == [("map", 0, 10)]  # no name card (visuals v5, 15 Nov 2026)
 
 
 def test_a_person_shown_again_reuses_their_lead_image_without_a_second_download(store, monkeypatch):

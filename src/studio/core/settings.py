@@ -1,5 +1,6 @@
 """Everything read from the environment, in one place. Secrets stop here: nothing else reads .env or prints these."""
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -14,11 +15,16 @@ class Settings:
     secrets_dir: Path = ROOT / "secrets"
     gemini_key: str = ""
     gemini_key2: str = ""  # a second Google project: read when the first key is out of quota
-    gemini_more: tuple[str, ...] = ()  # GEMINI_API_KEY_3 to _9: more projects, each with its own daily allowance
+    gemini_more: tuple[str, ...] = ()  # GEMINI_API_KEY_<n> for any n, in order, then GEMINI_API_KEYS: more projects
 
     @property
     def gemini_keys(self) -> list[str]:
-        return [k for k in (self.gemini_key, self.gemini_key2, *self.gemini_more) if k]
+        """Every Google key configured, each a project with its own free allowance, lent one request at a time by
+        providers.keys. Any number: GEMINI_API_KEY, GEMINI_API_KEY_<n> for any n, and GEMINI_API_KEYS (a list). From
+        15 to 16 Nov 2026 only the first was read; the owner corrected it: "This correction reverses the earlier
+        instruction that disabled API key switching. That instruction was incorrect."
+        """
+        return list(dict.fromkeys(k for k in (self.gemini_key, self.gemini_key2, *self.gemini_more) if k))
     youtube_key: str = ""
     groq_key: str = ""  # free text models outside Google: each is one more daily allowance, used when Gemini's runs out
     cerebras_key: str = ""
@@ -51,6 +57,12 @@ def _parse_env(path: Path) -> dict[str, str]:
     return out
 
 
+def _numbered(env: dict, name: str) -> tuple[str, ...]:
+    """NAME_2, NAME_3, ... NAME_<n> for any n, in number order: no limit on how many keys there are."""
+    got = sorted((int(m.group(1)), v.strip()) for k, v in env.items() if (m := re.fullmatch(rf"{name}_(\d+)", k)) and v.strip())
+    return tuple(v for _, v in got)
+
+
 def load(path: str | Path | None = None) -> Settings:
     env = {**_parse_env(Path(path or os.environ.get("STUDIO_ENV", ROOT / ".env"))),
            **{k: v for k, v in os.environ.items() if k.startswith(("STUDIO_", "CF_", "GEMINI_", "YOUTUBE_", "GROQ_", "CEREBRAS_", "MISTRAL_", "OPENROUTER_"))}}
@@ -62,8 +74,7 @@ def load(path: str | Path | None = None) -> Settings:
         data_dir=Path(g("STUDIO_DATA", root / "data")),
         secrets_dir=Path(g("STUDIO_SECRETS", root / "secrets")),
         gemini_key=g("GEMINI_API_KEY", ""),
-        gemini_key2=g("GEMINI_API_KEY_2", ""),
-        gemini_more=tuple(k for k in (g(f"GEMINI_API_KEY_{i}", "") for i in range(3, 10)) if k),
+        gemini_more=_numbered(env, "GEMINI_API_KEY") + tuple(re.split(r"[\s,;]+", g("GEMINI_API_KEYS", "").strip())),
         youtube_key=g("YOUTUBE_API_KEY", ""),
         groq_key=g("GROQ_API_KEY", ""),
         cerebras_key=g("CEREBRAS_API_KEY", ""),

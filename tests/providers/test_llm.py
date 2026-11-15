@@ -120,17 +120,6 @@ def _gemini_reply(text):
     return _R(200, {"candidates": [{"content": {"parts": [{"text": text}]}}]})
 
 
-def test_the_second_google_key_is_read_when_the_first_is_out(rt, monkeypatch):
-    _keys(rt, gemini_key="one", gemini_key2="two")
-    used = []
-
-    def post(url, headers, json, timeout):
-        used.append(headers["x-goog-api-key"])
-        return _R(429) if headers["x-goog-api-key"] == "one" else _gemini_reply("from two")
-    monkeypatch.setattr(llm.requests, "post", post)
-    assert llm.complete("x", models=["gemini-3.8-flash"]) == "from two" and used == ["one", "two"]
-
-
 def test_gemma_is_asked_without_json_mode_which_it_lacks(rt, monkeypatch):
     _keys(rt, gemini_key="one")
     bodies = []
@@ -176,18 +165,23 @@ def test_with_every_allowance_used_up_the_film_waits_for_tomorrow_rather_than_fa
         llm.complete("x")
 
 
-def test_every_google_key_in_env_is_read_in_turn(rt, monkeypatch, tmp_path):
+def test_a_spent_google_key_hands_over_to_the_next_projects_and_rests(rt, monkeypatch, tmp_path):
+    """The owner, 16 Nov 2026, reversing the one-key rule of the day before: "Restore and preserve all six previously
+    configured Gemini API keys ... When a key is exhausted or rate-limited, automatically use the next eligible key."
+    """
     from studio.core.settings import load
     env = tmp_path / ".env"
-    env.write_text("GEMINI_API_KEY=a\nGEMINI_API_KEY_2=b\nGEMINI_API_KEY_3=c\nGEMINI_API_KEY_5=e\n", encoding="utf-8")
-    rt.set(cfg=load(env), ledger=rt.ledger())
+    env.write_text("GEMINI_API_KEY=a\nGEMINI_API_KEY_2=b\nGEMINI_API_KEY_3=c\n", encoding="utf-8")
+    rt.set(cfg=__import__("dataclasses").replace(load(env), data_dir=rt.cfg().data_dir), ledger=rt.ledger())
     used = []
 
     def post(url, headers, json, timeout):
         used.append(headers["x-goog-api-key"])
-        return _R(429) if headers["x-goog-api-key"] != "e" else _gemini_reply("from e")
+        return _R(429) if headers["x-goog-api-key"] == "a" else _gemini_reply("ok")
     monkeypatch.setattr(llm.requests, "post", post)
-    assert llm.complete("x", models=["gemini-3.8-flash"]) == "from e" and used == ["a", "b", "c", "e"]
+    assert llm.complete("x", models=["gemini-3.8-flash"], fallback=False) == "ok"
+    assert llm.complete("y", models=["gemini-3.8-flash"], fallback=False) == "ok"
+    assert used.count("a") == 1 and len(used) == 3
 
 
 def test_the_writer_never_falls_below_gemini_it_waits(rt, monkeypatch):
@@ -235,20 +229,6 @@ def test_a_writer_failure_names_every_models_failure_not_only_the_last(rt, monke
     assert "gemini-3.6-flash 500" in str(e.value) and "gemini-3.8-flash 503" in str(e.value)
 
 
-def test_a_thread_can_start_on_another_google_key(rt, monkeypatch):
-    """Minutes planned at once each start on their own key, so no one key takes the whole burst (11 Nov 2026)."""
-    _keys(rt, gemini_key="a", gemini_key2="b", gemini_more=("c",))
-    used = []
-
-    def post(url, headers, json, timeout):
-        used.append(headers["x-goog-api-key"])
-        return _R(429) if len(used) < 3 else _gemini_reply("ok")
-    monkeypatch.setattr(llm.requests, "post", post)
-    with llm.first_key(1):
-        assert llm.complete("x", models=["gemini-3.8-flash"]) == "ok"
-    assert used == ["b", "c", "a"]
-
-
 def test_a_caller_can_give_a_slow_model_less_time_before_the_next(rt, monkeypatch):
     """The planner's minutes waited up to 17 minutes on a busy Gemini while the next model answered in 13 s (11 Nov 2026)."""
     waited = []
@@ -258,3 +238,8 @@ def test_a_caller_can_give_a_slow_model_less_time_before_the_next(rt, monkeypatc
         llm.complete("x", models=["gemini-3.6-flash"])
     llm.complete("x", models=["gemini-3.6-flash"])
     assert waited == [150, llm.GEMINI_WAIT]
+
+
+def test_every_configured_google_key_is_used():
+    from studio.core.settings import Settings
+    assert Settings(gemini_key="a", gemini_key2="b", gemini_more=("c",)).gemini_keys == ["a", "b", "c"]

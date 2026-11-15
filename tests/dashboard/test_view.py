@@ -117,3 +117,47 @@ def test_a_film_trying_again_says_so_plainly(store):
     store.save(p)
     summary = view.page(NOW, {"p": "production"}).split("<summary>")[1].split("</summary>")[0]
     assert "আবার চেষ্টা চলছে" in summary
+
+
+# --- the agency page (16 Nov 2026; the owner: "present complex information in plain language") ------------------------
+
+REPORT = {"at": "2026-11-08T07:00:00+00:00", "health": "early", "failed": [],
+          "unavailable": ["impressions and click rate: the reach reports have not covered these films yet"],
+          "videos": [{"id": "v1", "title": "Why BYD Terrifies", "views": 41, "avg_percent": 31.3, "kept_at_30s": 0.74, "subs_gained": 2,
+                      "impressions": None, "ctr": None, "age_days": 3.0,
+                      "findings": [{"code": "too_early", "confidence": "low", "change": "", "evidence": "41 views in 3.0 days", "hypothesis": "h"},
+                                   {"code": "weak_opening", "confidence": "low", "change": "opening", "evidence": "52% at 0:30", "hypothesis": "h"}]}],
+          "monetization": {"subscribers": 2, "watch_hours_12m": 2.2, "short_views_90d": 0, "uploads_90d": 3,
+                           "tiers": [{"name": "fan funding", "met": False, "percent": 0.1, "parts": {"subscribers": 0.4, "watch": 0.1, "uploads": 100.0}},
+                                     {"name": "full", "met": False, "percent": 0.1, "parts": {"subscribers": 0.2, "watch": 0.1}}]},
+          "community": {"comments": 0, "questions": [], "drafts": []}, "lessons": []}
+
+
+def test_the_agency_page_says_in_plain_words_how_the_channel_is_doing_and_what_is_not_known(store):
+    jsonio.write(store.channel.data / "agency" / "report.json", REPORT)
+    text = view.page(NOW, {"p": "agency"})
+    assert "?p=agency" in text and "Why BYD Terrifies" in text
+    assert "এখনো খুব কম" in text  # too early: said before anything is concluded
+    assert "শুরুর" in text  # the opening, as a hint
+    assert "পার্টনার প্রোগ্রাম" in text and "তারিখ" not in text  # progress, never a date
+    assert "ইমপ্রেশন" in text  # what YouTube has not given yet is named
+
+
+def test_before_the_agency_has_run_the_page_says_so(store):
+    assert "এখনো চলেনি" in view.page(NOW, {"p": "agency"})
+
+
+def test_the_agency_page_shows_the_calendar_the_market_the_experiments_and_the_business_view(store):
+    jsonio.write(store.channel.data / "agency" / "report.json", {**REPORT,
+        "strategy": {"pillars": [{"name": "Money systems", "promise": "how money works", "keywords": []}],
+                     "series": [{"name": "Currencies under pressure", "pillar": "Money systems", "idea": "one currency a film"}],
+                     "calendar": [{"at": "2026-11-20T15:00", "subject": "Japanese yen carry trade", "pillar": "Money systems", "why": "2 channels broke out"}]},
+        "market": {"channels": 300, "breakouts": 412, "formats": {"breakouts": {"question": 0.1, "starts_how_why": 0.4, "number": 0.3, "median_length": 52},
+                                                                   "others": {"question": 0.1, "starts_how_why": 0.2, "number": 0.3, "median_length": 55}},
+                   "phrases": [["rise and", 12]], "questions": ["why is the dollar falling"], "changes": {}, "unavailable": []},
+        "experiments": [{"id": "e1", "video": "v1", "kind": "title", "hypothesis": "h", "variants": ["A", "B"], "status": "awaiting the owner's approval"}],
+        "business": {"ready": False, "why": "not yet: 3 subscribers", "categories": [{"kind": "budgeting apps", "fit": 4}], "disclosure": ["Tick paid promotion"]}})
+    text = view.page(NOW, {"p": "agency"})
+    assert "Japanese yen carry trade" in text and "Money systems" in text and "Currencies under pressure" in text
+    assert "why is the dollar falling" in text and "৩০০" in text
+    assert "অনুমোদন" in text and "budgeting apps" in text and "এখনো নয়" in text

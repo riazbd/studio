@@ -40,6 +40,11 @@ def advance(store, p, fmt) -> str:
         result = step.run(store, p) or {}
     except (BudgetWait, QuotaExhausted) as e:
         p.note = f"waiting: {e}"[:300]
+        when = getattr(e, "retry_at", None)
+        if when and when > _now().timestamp():  # a key returns then: the film waits and the channel's other films go on
+            p.retry_after = datetime.fromtimestamp(when, timezone.utc).isoformat(timespec="seconds")
+            store.save(p)
+            return f"waiting {label}: retry after {p.retry_after}: {e}"[:300]
         store.save(p)
         return f"waiting {label}: {e}"[:300]
     except CheckFailed as e:

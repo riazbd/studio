@@ -9,13 +9,17 @@ import re
 from studio.production import icons
 from studio.production.shots import _backed, _fact_id
 
-KINDS = ("map", "portrait", "picture", "counter", "bars", "line", "versus", "timeline", "flow", "document", "icons", "title", "ranking")
+KINDS = ("map", "portrait", "picture", "footage", "counter", "bars", "line", "versus", "timeline", "flow", "document", "icons", "title", "ranking")
+PLANNED = tuple(k for k in KINDS if k != "icons")  # what a new plan may ask for (visuals v4); old plans still draw icons
 ACTIONS = ("sell", "buy", "lend", "borrow", "pay", "owe", "attack", "defend", "move", "compete", "agree")
 TITLE, NAME, NOTE, LABEL, UNIT, TEXT, DATE = 60, 30, 40, 20, 12, 50, 24
 QUESTION = 90  # characters of a chapter title or question
 NUMBER = 20  # characters of a number shown large: a 30-character one did not fit a counter at its smallest size
-DRAWN = tuple(k for k in KINDS if k not in ("map", "portrait", "picture"))  # scenes that draw their own words: nothing is laid over them
+DRAWN = tuple(k for k in KINDS if k not in ("map", "portrait", "picture", "footage"))  # scenes that draw their own words: nothing is laid over them
+FRAMES = ("full", "inset", "split", "duo")  # how a photograph stands in the frame (visuals v4, 15 Nov 2026)
+MOVES = ("push", "pull", "left", "right", "rise")  # the camera on it, chosen for what the picture shows
 WINDOW = 60  # characters of a document shown either side of its marked words
+SEARCH = 60  # characters of a footage search: 2 to 6 plain words of what the clip shows
 
 
 def number(text: str) -> tuple[float | None, str]:
@@ -97,15 +101,43 @@ def quote_window(quote: str, mark: str) -> str:
     return ("…" if lo else "") + quote[lo:hi].strip() + ("…" if hi < len(quote) else "")
 
 
+def _picture(raw: dict, pack: list[dict], said: str, place: str, pictures) -> dict | None:
+    """One of the film's photographs, framed and moved as the planner chose: whole, in a mount, beside a number its fact
+    holds, or beside another of the film's photographs."""
+    pics = {x.get("id"): x for x in pictures}
+    pic = pics.get(raw.get("picture"))
+    if not pic:
+        return None
+    out = {"kind": "picture", "picture": pic["id"], **{k: pic[k] for k in ("image", "credit", "source_title", "caption") if k in pic}, "place": place,
+           "frame": raw.get("frame") if raw.get("frame") in FRAMES else "full", "move": raw.get("move") if raw.get("move") in MOVES else "push"}
+    if pic.get("object") and out["frame"] == "full":
+        out["frame"] = "inset"  # a scanned note cropped to fill the frame loses its edges and reads as wallpaper
+    if out["frame"] == "split":
+        shown, label = _short(raw.get("number"), NUMBER), _short(raw.get("label"), NOTE)
+        if re.search(r"\d", shown) and label and raw.get("fact") is not None and _held(shown, raw.get("fact"), pack, said):
+            out.update({"number": shown, "label": label, "facts": _cited(_fact_id(raw.get("fact"), pack)), **_on(raw)})
+        else:
+            out["frame"] = "full"  # a number no fact holds never reaches the screen; the picture still does
+    if out["frame"] == "duo":
+        other = pics.get(raw.get("with"))
+        if other and other["id"] != pic["id"]:
+            out.update({"with": other["id"], "image2": other["image"], "credit2": other.get("credit", "")})
+        else:
+            out["frame"] = "full"
+    return out
+
+
 def scene(raw, pack: list[dict], sentence: str, said: str, place: str, pictures: list[dict] = ()) -> dict | None:
     """The checked scene, or None. sentence: the words the scene starts on; said: the whole narration; pictures: the
     film's own photographs (production.pictures), the only ones a picture scene may show."""
     if not isinstance(raw, dict):
         return None
     kind = raw.get("kind")
-    if kind in ("archive", "footage"):  # the eight pilots' searches: a drawn map of the subject's place instead
-        where = _short(raw.get("place"), NAME)
-        return {"kind": "map", "places": [where]} if where else None
+    if kind == "footage":  # real activity in motion (visuals v5); assets finds a clip a model judges on subject, or drops it
+        search = _short(raw.get("search"), SEARCH)
+        return {"kind": "footage", "search": search, "place": _short(raw.get("place"), NAME) or place} if search else None
+    if kind == "archive":  # the eight pilots' photo searches: no longer planned, and never the story's map in their place
+        return None
     if kind not in KINDS and kind != "paper":
         return None
     if kind == "paper":
@@ -117,15 +149,14 @@ def scene(raw, pack: list[dict], sentence: str, said: str, place: str, pictures:
         route = [_short(p, NAME) for p in raw.get("route") or [] if _short(p, NAME)]
         return {"kind": "map", "places": places, **({"route": route} if len(route) == 2 else {})}
     if kind == "picture":
-        pic = next((x for x in pictures if x.get("id") == raw.get("picture")), None)
-        return {"kind": "picture", "picture": pic["id"], **{k: pic[k] for k in ("image", "credit", "source_title", "caption") if k in pic}, "place": place} if pic else None
+        return _picture(raw, pack, said, place, pictures)
     if kind == "portrait":
         who = _short(raw.get("entity"), NAME)
         return {"kind": "portrait", "entity": who, "place": place} if who else None
     if kind == "counter":
-        shown = _short(raw.get("number"), NUMBER)
+        shown = re.sub(r"^(~|about |around |nearly |almost )", "", _short(raw.get("number"), NUMBER), flags=re.I).strip()  # "25 ~%" on screen
         value, unit = number(shown)
-        if value is None or not _held(shown, raw.get("fact"), pack, said) or raw.get("fact") is None or not _short(raw.get("label"), NOTE):
+        if value is None or re.search(r"\d", unit) or (not unit and value.is_integer() and 1500 <= value <= 2100) or not _held(shown, raw.get("fact"), pack, said) or raw.get("fact") is None or not _short(raw.get("label"), NOTE):
             return None  # a bare number says nothing: the sixteenth pilot showed "£1 billion" counting nothing
         return {"kind": "counter", "number": shown, "value": value, "unit": unit, "label": _short(raw.get("label"), NOTE), "facts": _cited(_fact_id(raw.get("fact"), pack)), **_on(raw)}
     if kind in ("bars", "ranking"):
@@ -147,8 +178,8 @@ def scene(raw, pack: list[dict], sentence: str, said: str, place: str, pictures:
                 "mark": min(max(mark, 0), len(points) - 1), "facts": _cited(*(_fact_id(x.get("fact"), pack) for x in raw.get("points")))}
     if kind == "versus":
         left, right = _side(raw.get("left"), pack, said), _side(raw.get("right"), pack, said)
-        if not left or not right:
-            return None
+        if not left or not right or "number" not in left or "number" not in right:
+            return None  # half a comparison is an empty block (visuals v5, 15 Nov 2026)
         ids = [_fact_id(x.get("fact"), pack) for x, side in ((raw.get("left"), left), (raw.get("right"), right)) if "number" in side and x.get("fact") is not None]
         return {"kind": "versus", "title": _short(raw.get("title"), TITLE), "left": left, "right": right, "facts": _cited(*ids)}
     if kind == "timeline":
@@ -162,12 +193,11 @@ def scene(raw, pack: list[dict], sentence: str, said: str, place: str, pictures:
         source, target = _actor(raw.get("source")), _actor(raw.get("target"))
         if not source or not target:
             return None
-        out = {"kind": "flow", "source": source, "target": target, "label": _short(raw.get("label"), NOTE), **_on(raw)}
         amount = _short(raw.get("amount"), NUMBER)
-        if re.search(r"\d", amount) and _held(amount, raw.get("fact"), pack, said):
-            out["amount"] = amount
-            out["facts"] = _cited(_fact_id(raw.get("fact"), pack)) if raw.get("fact") is not None else []
-        return out
+        if not (re.search(r"\d", amount) and _held(amount, raw.get("fact"), pack, said)):
+            return None  # two discs and an arrow with no amount drew "Department -> COMPETE -> Google" (15 Nov 2026)
+        return {"kind": "flow", "source": source, "target": target, "label": _short(raw.get("label"), NOTE), **_on(raw), "amount": amount,
+                "facts": _cited(_fact_id(raw.get("fact"), pack)) if raw.get("fact") is not None else []}
     if kind == "document":
         fact = {e["id"]: e for e in pack}.get(_fact_id(raw.get("fact"), pack))
         mark = str(raw.get("mark") or "").strip()
@@ -175,10 +205,6 @@ def scene(raw, pack: list[dict], sentence: str, said: str, place: str, pictures:
             return None
         return {"kind": "document", "fact": fact["id"], "mark": mark, "quote": quote_window(fact["quote"], mark), "source": fact.get("source", "")}
     if kind == "icons":
-        actors = [a for a in (_actor(x) for x in raw.get("actors") or []) if a]
-        if not 2 <= len(actors) <= 4:
-            return None
-        action = raw.get("action") if raw.get("action") in ACTIONS else "move"
-        return {"kind": "icons", "actors": actors, "action": action}
+        return None  # visuals v4: generic icon discs joined by a verb read as a website (the owner, 15 Nov 2026); old plans still draw
     text = _short(raw.get("text"), QUESTION)
     return {"kind": "title", "text": text} if text else None

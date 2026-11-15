@@ -5,10 +5,12 @@ import hashlib
 import shutil
 from datetime import datetime, timedelta, timezone
 
+from studio.agency import cycle as agency_cycle
 from studio.core import channel as channels
 from studio.core import jsonio, runtime
 from studio.core.state import ProductionStore
 from studio.discovery import clone_test, topics
+from studio.learning import retention
 from studio.pipeline import planner
 from studio.providers import notify, youtube
 
@@ -200,6 +202,23 @@ def reports(ch, now: datetime) -> int:
     return kept
 
 
+AGENCY_EVERY = timedelta(days=1)
+
+
+def agency(now: datetime) -> None:
+    """The agency's turn for every channel, once a day, a paused one too: measuring what is published makes nothing."""
+    for ch in channels.all_channels():
+        last = (jsonio.read(ch.data / "agency" / "report.json", {}) or {}).get("at")
+        tried = (jsonio.read(ch.data / "agency" / "tried.json", {}) or {}).get("at")
+        if any(x and now - datetime.fromisoformat(x) < AGENCY_EVERY for x in (last, tried)):
+            continue
+        jsonio.write(ch.data / "agency" / "tried.json", {"at": now.isoformat(timespec="seconds")})
+        try:
+            agency_cycle.run(ch, now)
+        except Exception as e:  # noqa: BLE001 - the agency never stops the tick
+            print(f"{ch.slug}: agency failed: {e}"[:300])
+
+
 def run(now: datetime | None = None) -> dict:
     now = now or datetime.now(timezone.utc)
     chans = [c for c in channels.all_channels() if c.active]
@@ -208,9 +227,11 @@ def run(now: datetime | None = None) -> dict:
         stats(ch, now)
         brand(ch, now)
         reports(ch, now)
+        retention.refresh(ProductionStore(ch), now)  # what viewers did with each film, for the next film's director
         out = publish(ch, now)
         if out.startswith("waiting"):
             print(f"{ch.slug}: {out}")
+    agency(now)
     clone_test.purge(now)
     topics.purge(now)
     plans = {}

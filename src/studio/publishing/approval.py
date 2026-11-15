@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from studio.core.errors import BudgetWait, CheckFailed, QuotaExhausted
-from studio.providers import notify, youtube
+from studio.providers import drive, notify, youtube
 
 HD_PATIENCE = timedelta(hours=12)  # YouTube's HD usually takes minutes to a few hours; past this the owner decides
 
@@ -100,6 +100,21 @@ def approve(store, p) -> None:
     p.status, p.note, p.fails = "published", "", 0
     store.mark(p, "publish", at=_now())
     notify.send(f"Published on {store.channel.name}: {p.title or p.id}\nhttps://youtu.be/{video_id}")
+    _leave_drive(store, p)
+
+
+def _leave_drive(store, p) -> None:
+    """Once YouTube says the film is public, its Drive copy goes (the owner, 14 Nov 2026: "it is on YouTube anyway").
+    The record of what was kept and deleted stays. A Drive that cannot delete harms nothing: the oldest-first rolling
+    in keep.py deletes it later."""
+    keep = p.steps.get("keep") or {}
+    if not keep.get("drive"):
+        return
+    try:
+        drive.delete(keep["drive"])
+    except Exception:  # noqa: BLE001 - the film is public; a leftover copy is only space
+        return
+    store.mark(p, "keep", **{**keep, "drive": None, "link": "", "deleted": keep["drive"], "why": "deleted from Drive once public on YouTube"})
 
 
 def reject(store, p, reason: str = "") -> None:

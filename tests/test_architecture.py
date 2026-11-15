@@ -7,6 +7,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "studio"
 ORDER = {"core": 0, "providers": 1, "discovery": 2, "writing": 2, "production": 2, "packaging": 2, "publishing": 2, "learning": 2,
+         "agency": 2.5,  # it measures, diagnoses and remembers over the departments below; the pipeline and dashboard use it
          "cloud": 3, "pipeline": 3, "dashboard": 4}
 
 

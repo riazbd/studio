@@ -143,3 +143,19 @@ def test_a_step_trying_again_no_longer_shows_its_old_fault_as_current(store, sen
         return {}
     engine.advance(store, p, fmt(Step("voice", run), Step("two", ok)))
     assert seen["note"].startswith("trying again") and "503" in seen["note"] and seen["retry"] == ""
+
+
+def test_a_film_whose_voice_waits_for_a_key_waits_until_then_and_lets_the_channel_go_on(store, sent):
+    """The owner, 16 Nov 2026: "Do not let TTS exhaustion block unrelated research, scripting, visual planning or other
+    production work." A wait that knows when a key returns sets the film's retry time, so the scheduler moves on."""
+    import time
+    from datetime import datetime
+    p = store.create("a-film", TOPIC, "T")
+    back = time.time() + 3600
+
+    def run(s, x):
+        raise QuotaExhausted("every key resting", retry_at=back)
+    out = engine.advance(store, p, fmt(Step("voice", run)))
+    again = store.get("a-film")
+    assert out.startswith("waiting") and "retry after" in out and again.fails == 0
+    assert abs(datetime.fromisoformat(again.retry_after).timestamp() - back) < 2

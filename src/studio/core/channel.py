@@ -18,6 +18,7 @@ class Voice:
     name: str
     style: str  # one short constant delivery line (Gemini 3.8); empty is allowed
     models: tuple[str, ...]
+    say: tuple[tuple[str, str], ...] = ()  # how the channel's hard words are said: ("Seppala", "SEP-uh-lah"); the script keeps its spelling
 
 
 @dataclass(frozen=True)
@@ -42,6 +43,7 @@ class Channel:
     google_client: str = ""
     niches: tuple[Niche, ...] = ()  # in order of preference; the clone test picks from them
     niche: str = ""  # the niche this channel is built for; the monthly clone test then only watches it (the owner, 8 November 2026)
+    audience: str = ""  # who the channel is for, in a sentence: every prompt that decides how a film looks reads it
 
     @property
     def folder(self) -> Path:
@@ -70,11 +72,12 @@ def _load(path: Path) -> Channel:
         c, v, p = d["channel"], d["voice"], d.get("publish", {})
         out = Channel(slug=slug, name=c["name"], youtube_id=c["youtube_id"], format=c["format"], language=c.get("language", "en"),
                        active=c.get("active", True), google_client=c.get("google_client", ""),
-                       voice=Voice(v["name"], " ".join(v.get("style", "").split()), tuple(v["models"])),
+                       voice=Voice(v["name"], " ".join(v.get("style", "").split()), tuple(v["models"]),
+                                   tuple((str(k), str(x)) for k, x in (v.get("say") or {}).items())),
                        category=str(p.get("category", "27")), synthetic_media=p.get("synthetic_media", True),
                        auto_publish=p.get("auto", False),
                        niches=tuple(Niche(n["name"], tuple(n["queries"]), n.get("control", False)) for n in d.get("niche", ())),
-                       niche=c.get("niche", ""))
+                       niche=c.get("niche", ""), audience=" ".join(str(c.get("audience", "")).split()))
     except KeyError as e:
         raise ChannelError(f"{slug}/channel.toml is missing {e}") from e
     ch = out

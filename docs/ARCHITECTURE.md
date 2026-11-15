@@ -65,6 +65,80 @@ draft -> working -> ready -> published
 
 The scheduler takes active channels in turn and asks the engine to run one step of the next unfinished production. Waiting for quota or budget is not a failure: the production stays where it is and tries later. Repeated real failures hold it and tell the owner on Telegram. The last step uploads privately and makes it `ready`, which means waiting for the owner. Rejecting deletes the private copy and keeps the reason, which the system learns from.
 
+## How a film is made to look like itself
+
+Visuals v4 (15 Nov 2026), after the owner said films looked like a website or a slideshow:
+
+- `production/direction.py` reads the whole story and the channel's `niche` and `audience` once, before any scene is planned, and writes `direction.json`: the visual idea, the real things the story keeps returning to, a colour grade (never the last film's), the kinds it favours, and how it opens. Every minute's planner is given it, and the next films are shown it so they differ.
+- `production/pictures.py` gathers up to 24 photographs: the editors' choices in the subject's own Wikipedia article and the articles it links to, then the director's things searched on Commons. A model looks at every one and keeps it only if it shows its caption and belongs to the story.
+- `production/kinds.py` lets a photograph stand whole, mounted, beside a number its fact holds, or beside a second photograph, under one of five camera moves. Icon discs joined by a verb are no longer planned, and a flow is drawn only for money moving with its amount.
+- No prompt names a niche. A channel's identity is its `channel.toml`.
+
+Visuals v5 (15 Nov 2026), after the dry plans of the dollar showed what the old counts made: the same orange map of the
+United States 18 times, the same quotes three times, half-empty comparisons and person icons standing in for faces.
+
+- **Story first.** `writing/script.py` settles the story's shape (mystery, chronology, cause and consequence...), its
+  ordered reveals and its payoff before a sentence, writes for the channel's own viewers, and never promises in the
+  title more than the payoff delivers.
+- **One director for the whole film.** `production/direction.py` runs once, right after the script (from `voice.run`),
+  and also decides what the film is about and, for each chapter, its feeling, how the narrator delivers it, the music
+  mood under it and how it is shown. The voice reads each chapter with its delivery (the channel's style line plus a few
+  words), `sound.beds` takes the chapter's mood before its fixed arc, and every minute's planner sees its chapter.
+- **Scenes, not cards.** No count of scenes, kinds or shares a minute. `production/variety.py` holds a scene as long as
+  what it shows says something (a photograph 12 s, a chart until it is drawn and read, a title 5 s) and cuts a longer
+  hold only with what the film has: an unshown photograph of what is said, an unshown source, or a second look at the
+  same photograph. Never the story's map, a name or number card, or a person icon: with nothing real, the scene on
+  screen carries on. `check.pace` no longer holds a film for its cut rate; a picture frozen 20 s still does.
+- **Nothing comes back to fill time.** A map of the same places and a source's own words appear once a film; a
+  comparison needs a number on both sides; a person with no free photograph is left out (`assets`).
+- **Footage of real activity.** The planner may ask for a clip of what the narration describes (a port, a factory, a
+  crowd, animals); `assets` finds it on Pixabay, a model must see the search in it, and it is graded like the film.
+- **A photograph is placed only on words it shows.** `assets` shows each of the film's photographs to a model with the
+  words said over it and its caption: another thing standing in, or another time (an old photograph for today), and
+  it is not placed; the scene before carries on. The answer is kept in the plan, so a resume never asks twice.
+- **Lost time is filled, not held.** The time a lost shot leaves goes to its neighbours, and a hold past what it shows
+  is then cut with what the film has (`scenes.filler`): a photograph the words name, judged on them; a source; footage
+  of a motif, only while video stays under `assets.STOCK` of the film. A photograph returns only after `scenes.AWAY`
+  seconds off screen, and a date one timeline showed is never on another.
+- **The critic.** After the render, `production/critic.py` looks at contact sheets of the finished film and says what a
+  viewer would (a slideshow, repeats, unrelated pictures, broken frames). It never stops the film; the next film's
+  director reads its advice.
+- **What viewers did.** `learning/retention.py` (housekeeping, daily, two days to four weeks after a film goes public)
+  reads its YouTube Analytics retention curve, ties the steepest drops to the words being said then, and keeps the
+  lesson beside the film for the next film's director.
+- **Voice casting.** `production/casting.py` auditions voices and models on passages from a real script or on
+  `casting.GENRES` (opening, economics, history, science, names and numbers, a question to the viewer), measures and
+  listens to every take, and ranks them for the owner's ear (`scripts/audition.py`). Takes are kept as they are made, an
+  audition cut short by quota resumes with what is missing, and no ranking is written until every take is in. It never
+  changes a channel's voice.
+- **The agency.** `agency/` measures, diagnoses and remembers over the departments that already existed (discovery
+  picks subjects, production and writing make films, packaging and publishing put them out). `analytics` reads what
+  YouTube gives each published film (Analytics API: views, watch time, average view, subscribers, traffic sources,
+  retention; the Reporting API's reach reports: impressions and click rate, a few days late) and what the owner reads
+  off YouTube Studio (`agency/studio.json`, its source named; fresher counts win). `diagnose` turns each film's numbers
+  into hypotheses with their evidence and confidence (too early, few impressions, packaging, opening, retention,
+  conversion, where viewers came from), against the channel's own medians once it has three films. `memory` keeps them
+  as lessons per channel; `core.lessons` hands them to the director, the writer (opening, story, positioning) and the
+  title writer (packaging, subject). `monetization` measures Partner Program progress, never a date. `community` reads
+  comments, gathers questions and only drafts replies. `cycle` runs them all for every channel, a paused one too, once a
+  day from the tick (`housekeeping.agency`) or by hand (`python -m studio agency`), and writes `agency/report.json`, which
+  the dashboard's agency page shows in plain Bengali. Nothing in it makes, publishes or posts anything.
+- **Every key, lent one request at a time.** `core.settings.gemini_keys` reads every Google key configured
+  (`GEMINI_API_KEY`, `GEMINI_API_KEY_<n>` for any n, `GEMINI_API_KEYS`), with no limit on how many. `providers/keys.py`
+  lends them: each key is tracked per service (text, tts) and model, rests after a limit until the delay Google gives (else
+  midnight Pacific for a daily limit, else a minute), is never asked for that allowance meanwhile, and a key Google refuses
+  is never lent again. Its state is a file in the data folder that every job on the machine shares, holding fingerprints,
+  never keys. `llm`, the voice, the ear, casting and the music tagger all borrow from it.
+- **The voice reads at once.** `voice.read_chunks` reads a film's first chunk alone (its model and voice print then hold
+  for every chunk, so takes never mix voices or models) and the rest at the same time, one per key free for the voice.
+  Every take is kept as it is made; a chunk that cannot be read now leaves the others kept, and only it is read later.
+  A take is read again when the ear misses words, the voice drifted, it clipped, it holds a dead pause, or its loudness
+  jumps from the first take. A channel's `[voice] say` lists how hard words are said, the director adds the film's own, and every word of the
+  script with letters beyond English is respelled (asked for on its own if the director left it out); the ear still
+  checks the script.
+  `reading.json` keeps how the reading went. A wait for a key carries when one returns: the film waits until then
+  (`retry_after`) and the channel's other films go on.
+
 ## Adding things
 
 - A channel: [runbooks/new-channel.md](runbooks/new-channel.md)
@@ -72,8 +146,7 @@ The scheduler takes active channels in turn and asks the engine to run one step 
 
 ## Known limits
 
-- The planner starts films by itself from `pipeline/planner.py`; the line is `evidence, script, voice, shots, assets, render, thumb, package, check, upload` in `pipeline/steps.py`.
-- No music or sound effects yet: the film carries voice only until the owner's Audio Library tracks arrive.
+- The planner starts films by itself from `pipeline/planner.py`; the line is `evidence, script, voice, shots, assets, render, thumb, critic, package, upload, short, hd, keep` in `pipeline/steps.py`.
 - Rendering runs on the VPS through the capped producer service: about 5 hours for a 12-minute film, measured on a test mix.
 
 ## Delivery

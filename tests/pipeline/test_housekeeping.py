@@ -45,6 +45,7 @@ def test_each_tick_leaves_what_it_decided_for_the_dashboard(store, monkeypatch):
     from studio.pipeline import planner
     monkeypatch.setattr(notify, "send", lambda t: None)
     monkeypatch.setattr(planner, "plan", lambda ch, now: "waiting: quota")
+    monkeypatch.setattr(housekeeping, "agency", lambda now: None)  # its own test below; it asks YouTube and a model
     housekeeping.run(SATURDAY)
     last = jsonio.read(runtime.cfg().data_dir / "tick.json", {})["last"]
     assert last == {"at": SATURDAY.isoformat(timespec="seconds"), "plans": {store.channel.slug: "waiting: quota"}}
@@ -247,3 +248,20 @@ def test_the_daily_summary_names_a_stuck_film_and_a_publish_that_keeps_failing(s
     assert housekeeping.summary([ch], SATURDAY) is True
     assert "stuck-film" in sent[0] and "a broken page" in sent[0]
     assert "invalid_grant" in sent[0]
+
+
+def test_the_agency_turns_once_a_day_for_every_channel_a_paused_one_too_and_a_failure_stops_nothing(store, monkeypatch):
+    """The owner, 16 Nov 2026: "implement a continuous operating cycle ... a real operational workflow." Measuring what
+    is published makes nothing, so it runs while production is paused."""
+    from studio.agency import cycle
+    from studio.core import jsonio
+    turns = []
+    monkeypatch.setattr(housekeeping.agency_cycle, "run", lambda ch, now: turns.append(ch.slug) or {"videos": 0})
+    housekeeping.agency(SATURDAY)
+    housekeeping.agency(SATURDAY + timedelta(hours=3))
+    assert turns == [store.channel.slug]
+    jsonio.write(store.channel.data / "agency" / "report.json", {"at": SATURDAY.isoformat()})
+    housekeeping.agency(SATURDAY + timedelta(days=1, minutes=1))
+    assert turns == [store.channel.slug] * 2
+    monkeypatch.setattr(housekeeping.agency_cycle, "run", lambda ch, now: (_ for _ in ()).throw(RuntimeError("quota")))
+    housekeeping.agency(SATURDAY + timedelta(days=3))  # a failure is printed, never raised

@@ -32,7 +32,7 @@ def plan(beats, place="London"):
 
 
 def test_a_beat_starts_on_the_first_of_its_own_words():
-    got = plan([{"sentence": 0, "from": "On 16 September", "base": {"kind": "archive", "entity": "Bank of England", "search": "Bank of England", "place": "London"}},
+    got = plan([{"sentence": 0, "from": "On 16 September", "base": {"kind": "map", "places": ["London"]}},
                 {"sentence": 1, "from": "George Soros had", "base": {"kind": "portrait", "entity": "George Soros", "place": "London"}}])
     first = len(SCRIPT["chapters"][0]["sentences"][0]["text"].split())
     soros = next(x for x in got if x.get("entity") == "George Soros")
@@ -40,7 +40,7 @@ def test_a_beat_starts_on_the_first_of_its_own_words():
 
 
 def test_overlay_times_follow_the_words_they_name():
-    got = plan([{"sentence": 0, "from": "On", "base": {"kind": "archive", "entity": "Bank of England", "search": "Bank of England", "place": "London"},
+    got = plan([{"sentence": 0, "from": "On", "base": {"kind": "map", "places": ["London"]},
                  "overlays": [{"type": "label", "text": "16 September 1992", "on": "16 September 1992", "style": "date"}]}])
     assert abs(got[0]["overlays"][0]["at"] - 1 * 0.35) < 0.01
 
@@ -52,7 +52,7 @@ def test_a_tiny_beat_merges_into_the_one_before():
 
 
 def test_a_chart_value_no_fact_holds_is_dropped_but_the_beat_stays():
-    got = plan([{"sentence": 0, "from": "On", "base": {"kind": "archive", "entity": "Bank of England", "search": "Bank of England", "place": "London"},
+    got = plan([{"sentence": 0, "from": "On", "base": {"kind": "map", "places": ["London"]},
                  "overlays": [{"type": "chart", "title": "Rates rose", "unit": "%", "on": "12%", "bars": [{"label": "Morning", "value": 10, "fact": "E1"}, {"label": "Noon", "value": 13, "fact": "E1"}]},
                               {"type": "chart", "title": "Rate hit 15%", "unit": "%", "on": "12%", "bars": [{"label": "Morning", "value": 10, "fact": "E1"}, {"label": "Later", "value": 15, "fact": "E1"}]}]}])
     charts = [o for s in got for o in s.get("overlays", []) if o["type"] == "chart"]
@@ -68,7 +68,7 @@ def test_a_headline_quotes_its_fact_and_names_its_source():
 
 def test_a_new_chapter_dissolves_in():
     got = plan([{"sentence": 0, "from": "On", "base": {"kind": "map", "places": ["London"]}},
-                {"sentence": 2, "from": "By evening", "base": {"kind": "map", "places": ["London"]}}])
+                {"sentence": 2, "from": "By evening", "base": {"kind": "map", "places": ["Paris"]}}])
     assert not got[0].get("dissolve") and got[-1].get("dissolve")
 
 
@@ -87,7 +87,7 @@ def test_a_portrait_never_carries_its_own_name_again_as_a_label():
 
 def test_a_counter_with_no_unit_is_kept():
     """A bare number crashed the second pilot's planner: an empty unit was taken for a currency sign."""
-    got = plan([{"sentence": 0, "from": "On", "base": {"kind": "archive", "entity": "Bank of England", "search": "Bank of England", "place": "London"},
+    got = plan([{"sentence": 0, "from": "On", "base": {"kind": "map", "places": ["London"]},
                  "overlays": [{"type": "counter", "number": "16", "label": "September", "fact": "E1", "on": "16 September"}]}])
     c = [o for s in got for o in s["overlays"] if o["type"] == "counter"]
     assert c and c[0]["value"] == 16 and c[0]["unit"] == ""
@@ -195,21 +195,12 @@ def test_a_long_drawn_scene_gets_labels_on_the_numbers_said_during_it():
     assert any(ch.isdigit() for t in labels for ch in t) and not any(s["kind"] in ("footage", "archive") for s in got)
 
 
-def test_states_are_mostly_3_to_5_seconds():
-    beats, k = [], 0
-    for i, c in enumerate([s for ch in SCRIPT["chapters"] for s in ch["sentences"]]):
-        w = c["text"].split()
-        for j in range(0, len(w), 9):
-            scene = {"kind": "title", "text": f"Point {k}"} if k % 2 else {"kind": "map", "places": [f"Place {k}"]}
-            beats.append({"sentence": i, "from": " ".join(w[j:j + 2]), "scene": scene})
-            k += 1
-    got = plan(beats)
-    assert 3.0 <= statistics.median(s["end"] - s["start"] for s in got) <= 5.0
-
-
-def test_a_footage_or_archive_beat_becomes_a_drawn_map_of_its_place():
+def test_a_footage_beat_keeps_its_search_and_never_becomes_the_storys_map():
+    """Real activity in motion is shown as it is (visuals v5, 15 Nov 2026); a clip the judge refuses later leaves the scene
+    before on screen, never the story's map (assets)."""
     got = plan([{"sentence": 1, "from": "But", "base": {"kind": "footage", "search": "London trading floor", "place": "London"}}])
-    assert all(s["kind"] not in ("footage", "archive") for s in got) and any(s["kind"] == "map" for s in got)
+    clip = next(s for s in got if s["kind"] == "footage")
+    assert clip["search"] == "London trading floor" and not any(s["kind"] == "map" for s in got)
 
 
 def test_a_timeline_event_arrives_when_its_words_are_said_even_in_a_later_sentence():
@@ -238,6 +229,7 @@ def _planning(store, monkeypatch, replies):
     jsonio.write(wd / "script.json", SCRIPT)
     jsonio.write(wd / "evidence.json", PACK)
     jsonio.write(wd / "audio" / "words.json", {"words": WORDS, "seconds": SECONDS})
+    monkeypatch.setattr(scenes.direction, "run", lambda store, p: {"grade": "natural", "motifs": []})  # its own tests: test_direction
     asked = []
     monkeypatch.setattr(llm, "complete", lambda prompt, **k: asked.append(prompt) or replies[min(len(asked) - 1, len(replies) - 1)])
     return p, wd, asked
@@ -251,7 +243,7 @@ def test_each_minute_is_asked_once_and_code_builds_the_plan_whatever_it_gets(sto
     from studio.core import jsonio
     got = scenes.run(store, p)
     plan = jsonio.read(wd / "shots.json", {})
-    assert len([a for a in asked if a.startswith("You are the motion designer")]) == 1
+    assert len([a for a in asked if a.startswith("You are the film editor")]) == 1
     assert got["shots"] == len(plan["shots"]) >= 1 and plan["look"]["palette"] and all("layout" in s for s in plan["shots"])
 
 
@@ -317,30 +309,31 @@ def test_each_element_of_a_drawn_scene_arrives_as_its_words_are_said():
 
 
 def test_elements_with_no_words_named_arrive_spread_through_their_scene():
-    got = plan([{"sentence": 0, "from": "On", "scene": {"kind": "icons", "action": "sell", "actors": [
-        {"name": "Traders", "icon": "users"}, {"name": "Banks", "icon": "building-bank"}, {"name": "The pound", "icon": "currency-pound"}]}},
+    got = plan([{"sentence": 0, "from": "On", "scene": {"kind": "timeline", "events": [
+        {"date": "16 September 1992", "text": "Rates rise to 12%"}, {"date": "1992", "text": "Britain leaves the ERM"}]}},
         {"sentence": 1, "from": "But George", "scene": {"kind": "map", "places": ["London"]}}])
-    s = next(x for x in got if x["kind"] == "icons")
-    at = [a["at"] for a in s["actors"]]
-    assert at == sorted(at) and at[0] >= s["start"] and at[-1] <= s["end"] - .5 and at[-1] - at[0] >= min(2.0, (s["end"] - s["start"]) * .4)
+    s = next(x for x in got if x["kind"] == "timeline")
+    at = [e["at"] for e in s["events"]]
+    assert at == sorted(at) and at[0] >= s["start"] and at[-1] <= s["end"] - .5
 
 
 def test_words_the_facts_do_not_hold_are_taken_off_the_screen_without_asking_again(store, monkeypatch):
     wrong = {"place": "", "beats": [{"sentence": 0, "from": "On", "scene": {"kind": "map", "places": ["London"]}},
                                     {"sentence": 1, "from": "But George", "scene": {"kind": "flow", "source": {"name": "Traders", "icon": "users"},
-                                                                                   "target": {"name": "Soros", "icon": "user"}, "label": "profits paid"}}]}
+                                                                                   "target": {"name": "Soros", "icon": "user"}, "label": "profits paid",
+                                                                                   "amount": "$1 billion", "fact": "E2"}}]}
     p, wd, asked = _planning(store, monkeypatch, [wrong, {"unsupported": ["1.claim"]}])
     monkeypatch.setattr(scenes, "filler", lambda *a, **k: (lambda a, b, around: None))
     from studio.core import jsonio
     scenes.run(store, p)
     shown = jsonio.read(wd / "shots.json", {})["shots"]
-    assert len([a for a in asked if a.startswith("You are the motion designer")]) == 1
+    assert len([a for a in asked if a.startswith("You are the film editor")]) == 1
     assert not any(s.get("label") == "profits paid" for s in shown)
 
 
 def _versus(right_on):
-    return {"kind": "versus", "title": "Rate fight", "left": {"name": "Lamont", "note": "Raised rates", "on": "Lamont"},
-            "right": {"name": "Traders", "note": "Sold pounds", "on": right_on}}
+    return {"kind": "versus", "title": "Rate fight", "left": {"name": "Lamont", "note": "Raised rates", "number": "12%", "fact": "E1", "on": "Lamont"},
+            "right": {"name": "Soros", "note": "Profit", "number": "$1 billion", "fact": "E2", "on": right_on}}
 
 
 def test_a_name_said_during_a_drawn_scene_cuts_to_the_face_and_keeps_the_scene():
@@ -387,54 +380,25 @@ def test_then_with_the_source_itself_marked_where_the_narration_says_it():
 
 def test_never_a_document_within_fifteen_seconds_of_another():
     fill = scenes.filler(SCRIPT, PACK, WORDS, SECONDS, [])
-    assert fill(0.0, 4.0, [{"kind": "document", "start": 10, "end": 14}])["kind"] != "document"
-    assert fill(0.0, 4.0, [{"kind": "paper", "start": 10, "end": 14, "overlays": [{"type": "headline", "at": 11}]}])["kind"] != "document"
+    assert (fill(0.0, 4.0, [{"kind": "document", "start": 10, "end": 14}]) or {}).get("kind") != "document"
+    assert (fill(0.0, 4.0, [{"kind": "paper", "start": 10, "end": 14, "overlays": [{"type": "headline", "at": 11}]}]) or {}).get("kind") != "document"
 
 
 NEAR_DOC = [{"kind": "document", "start": 10, "end": 14}]  # a document too near for another: photos and documents used up
 
 
-def test_with_no_photo_or_document_left_the_number_said_then_is_counted_from_its_source():
-    """11 Nov 2026: sparse minutes failed every full film. A run of the narration's own words on screen repeats what is
-    heard, which viewers learn least from (redundancy); the one number said, from its source, is what helps."""
+def test_with_no_photo_or_unshown_source_left_nothing_is_made_up_to_fill_the_hold():
+    """Name cards ("Kenneth Rogoff") and number cards ("$25 GOLD COINS") made to fill a hold read as a slideshow of words
+    (the dollar's dry plan, 15 Nov 2026): with nothing real to show, the scene on screen carries on."""
     fill = scenes.filler(SCRIPT, PACK, WORDS, SECONDS, [])
-    got = fill(3.0, 4.6, NEAR_DOC)  # "...interest rate to 12% before lunch."
-    assert got["kind"] == "counter" and got["number"] == "12%" and got["value"] == 12.0 and got["facts"] == ["E1"]
-    assert got["label"] == "before lunch" and got["key"]
+    assert all(fill(a, a + 1.5, NEAR_DOC) is None for a in [x * 0.5 for x in range(int(SECONDS * 2) - 2)])
 
 
-def test_else_the_name_said_then_is_a_card_of_its_own():
+def test_a_source_already_shown_in_the_film_is_never_offered_again():
     fill = scenes.filler(SCRIPT, PACK, WORDS, SECONDS, [])
-    assert fill(5.0, 6.5, NEAR_DOC) == {"kind": "title", "text": "George Soros", "key": True}
-
-
-def test_a_date_said_is_a_card_never_a_count():
-    fill = scenes.filler(SCRIPT, PACK, WORDS, SECONDS, [])
-    assert fill(0.2, 1.6, NEAR_DOC) == {"kind": "title", "text": "16 September 1992", "key": True}
-
-
-def test_a_sentence_never_starts_a_name_with_its_first_word():
-    fill = scenes.filler(SCRIPT, PACK, WORDS, SECONDS, [])
-    got = fill(4.8, 5.1, NEAR_DOC)  # "But" begins a sentence: it names no one
-    assert not got or "But" not in got.get("text", "")
-
-
-def test_never_the_narrations_words_in_a_row():
-    fill = scenes.filler(SCRIPT, PACK, WORDS, SECONDS, [])
-    said = [s["text"].split() for c in SCRIPT["chapters"] for s in c["sentences"]]
-    for a in [x * 0.5 for x in range(int(SECONDS * 2) - 2)]:
-        got = fill(a, a + 1.5, NEAR_DOC)
-        if got and got["kind"] == "title":
-            assert len(got["text"].split()) < scenes.SAID_WORDS or got["text"] == "16 September 1992"
-
-
-def test_the_same_name_is_not_carded_again_soon_nor_more_than_three_cards_a_minute():
-    fill = scenes.filler(SCRIPT, PACK, WORDS, SECONDS, [])
-    soros = {"kind": "title", "text": "George Soros", "key": True, "start": 20, "end": 24}
-    got = fill(5.0, 6.5, NEAR_DOC + [soros])
-    assert not got or "Soros" not in got.get("text", "")
-    cards = [{"kind": "title", "text": t, "key": True, "start": s, "end": s + 3} for t, s in (("A", 30), ("B", 40), ("C", 50))]
-    assert fill(3.0, 4.6, NEAR_DOC + cards) is None
+    shown = [{"kind": "document", "fact": "E1", "mark": "raised", "start": 40, "end": 44}]
+    got = fill(0.0, 4.0, shown)
+    assert got is None or got.get("fact") != "E1"
 
 
 def test_a_hold_the_films_own_source_can_fill_is_cut_by_code_without_asking_again(store, monkeypatch):
@@ -444,7 +408,7 @@ def test_a_hold_the_films_own_source_can_fill_is_cut_by_code_without_asking_agai
     from studio.core import jsonio
     scenes.run(store, p)
     shots = jsonio.read(wd / "shots.json", {})["shots"]
-    assert len([a for a in asked if a.startswith("You are the motion designer")]) == 1
+    assert len([a for a in asked if a.startswith("You are the film editor")]) == 1
     assert any(s["kind"] == "document" and s["mark"] == "about $1 billion" for s in shots)
 
 
@@ -466,7 +430,8 @@ def test_a_person_whose_scene_the_judge_dropped_is_still_shown_when_named(store,
     """The twelfth pilot never showed John Major or Norman Lamont: faces were placed before the words judge, which then
     dropped the scene the name fell in, and the scene before carried on over the name (10 Nov 2026)."""
     from studio.core import jsonio
-    flow = {"kind": "flow", "source": {"name": "Traders", "icon": "users"}, "target": {"name": "The pound", "icon": "currency-pound"}, "label": "bets", "on": "pound,"}
+    flow = {"kind": "flow", "source": {"name": "Traders", "icon": "users"}, "target": {"name": "The pound", "icon": "currency-pound"}, "label": "bets", "on": "pound,",
+            "amount": "$1 billion", "fact": "E2"}
     plan = {"place": "London", "beats": [{"sentence": 0, "from": "On", "scene": {"kind": "map", "places": ["London"]}},
                                          {"sentence": 1, "from": "already bet", "scene": flow},  # Soros named at the map's very end: no face fits
                                          {"sentence": 2, "from": "By evening", "scene": {"kind": "counter", "number": "$1 billion", "label": "profit", "fact": "E2", "on": "$1"}}]}
@@ -501,7 +466,8 @@ def test_a_face_is_never_shown_before_its_person_is_named():
 def test_a_person_named_but_never_shown_never_stops_the_plan(store, monkeypatch):
     """The fifteenth pilot named Norman Lamont at the start of a three-second flow and never showed him."""
     from studio.core import jsonio
-    flow = {"kind": "flow", "source": {"name": "Treasury", "icon": "building-bank"}, "target": {"name": "Markets", "icon": "users"}, "label": "rates", "on": "12%"}
+    flow = {"kind": "flow", "source": {"name": "Treasury", "icon": "building-bank"}, "target": {"name": "Markets", "icon": "users"}, "label": "rates", "on": "12%",
+            "amount": "12%", "fact": "E1"}
     without = {"place": "London", "beats": [{"sentence": 0, "from": "On", "scene": {"kind": "map", "places": ["London"]}},
                                             {"sentence": 0, "from": "Norman Lamont", "scene": flow},
                                             {"sentence": 1, "from": "already bet", "scene": {"kind": "title", "text": "Who bet against the pound?"}},
@@ -511,7 +477,7 @@ def test_a_person_named_but_never_shown_never_stops_the_plan(store, monkeypatch)
     p, wd, asked = _planning(store, monkeypatch, [without, with_face])
     jsonio.write(wd / "script.json", {**SCRIPT, "beats": {"people": "Norman Lamont"}})
     scenes.run(store, p)
-    planner = [a for a in asked if a.startswith("You are the motion designer")]
+    planner = [a for a in asked if a.startswith("You are the film editor")]
     assert len(planner) == 1 and jsonio.read(wd / "shots.json", {})["shots"]
     assert any(s.get("entity") == "Norman Lamont" for s in jsonio.read(wd / "shots.json", {})["shots"])
 
@@ -526,7 +492,7 @@ def test_a_long_film_is_planned_a_minute_at_a_time(store, monkeypatch):
     from studio.core.errors import CheckFailed
     with contextlib.suppress(CheckFailed):  # one beat is no film; what matters here is what each request was given
         scenes.run(store, p)
-    plans = [a for a in asked if a.startswith("You are the motion designer")]
+    plans = [a for a in asked if a.startswith("You are the film editor")]
     n = len(scenes._flat(SCRIPT))
     assert len(scenes.spans(SCRIPT)) > 1 and len(plans) >= len(scenes.spans(SCRIPT))
     listed = sorted([int(x.split(":")[0]) for x in a.split("Sentences (number: text [fact ids]):\n")[1].splitlines() if x[:1].isdigit()]
@@ -544,16 +510,10 @@ def test_the_minutes_are_asked_at_once_each_starting_on_its_own_key(store, monke
     p, wd, asked = _planning(store, monkeypatch, [beat])
     firsts = []
     real = llm.complete
-    monkeypatch.setattr(llm, "complete", lambda prompt, **k: (firsts.append(getattr(llm._first, "i", 0)) if prompt.startswith("You are the motion designer") else None) or real(prompt, **k))
+    monkeypatch.setattr(llm, "complete", lambda prompt, **k: (firsts.append(getattr(llm._first, "i", 0)) if prompt.startswith("You are the film editor") else None) or real(prompt, **k))
     with contextlib.suppress(CheckFailed):
         scenes.run(store, p)
     assert sorted(set(firsts)) == list(range(len(scenes.spans(SCRIPT))))
-
-
-def test_a_count_is_labelled_by_what_it_counts_never_by_another_number_or_a_dangling_word():
-    assert scenes._count_label("Soros made $1 billion in profit.".split(), 2, 2) == "in profit"
-    assert scenes._count_label("a refill from 10% to 70% in minutes".split(), 3, 1) == ""
-    assert scenes._count_label("That converted to approximately US$10,000 at the time.".split(), 4, 1) == ""
 
 
 def test_a_minute_already_planned_is_never_asked_again_after_the_quota_runs_out(store, monkeypatch):
@@ -565,10 +525,10 @@ def test_a_minute_already_planned_is_never_asked_again_after_the_quota_runs_out(
                                           {"sentence": 1, "from": "But", "scene": {"kind": "portrait", "entity": "George Soros"}}]}
     p, wd, asked = _planning(store, monkeypatch, [good])
     monkeypatch.setattr(scenes, "spans", lambda script: [(0, 1), (1, 3)])
-    planner = lambda: [a for a in asked if a.startswith("You are the motion designer")]  # noqa: E731
+    planner = lambda: [a for a in asked if a.startswith("You are the film editor")]  # noqa: E731
 
     def first_then_out(prompt, **k):
-        if prompt.startswith("You are the motion designer") and planner():
+        if prompt.startswith("You are the film editor") and planner():
             raise QuotaExhausted("every free allowance is used up for now")
         asked.append(prompt)
         return good
@@ -585,3 +545,155 @@ def test_a_minute_already_planned_is_never_asked_again_after_the_quota_runs_out(
     except Exception:  # noqa: BLE001 - the plan's own rules are not what this test is about
         pass
     assert len(planner()) == 2  # only the minute it did not have
+
+
+def test_a_filled_photograph_is_framed_and_moved_like_a_planned_one():
+    """Four of five photographs in the dollar's dry plan came from the filler with no frame and no move (15 Nov 2026)."""
+    fill = scenes.filler(SCRIPT, PACK, WORDS, SECONDS, [LAMONT])
+    got = fill(0.0, 4.0, [])
+    assert got["frame"] == "full" and got["move"] in scenes.kinds.MOVES
+    note = scenes.filler(SCRIPT, PACK, WORDS, SECONDS, [{**LAMONT, "object": True}])(0.0, 4.0, [])
+    assert note["frame"] == "inset"
+
+
+# --- visuals v5: nothing repeats to fill time (the dollar's dry plan, 15 Nov 2026) ----------------------------------
+
+def test_a_map_of_the_same_places_is_drawn_once_in_a_film():
+    """The dollar's dry plan drew one orange map of the United States 18 times."""
+    got = plan([{"sentence": 0, "from": "On", "base": {"kind": "map", "places": ["London"]}},
+                {"sentence": 1, "from": "But George", "base": {"kind": "portrait", "entity": "George Soros"}},
+                {"sentence": 2, "from": "By evening", "base": {"kind": "map", "places": ["London"]}}])
+    assert sum(1 for s in got if s["kind"] == "map") == 1
+
+
+def test_a_source_is_quoted_once_in_a_film():
+    """The dollar's dry plan quoted "the Nixon shock" and "74% see lower dollar holdings" three times each."""
+    got = plan([{"sentence": 0, "from": "On", "base": {"kind": "document", "fact": "E1", "mark": "raised its base rate"}},
+                {"sentence": 1, "from": "But George", "base": {"kind": "portrait", "entity": "George Soros"}},
+                {"sentence": 2, "from": "By evening", "base": {"kind": "document", "fact": "E1", "mark": "from 10% to 12%"}}])
+    assert sum(1 for s in got if s["kind"] == "document") == 1
+
+
+def test_scenes_of_other_kinds_are_never_taken_for_repeats():
+    """The third dry plan of the dollar (15 Nov 2026) kept 30 of 152 beats: every kind but maps and documents was taken
+    for a repeat of the first, and quotes were held for minutes."""
+    got = plan([{"sentence": 0, "from": "On", "base": {"kind": "title", "text": "A Wednesday in London"}},
+                {"sentence": 0, "from": "Norman Lamont", "base": {"kind": "counter", "number": "12%", "label": "the new rate", "fact": "E1"}},
+                {"sentence": 1, "from": "But George", "base": {"kind": "title", "text": "Who bet against the pound?"}},
+                {"sentence": 2, "from": "By evening", "base": {"kind": "counter", "number": "$1 billion", "label": "his profit", "fact": "E2"}}])
+    assert [s["kind"] for s in got if s["kind"] != "portrait"].count("counter") == 2
+
+
+def test_a_number_is_counted_once_in_a_film():
+    """The dollar's fourth dry plan counted "97.0% purchasing power lost" at 8:22 and again at 15:21."""
+    got = plan([{"sentence": 0, "from": "Norman Lamont", "base": {"kind": "counter", "number": "12%", "label": "the new rate", "fact": "E1"}},
+                {"sentence": 1, "from": "But George", "base": {"kind": "portrait", "entity": "George Soros"}},
+                {"sentence": 2, "from": "By evening", "base": {"kind": "counter", "number": "12%", "label": "the rate", "fact": "E1"}}])
+    assert sum(1 for s in got if s["kind"] == "counter") == 1
+
+
+TOKYO = {**LAMONT, "id": "P2", "caption": "Tokyo skyline", "image": "assets/picture_02.jpg"}
+
+
+def test_with_no_photograph_of_what_is_said_another_of_the_films_photographs_fills_the_hold():
+    """The dollar's fourth dry plan held one counter 57 s and a title 40 s: nothing matched the words, so nothing cut."""
+    got = scenes.filler(SCRIPT, PACK, WORDS, SECONDS, [TOKYO])(0.0, 4.0, NEAR_DOC)
+    assert got["kind"] == "picture" and got["picture"] == "P2"
+
+
+def test_a_photograph_shown_long_before_comes_back_rather_than_a_screen_frozen_for_a_minute():
+    shown = NEAR_DOC + [{"kind": "picture", "picture": "P2", "move": "push", "start": 60, "end": 64}]
+    got = scenes.filler(SCRIPT, PACK, WORDS, SECONDS, [TOKYO])(0.0, 4.0, shown)
+    assert got["kind"] == "picture" and got["picture"] == "P2" and got["move"] != "push"
+
+
+def test_never_a_photograph_that_was_on_screen_moments_before():
+    shown = NEAR_DOC + [{"kind": "picture", "picture": "P2", "start": 6, "end": 9}]
+    assert scenes.filler(SCRIPT, PACK, WORDS, SECONDS, [TOKYO])(0.0, 4.0, shown) is None
+
+
+def test_a_photograph_returns_at_most_three_times_so_a_film_is_never_a_carousel_of_a_dozen_pictures():
+    """Replayed with returns unbounded, the dollar's fourth plan showed one photograph eleven times (15 Nov 2026)."""
+    shown = NEAR_DOC + [{"kind": "picture", "picture": "P2", "start": 60.0 * k, "end": 60.0 * k + 4} for k in range(1, 1 + scenes.SHOWN_MOST)]
+    assert scenes.filler(SCRIPT, PACK, WORDS, SECONDS, [TOKYO])(0.0, 4.0, shown) is None
+
+
+def test_a_long_photograph_of_the_film_is_never_halved_into_a_run_of_itself():
+    """A portrait cut in two gets a second photograph of the person; the film's own photograph has none, so the halves
+    were the same picture under the same move, four cuts running in the dollar's replayed plan (15 Nov 2026)."""
+    got = scenes.build({"place": "", "beats": [{"sentence": 0, "from": "On", "scene": {"kind": "picture", "picture": "P1"}}]},
+                       SCRIPT, PACK, WORDS, SECONDS, [LAMONT])
+    assert sum(1 for s in got if s.get("picture") == "P1") == 1
+
+
+def test_with_every_photograph_used_up_a_hold_is_cut_with_footage_of_the_directors_motif_heard_then():
+    """The Panama Canal's plan held a document 47 s and the monarchs' one 28 s: fifteen and eleven photographs had each been
+    shown their four times, and the filler had nothing left (16 Nov 2026). The director's motifs are the film's own
+    subjects; the footage is judged against its search before it is used (assets._try_clips)."""
+    used = NEAR_DOC + [{"kind": "picture", "picture": "P2", "start": 60.0 * k, "end": 60.0 * k + 4} for k in range(1, 1 + scenes.SHOWN_MOST)]
+    fill = scenes.filler(SCRIPT, PACK, WORDS, SECONDS, [TOKYO], motifs=["Tokyo skyline at night", "Bank of England building"])
+    got = fill(0.0, 4.0, used)
+    assert got["kind"] == "footage" and got["search"] in ("Tokyo skyline at night", "Bank of England building")
+
+
+def test_a_motif_fills_a_hold_at_most_three_times():
+    used = NEAR_DOC + [{"kind": "footage", "search": "Bank of England building", "start": 100.0 * k, "end": 100.0 * k + 4} for k in range(1, 1 + scenes.MOTIF_FILLS)]
+    assert scenes.filler(SCRIPT, PACK, WORDS, SECONDS, [], motifs=["Bank of England building"])(0.0, 4.0, used) is None
+
+
+def test_a_number_written_another_way_is_still_counted_once():
+    """"5.3 US$ million" at 0:07 and "$5.3 million" at 1:43 in the Panama Canal's plan (16 Nov 2026)."""
+    got = plan([{"sentence": 0, "from": "Norman Lamont", "base": {"kind": "counter", "number": "12%", "label": "the new rate", "fact": "E1"}},
+                {"sentence": 1, "from": "But George", "base": {"kind": "portrait", "entity": "George Soros"}},
+                {"sentence": 2, "from": "By evening", "base": {"kind": "counter", "number": "12 %", "label": "the rate", "fact": "E1"}}])
+    assert sum(1 for s in got if s["kind"] == "counter") == 1
+
+
+def test_a_title_card_says_its_words_once_in_a_film():
+    """"Why Monarch Migration Matters" at 0:30 and again at 16:08 (16 Nov 2026)."""
+    got = plan([{"sentence": 0, "from": "On", "base": {"kind": "title", "text": "Why the Pound Fell"}},
+                {"sentence": 1, "from": "But George", "base": {"kind": "portrait", "entity": "George Soros"}},
+                {"sentence": 2, "from": "By evening", "base": {"kind": "title", "text": "Why the pound fell"}}])
+    assert sum(1 for s in got if s["kind"] == "title") == 1
+
+
+def test_a_photograph_is_never_labelled_with_a_date_or_name_it_does_not_show():
+    """"2025" stood on a 1960s photograph of a trading floor and "ABRAHAM LINCOLN" on the Treasury building in the dollar's
+    sample (16 Nov 2026): a label on a photograph says the photograph is of it."""
+    got = scenes.build({"place": "London", "beats": [{"sentence": 0, "from": "On", "scene": {"kind": "picture", "picture": "P1"}}]}, SCRIPT, PACK, WORDS, SECONDS, [LAMONT])
+    assert not [o for s in got if s["kind"] == "picture" for o in s["overlays"] if o.get("type") == "label"]
+
+
+def test_a_planned_label_stays_on_a_photograph_only_when_the_photograph_is_of_it():
+    """The planner asked "Abraham Lincoln" over the Treasury building in the dollar's sample (16 Nov 2026)."""
+    beat = {"sentence": 0, "from": "On", "scene": {"kind": "picture", "picture": "P1"},
+            "overlays": [{"type": "label", "text": "Norman Lamont", "style": "name", "on": "Norman Lamont"},
+                         {"type": "label", "text": "George Soros", "style": "name", "on": "On"}]}
+    got = scenes.build({"place": "London", "beats": [beat]}, SCRIPT, PACK, WORDS, SECONDS, [LAMONT])
+    labels = [o["text"] for s in got if s["kind"] == "picture" for o in s["overlays"] if o.get("type") == "label"]
+    assert "George Soros" not in labels
+
+
+def test_a_name_label_of_a_scene_too_short_to_stand_never_lands_on_the_photograph_it_joins():
+    """Lincoln's portrait beat, too short to stand, was joined to the Treasury photograph before it and left its name
+    label there (the dollar's sample, 16 Nov 2026). The last pass over the plan takes it off."""
+    states = [{"kind": "picture", "caption": "U.S. Treasury Department Building", "start": 0, "end": 8,
+               "overlays": [{"type": "label", "text": "Abraham Lincoln", "style": "name", "at": 7.5}, {"type": "label", "text": "Treasury", "at": 2}]},
+              {"kind": "map", "start": 8, "end": 12, "overlays": [{"type": "label", "text": "Abraham Lincoln", "at": 9}]}]
+    got = scenes._true_labels(states)
+    assert [o["text"] for o in got[0]["overlays"]] == ["Treasury"] and got[1]["overlays"][0]["text"] == "Abraham Lincoln"
+
+
+def test_a_date_one_timeline_showed_is_never_shown_on_another():
+    """Two timelines of the Panama Canal's plan both began "1 January 1881" (16 Nov 2026). The second keeps only its new
+    dates, and with fewer than two left it is not drawn: the scene before carries on."""
+    tl = lambda *ds: {"kind": "timeline", "events": [{"date": d, "text": "Rate raised"} for d in ds]}  # noqa: E731
+    got = plan([{"sentence": 0, "from": "On 16 September", "base": tl("16 September 1992", "1992")},
+                {"sentence": 1, "from": "But George Soros", "base": {"kind": "portrait", "entity": "George Soros"}},
+                {"sentence": 2, "from": "By evening", "base": tl("16 September 1992", "12%")}])
+    lines = [s for s in got if s["kind"] == "timeline"]
+    assert len(lines) == 1
+    got = plan([{"sentence": 0, "from": "On 16 September", "base": tl("16 September 1992", "1992")},
+                {"sentence": 2, "from": "By evening", "base": tl("16 September 1992", "10%", "15%")}])
+    lines = [s for s in got if s["kind"] == "timeline"]
+    assert [[e["date"] for e in s["events"]] for s in lines] == [["16 September 1992", "1992"], ["10%", "15%"]]

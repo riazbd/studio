@@ -1,4 +1,4 @@
-"""python -m studio status | channels | run | produce | tick | dash | retry <channel> <film> | pilot <channel> <film> [seconds] | auth <channel> | drive-auth | reports <channel> | topics <channel> | clone-test <channel> | brand <channel>"""
+"""python -m studio status | channels | run | produce | tick | dash | agency [channel] | retry <channel> <film> | pilot <channel> <film> [seconds] | auth <channel> | drive-auth | reports <channel> | topics <channel> | clone-test <channel> | brand <channel>"""
 import json
 import sys
 import time
@@ -38,6 +38,11 @@ def main(argv: list[str] | None = None) -> int:
     if cmd == "tick":
         from studio.pipeline import housekeeping
         print(json.dumps(housekeeping.run()))
+        return 0
+    if cmd == "agency":  # measure, diagnose and learn from every published film; makes and publishes nothing
+        from studio.agency import cycle
+        for ch in ([channels.get(argv[1])] if len(argv) > 1 else channels.all_channels()):
+            print(ch.slug, json.dumps(cycle.run(ch, datetime.now(timezone.utc))))
         return 0
     if cmd == "dash":
         from studio.dashboard import app

@@ -145,6 +145,12 @@ html,body{width:1920px;height:1080px;overflow:hidden;background:var(--navy)}
 .icons-on-lit .k-arrow{stroke:#14171c}.icons-on-lit .k-head{fill:#14171c}.icons-on-lit .k-pulse{fill:#f4f1ea}
 .k-verb{position:absolute;text-align:center;font:800 54px/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--accent2);white-space:nowrap;opacity:0}
 #black{position:absolute;inset:0;background:#000;opacity:0;z-index:9999}
+.v4-box{position:absolute;overflow:hidden;background:#0b0d10}
+.v4-box.mount{box-shadow:0 0 0 12px #efe9dc,0 40px 90px rgba(0,0,0,.62)}
+.v4-vig{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 50%,rgba(0,0,0,0) 55%,rgba(0,0,0,.42) 100%)}
+.v4-side{position:absolute;top:0;height:1080px;display:flex;flex-direction:column;justify-content:center;padding:0 90px;box-sizing:border-box;background:radial-gradient(ellipse at 40% 45%,var(--dark1) 0%,var(--dark3) 100%)}
+.v4-n{font:800 170px/1 var(--sans);color:var(--accent);white-space:nowrap;opacity:0;letter-spacing:-.01em}
+.v4-l{margin-top:26px;font:600 54px/1.15 var(--serif);color:#f4f1ea;opacity:0}
 .cam{position:absolute;inset:0}</style></head><body><div id="stage"></div><div id="black"></div>
 <script>
 const FILM=__FILM__;
@@ -477,6 +483,7 @@ document(s,e){
 title(s,e){
   // word by word, then a slow push (the lab film's opening question sat still for 5.9 s, 8% changing)
   const a=el('div','ask',e),q=el('div','v3',a,''),u=el('div','card-u',e);u.style.top='760px';
+  if(V4)u.style.display='none';  // the owner marked this rule in red (15 Nov 2026): it said nothing
   const ws=s.text.split(/\s+/).filter(Boolean),step=Math.min(.18,1.2/Math.max(ws.length,1)),spans=ws.map((w,i)=>{if(i)q.appendChild(document.createTextNode(' '));
     const sp=el('span','w',q,w);sp.style.display='inline-block';return sp});
   q.style.textWrap='balance';  // two even lines at most: the thirteenth pilot left "England?" alone on a third
@@ -486,6 +493,39 @@ title(s,e){
     u.style.width=(EIN(clamp((t-s.start-.4)/.5))*240).toFixed(1)+'px'}}}
 };
 Object.assign(KINDS,DRAWN);
+// Visuals v4 (the owner, 15 Nov 2026: "looks like a website or a slideshow"): the film's own photographs carry the story,
+// each framed and moved as the planner chose for what it shows, and graded as the film's director chose. A film planned
+// before v4 draws to its end as it began.
+const V4=((FILM.look||{}).visuals||0)>=4;
+const GRADES={natural:'saturate(.96) contrast(1.05)',warm:'sepia(.16) saturate(1.06) contrast(1.06) brightness(.97)',cool:'saturate(.82) hue-rotate(-8deg) contrast(1.07) brightness(.95)',
+  archival:'sepia(.42) saturate(.72) contrast(1.1) brightness(.93)',mono:'grayscale(1) contrast(1.14) brightness(.96)'};
+const GRADE=GRADES[(FILM.look||{}).grade]||GRADES.natural;
+// [scale over cover, shift across, shift down] as the scene runs: the shift never reaches past what the scale has spare
+const MOVES={push:z=>[lerp(1.04,1.17,z),0,0],pull:z=>[lerp(1.18,1.04,z),0,0],left:z=>[1.12,lerp(.045,-.045,z),0],right:z=>[1.12,lerp(-.045,.045,z),0],rise:z=>[1.14,0,lerp(.05,-.05,z)]};
+function cover(img,s,t,w,h,flip){const nw=img.naturalWidth||w,nh=img.naturalHeight||h,z=EIN(clamp((t-s.start)/Math.max(s.end-s.start,.1))),m=(MOVES[s.move]||MOVES.push)(z),
+  k=Math.max(w/nw,h/nh)*m[0],dx=(flip?-m[1]:m[1])*w,dy=m[2]*h;img.style.transform=`translate3d(${(w/2-nw*k/2+dx).toFixed(2)}px,${(h/2-nh*k/2+dy).toFixed(2)}px,0) scale(${k.toFixed(5)})`}
+function box(e,x,y,w,h){const b=el('div','v4-box',e);Object.assign(b.style,{left:x+'px',top:y+'px',width:w+'px',height:h+'px'});return b}
+function photo(parent,blur){const i=new Image();i.className='pic';i.style.filter=blur||GRADE;parent.appendChild(i);return i}
+const FRAMES={
+full(s,e){const img=photo(e);el('div','v4-vig',e);credit(e,s.credit||'');
+  return{imgs:[[img,s.image]],update(t){cover(img,s,t,1920,1080)}}},
+inset(s,e){const bg=photo(e,'blur(30px) brightness(.3) saturate(.6)'),b=box(e,0,0,10,10);b.classList.add('mount');const img=photo(b);credit(e,s.credit||'');
+  return{imgs:[[bg,s.image],[img,s.image]],update(t){cover(bg,{...s,move:'push'},t,1920,1080);
+    const nw=img.naturalWidth||1600,nh=img.naturalHeight||900,k=Math.min(1360/nw,800/nh),w=Math.round(nw*k),h=Math.round(nh*k);
+    Object.assign(b.style,{left:Math.round((1920-w)/2)+'px',top:Math.round((1080-h)/2)+'px',width:w+'px',height:h+'px'});
+    cover(img,{...s,move:'push'},t,w,h);b.style.opacity=EIN(clamp((t-s.start+.2)/.4))}}},
+split(s,e){const left=(s.pan||1)>0,W=1100,b=box(e,left?0:1920-W,0,W,1080),img=photo(b),side=el('div','v4-side',e);
+  side.style.left=(left?W:0)+'px';side.style.width=(1920-W)+'px';const n=el('div','v4-n',side,s.number||''),l=el('div','v4-l',side,s.label||''),at=s.at!=null?s.at:s.start+.4;
+  credit(e,s.credit||'');const prep=once(()=>{fitW(n,1920-W-180,170,64);fitN(l,1920-W-180,3,54,30)});
+  return{imgs:[[img,s.image]],update(t){prep();cover(img,s,t,W,1080,!left);enter(n,t,at,.45,24);enter(l,t,at+.3,.45,14)}}},
+duo(s,e){const W=956,a=box(e,0,0,W,1080),b=box(e,1920-W,0,W,1080),ia=photo(a),ib=photo(b);credit(e,[s.credit,s.credit2].filter(Boolean).join('; '));
+  return{imgs:[[ia,s.image],[ib,s.image2]],update(t){cover(ia,s,t,W,1080);cover(ib,s,t,W,1080,true);
+    b.style.clipPath=`inset(0 0 0 ${((1-EIN(clamp((t-s.start-.35)/.55)))*100).toFixed(2)}%)`}}}
+};
+if(V4)KINDS.picture=(s,e)=>(FRAMES[s.frame]||FRAMES.full)(s,e);
+// footage of real activity (visuals v5) is graded with the film's photographs, so a clip never looks borrowed
+const CLIP=KINDS.footage;
+if(V4)KINDS.footage=(s,e)=>{const r=CLIP(s,e);const img=e.querySelector('img.pic');if(img)img.style.filter=GRADE;return r};
 const PAPER_KINDS=new Set(['chart','document','stat','question','title','paper']);
 const ground=s=>V3.has(s.kind)?(lay(s)===1?' dark':' paper'):(PAPER_KINDS.has(s.kind)?' paper':'');
 FILM.shots.forEach((s,i)=>{if(s.kind==='portrait')(s.overlays||[]).forEach(o=>{if(!o.place&&o.type!=='label')o.place='r'});

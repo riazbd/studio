@@ -17,6 +17,7 @@ from PIL import Image
 
 from studio.core import runtime
 from studio.core.errors import LLMError, QuotaExhausted
+from studio.providers import keys
 
 # tried in order; an overloaded (503), rate-limited (429) or retired (404) model moves on to the next one
 GEMINI_ROUNDS = 3
@@ -102,6 +103,7 @@ def _elsewhere(prompt, want_json, temperature, checker: bool):
     raise _Retryable(f"no free tier answered: {last}")
 
 
+TEXT = "text"  # the text allowance of each key, apart from the voice's (providers.keys)
 GEMINI_WAIT = 420  # seconds: a re-draft (the last draft and its faults in, a whole script out) timed out at 180 (11 Nov 2026)
 
 
@@ -130,21 +132,31 @@ def patience(seconds: float):
 
 
 def _gemini(prompt, want_json, image_paths, temperature, model):
-    keys = list(runtime.cfg().gemini_keys)
-    if keys:
-        k = getattr(_first, "i", 0) % len(keys)
-        keys = keys[k:] + keys[:k]
+    pool = keys.gemini()
+    prefer = getattr(_first, "i", 0) or None  # minutes planned at once each start on their own key
     parts = [{"text": prompt}] + [{"inline_data": {"mime_type": "image/jpeg", "data": _jpeg_b64(p)}}
                                   for p in image_paths]
     gen = {"temperature": temperature}
     if want_json and not model.startswith("gemma"):
         gen["responseMimeType"] = "application/json"
-    for key in keys:  # each Google project has its own daily allowance: the second key is read when the first runs out
-        r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                          headers={"x-goog-api-key": key}, json={"contents": [{"parts": parts}], "generationConfig": gen},
-                          timeout=getattr(_first, "wait", None) or GEMINI_WAIT)
-        if r.status_code != 429:
-            break
+    r = None
+    for _ in range(len(pool.keys)):  # each Google project has its own allowance: a resting key hands over to the next
+        try:
+            with pool.lease(TEXT, model, prefer=prefer) as key:
+                r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                                  headers={"x-goog-api-key": key}, json={"contents": [{"parts": parts}], "generationConfig": gen},
+                                  timeout=getattr(_first, "wait", None) or GEMINI_WAIT)
+                if r.status_code == 429:
+                    pool.limited(key, TEXT, model, r.text)
+                elif r.status_code in (400, 401, 403) and "api key" in r.text.lower():
+                    pool.bad(key)
+                else:
+                    break
+        except keys.Spent as e:
+            raise _Retryable(f"gemini {model} 429: every key is resting ({e})") from e
+        prefer = None
+    if r is None:
+        raise _Retryable(f"gemini {model} 429: no key")
     if r.status_code in (404, 429) or r.status_code >= 500:
         raise _Retryable(f"gemini {model} {r.status_code}")
     if r.status_code != 200:
@@ -153,6 +165,34 @@ def _gemini(prompt, want_json, image_paths, temperature, model):
     if not cands:
         raise _Retryable("gemini returned no candidates")
     return "".join(p.get("text", "") for p in cands[0].get("content", {}).get("parts", []) if not p.get("thought"))
+
+
+def generate(body: dict, accept, models=None):
+    """One Gemini request (audio heard, a judgement) asked of each model in turn, each key once, lent by the pool:
+    a key resting from a limit is skipped and one that hits a limit rests. The first answer accept(text) does not
+    turn down (None), else None when no key and no model gave one."""
+    pool = keys.gemini()
+    for model in models or GEMINI_MODELS:
+        for _ in range(len(pool.keys)):
+            try:
+                with pool.lease(TEXT, model) as key:
+                    r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                                      headers={"x-goog-api-key": key}, json=body, timeout=300)
+                    if r.status_code == 429:
+                        pool.limited(key, TEXT, model, r.text)
+                        continue
+                    if r.status_code in (400, 401, 403) and "api key" in str(r.text).lower():
+                        pool.bad(key)
+                        continue
+                    text = r.json()["candidates"][0]["content"]["parts"][0]["text"] if r.status_code == 200 else None
+            except keys.Spent:
+                break
+            except (requests.RequestException, KeyError, IndexError, ValueError, TypeError):
+                text = None
+            got = accept(text) if text else None
+            if got is not None:
+                return got
+    return None
 
 
 def quota_exhausted(data: dict) -> bool:

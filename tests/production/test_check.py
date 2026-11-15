@@ -84,6 +84,12 @@ def test_a_25s_still_fails_the_check(tmp_path):
     check.pace(cuts(tmp_path / "ok.mp4", every=4, n=8))
 
 
+def test_a_film_that_lets_its_scenes_breathe_is_not_held_for_its_cut_rate(tmp_path):
+    """A photograph carried through three sentences cuts every 9-10 s; the measured channels' 4-5 s is a description of
+    them, not a rule (visuals v5, the owner, 15 Nov 2026: "do not equate fast editing with engaging editing")."""
+    check.pace(cuts(tmp_path / "slow.mp4", every=10, n=7))
+
+
 
 def _faults(store, monkeypatch, misread=False, quiet=False, still=False):
     from conftest import TOPIC

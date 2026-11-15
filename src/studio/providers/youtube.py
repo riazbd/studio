@@ -116,6 +116,66 @@ def channel_stats(channel: Channel) -> dict:
             "videos": int(st.get("videoCount", 0)), "thumb": it["snippet"].get("thumbnails", {}).get("default", {}).get("url", "")}
 
 
+def _analytics(channel: Channel):
+    from googleapiclient.discovery import build
+    return build("youtubeAnalytics", "v2", credentials=_credentials(channel), cache_discovery=False)
+
+
+def _rows(channel: Channel, **ask) -> list:
+    return _analytics(channel).reports().query(ids="channel==MINE", **ask).execute().get("rows") or []
+
+
+@_waits_on_quota
+def retention(channel: Channel, video_id: str, start: str, end: str) -> dict:
+    """A video's views, average view, and its retention curve from YouTube Analytics: [(share of the video, share of
+    viewers still watching, against similar videos)]. An empty curve when YouTube has too few views to give one."""
+    ask = {"startDate": start, "endDate": end, "filters": f"video=={video_id}"}
+    tot = (_rows(channel, metrics="views,averageViewDuration,averageViewPercentage", **ask) or [[0, 0, 0]])[0]
+    rows = _rows(channel, metrics="audienceWatchRatio,relativeRetentionPerformance", dimensions="elapsedVideoTimeRatio", **ask)
+    return {"views": int(tot[0]), "avg_seconds": float(tot[1]), "avg_percent": float(tot[2]), "curve": [[float(x) for x in r] for r in rows]}
+
+
+STATS = (("views", "views"), ("minutes", "estimatedMinutesWatched"), ("avg_seconds", "averageViewDuration"),
+         ("avg_percent", "averageViewPercentage"), ("subs_gained", "subscribersGained"), ("subs_lost", "subscribersLost"),
+         ("likes", "likes"), ("comments", "comments"), ("shares", "shares"))
+
+
+@_waits_on_quota
+def video_stats(channel: Channel, ids: list[str], start: str, end: str) -> dict[str, dict]:
+    """Each video's views, watch time, average view, subscribers gained and lost, likes, comments and shares."""
+    rows = _rows(channel, startDate=start, endDate=end, metrics=",".join(m for _, m in STATS), dimensions="video", filters="video==" + ",".join(ids))
+    return {r[0]: {k: (float(v) if k == "avg_percent" else int(v)) for (k, _), v in zip(STATS, r[1:])} for r in rows}
+
+
+@_waits_on_quota
+def traffic(channel: Channel, video_id: str, start: str, end: str) -> dict[str, int]:
+    """Where a video's views came from: YouTube search, suggested beside other videos, browse features, outside links."""
+    rows = _rows(channel, startDate=start, endDate=end, metrics="views", dimensions="insightTrafficSourceType", filters=f"video=={video_id}")
+    return {r[0]: int(r[1]) for r in rows}
+
+
+@_waits_on_quota
+def channel_totals(channel: Channel, start: str, end: str) -> dict:
+    """The channel's watch minutes of long videos and views of Shorts between two dates: what the Partner Program counts."""
+    rows = _rows(channel, startDate=start, endDate=end, metrics="views,estimatedMinutesWatched", dimensions="creatorContentType")
+    by = {r[0]: (int(r[1]), int(r[2])) for r in rows}
+    return {"long_minutes": sum(m for k, (_, m) in by.items() if k != "shorts"), "short_views": by.get("shorts", (0, 0))[0]}
+
+
+@_waits_on_quota
+def comments(channel: Channel, most: int = 100) -> list[dict]:
+    """The newest comment threads on the channel's videos: read only, nothing is ever posted from here."""
+    got = _service(channel).commentThreads().list(part="snippet", allThreadsRelatedToChannelId=channel.youtube_id, maxResults=min(most, 100),
+                                                  order="time", textFormat="plainText").execute()
+    out = []
+    for t in got.get("items", []):
+        top = t["snippet"]["topLevelComment"]
+        sn = top["snippet"]
+        out.append({"id": top["id"], "video": sn.get("videoId", ""), "text": sn.get("textDisplay", "")[:1000], "likes": int(sn.get("likeCount", 0)),
+                    "at": sn.get("publishedAt", ""), "replies": int(t["snippet"].get("totalReplyCount", 0))})
+    return out
+
+
 @_waits_on_quota
 def processing(channel: Channel, video_id: str) -> dict:
     """How far YouTube has got with an upload: upload status, processing status, and whether HD is out yet. One unit."""

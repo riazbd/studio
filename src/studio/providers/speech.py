@@ -9,15 +9,17 @@ from difflib import SequenceMatcher
 
 import requests
 
-from studio.core import runtime
 from studio.core.channel import Voice
 from studio.core.errors import LLMError, QuotaExhausted
-from studio.providers.llm import GEMINI_MODELS
+from studio.providers import keys, llm
 
 MAX_WORDS = 220  # under two minutes of speech per request: flowing intonation, few requests, no drift
 RATE = 24000
 BUSY_WAIT = 45  # seconds, growing with each try, while the model is too busy to read (503)
-TRIES = 3  # per model, with a minute's wait after a per-minute 429 (the free tier allows a few requests a minute)
+TRIES = 3  # faults per model (a busy model, a broken answer) before the next model; a limit only moves to the next key
+TTS = "tts"  # the voice's own allowance on each key, apart from text (providers.keys)
+PER_KEY = 1  # requests out at once on one key: the free tier allows a few a minute
+SHORT_WAIT = 90  # seconds a reading waits for a key back from a per-minute rest before giving up for now
 MIN_COVERAGE = 0.8  # share of a chunk's words whisper must hear back, or the chunk is read again
 MAX_EXTRA = 8  # words heard that were never in the chunk (whisper slips, years heard as words), or read again
 EAR_COVERAGE, EAR_EXTRA = 0.95, 4  # the second ear (Gemini) hears far better than whisper base.en; one more for a unit said beside its number (DM 2.95: 2.95 Deutschmarks)
@@ -54,42 +56,72 @@ def _audio(answer: dict) -> bytes:
     return base64.b64decode(parts[-1]["data"])
 
 
+def spoken(text: str, say) -> str:
+    """The text as the narrator is given it: each listed word, whole and as written, replaced by how it is said."""
+    for word, said in say or ():
+        text = re.sub(rf"(?<![\w-]){re.escape(word)}(?![\w-])", said, text)
+    return text
+
+
 def synth(text: str, voice: Voice, models=None) -> tuple[bytes, str]:
-    """One chunk read aloud: (wav bytes, the model that read it). QuotaExhausted when every model is out of quota."""
-    quota, last = False, None
-    c = runtime.cfg()
-    keys = c.gemini_keys or [""]
+    """One chunk read aloud: (wav bytes, the model that read it). Every configured key is lent in turn (providers.keys):
+    a key out of its day's or minute's allowance rests and the next is asked at once. QuotaExhausted, saying when a key
+    returns, when every key is resting for every model."""
+    pool, last, ready = keys.gemini(), None, []
     for model in models or voice.models:  # every key tries a model before the next model: the voice stays the same
-        for key in keys:
-            for attempt in range(TRIES):
-                try:
-                    r = requests.post(INTERACTIONS, headers={"x-goog-api-key": key}, json=_body(text, voice, model), timeout=300)
-                except requests.RequestException as e:
-                    last = e
-                    continue
-                if r.status_code == 200:
-                    try:
-                        return _wav(_audio(r.json())), model
-                    except (KeyError, IndexError, ValueError) as e:
-                        last = e  # an empty or blocked answer; ask again
-                        continue
-                last = f"{model} {r.status_code}: {r.text[:200]}"
-                if r.status_code == 429:
-                    quota = True
-                    if "per day" in r.text.lower() or "perday" in r.text.lower():
-                        break  # the daily limit: no use waiting a minute
-                    if attempt < TRIES - 1:
-                        time.sleep(65)
-                    continue
-                if r.status_code >= 500 and attempt < TRIES - 1:
-                    time.sleep(BUSY_WAIT * (attempt + 1))  # "high demand": Google's spike passes; every key hits the same model
-                    continue
-                if r.status_code == 404 or r.status_code >= 500:
-                    break
+        faults = 0
+        while faults < TRIES:
+            try:
+                with pool.lease(TTS, model, per_key=PER_KEY, wait=SHORT_WAIT) as key:
+                    got, why = _ask(text, voice, model, key, pool)
+            except keys.Spent as e:
+                ready.append(e.ready_at)
+                break
+            if got is not None:
+                return got, model
+            last = why[1]
+            if why[0] == "next model":
+                break
+            if why[0] == "fault":
+                faults += 1
+                if faults < TRIES:
+                    time.sleep(BUSY_WAIT * faults)  # "high demand": Google's spike passes; every key hits the same model
+            if why[0] == "refused":
                 raise LLMError(f"gemini tts {last}")
-    if quota:
-        raise QuotaExhausted(f"gemini tts out of free quota: {last}")
+    if ready:
+        when = min((r for r in ready if r), default=None)
+        raise QuotaExhausted(f"gemini tts: every key is out of free quota for now ({last})", retry_at=when)
     raise LLMError(f"gemini tts failed: {last}")
+
+
+def workers(model: str) -> int:
+    """How many chunks may be read at once with this model: one per key free for the voice now (PER_KEY each)."""
+    return max(1, keys.gemini().free(TTS, model) * PER_KEY)
+
+
+def _ask(text: str, voice: Voice, model: str, key: str, pool) -> tuple[bytes | None, tuple[str, str]]:
+    """One request on one key: (the wav, None) or (None, (what to do next, why))."""
+    try:
+        r = requests.post(INTERACTIONS, headers={"x-goog-api-key": key}, json=_body(text, voice, model), timeout=300)
+    except requests.RequestException as e:
+        return None, ("fault", str(e))
+    if r.status_code == 200:
+        try:
+            return _wav(_audio(r.json())), ("", "")
+        except (KeyError, IndexError, ValueError) as e:
+            return None, ("fault", f"an empty answer: {e}")  # an empty or blocked answer; ask again
+    why = f"{model} {r.status_code}: {r.text[:200]}"
+    if r.status_code == 429:
+        pool.limited(key, TTS, model, r.text)  # this key rests; the next is lent at once
+        return None, ("next key", why)
+    if r.status_code in (400, 401, 403) and "api key" in r.text.lower():
+        pool.bad(key)
+        return None, ("next key", why)
+    if r.status_code >= 500:
+        return None, ("fault", why)
+    if r.status_code == 404:
+        return None, ("next model", why)
+    return None, ("refused", why)
 
 
 def _norm(words) -> list[str]:
@@ -142,16 +174,9 @@ def transcribe(wav: bytes) -> str:
     mistake a day later. QuotaExhausted when no key and no model can listen: a deaf ear must never fail a reading."""
     body = {"contents": [{"parts": [{"inline_data": {"mime_type": "audio/wav", "data": base64.b64encode(wav).decode()}}, {"text": EAR_PROMPT}]}],
             "generationConfig": {"temperature": 0}}
-    for model in GEMINI_MODELS:
-        for key in runtime.cfg().gemini_keys or [""]:
-            try:
-                r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                                  headers={"x-goog-api-key": key}, json=body, timeout=300)
-                said = r.json()["candidates"][0]["content"]["parts"][0]["text"] if r.status_code == 200 else None
-            except (requests.RequestException, KeyError, IndexError, ValueError):
-                said = None
-            if said:
-                return said
+    said = llm.generate(body, lambda text: text or None)
+    if said:
+        return said
     raise QuotaExhausted("no model could listen to the reading; trying later")
 
 
@@ -184,4 +209,16 @@ def voice_print(wav: bytes, words: int) -> dict:
         lag = lo + int(np.argmax(ac[lo:hi]))
         if ac[lag] / ac[0] > 0.3:
             pitches.append(rate / lag)
-    return {"f0": float(np.median(pitches)) if pitches else 0.0, "wpm": words / seconds * 60 if seconds else 0.0}
+    # the take's sound, for the voice's QA (voice.flawed): clipped samples, speech loudness, the longest dead pause inside
+    level = np.array([f.std() for f in frames]) if frames else np.zeros(0)
+    top = float(np.percentile(level, 90)) if len(level) else 0.0
+    spoken = level[level >= 0.3 * top] if top > 0 else level[:0]
+    quiet = np.flatnonzero(level >= 0.05 * top) if top > 0 else np.zeros(0, dtype=int)
+    gap = 0
+    if len(quiet) > 1:
+        gap = int(np.max(np.diff(quiet))) - 1
+    spoke = (int(quiet[-1]) - int(quiet[0])) * hop / rate + frame / rate if len(quiet) > 1 and rate else seconds  # the speech, not the silence around it
+    return {"f0": float(np.median(pitches)) if pitches else 0.0, "wpm": words / spoke * 60 if spoke else 0.0,
+            "clipped": float(np.mean(np.abs(x) >= 32700)) if len(x) else 0.0,
+            "rms_db": round(float(20 * np.log10(np.sqrt(np.mean(spoken ** 2)) / 32768)), 1) if len(spoken) else -99.0,
+            "pause": round(max(0, gap) * hop / rate, 2) if rate else 0.0}

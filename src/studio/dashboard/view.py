@@ -5,6 +5,7 @@ changes anything; the buttons post to the app, which does.
   content     every film with its status
   production  each film in the making, step by step
   topics      the subjects the data picked, with their measurements
+  agency      how each published film did, what it likely means, the Partner Program, what viewers ask (agency.cycle)
   system      free credit, quotas, and what the machine last decided"""
 import html
 import re
@@ -21,7 +22,7 @@ _DIGITS = str.maketrans("0123456789", "০১২৩৪৫৬৭৮৯")
 _MONTHS = ("জানু", "ফেব্রু", "মার্চ", "এপ্রি", "মে", "জুন", "জুলাই", "আগ", "সেপ্টে", "অক্টো", "নভে", "ডিসে")
 TICK_MINUTES = 10
 MAKING = ("draft", "working")
-PAGES = ("dashboard", "content", "production", "topics", "system")
+PAGES = ("dashboard", "agency", "content", "production", "topics", "system")
 
 STEP_NAMES = {"evidence": "তথ্য সংগ্রহ", "script": "স্ক্রিপ্ট", "voice": "ভয়েস", "shots": "দৃশ্য পরিকল্পনা",
               "assets": "ম্যাপ, ছবি, ফুটেজ", "render": "রেন্ডার", "thumb": "থাম্বনেইল", "package": "টাইটেল ও বর্ণনা",
@@ -374,6 +375,109 @@ def _topics(ch, films, now) -> str:
     return meta + _card("পরের বিষয়", body, '<span class="muted small">ওপরেরটা আগে বানানো হবে</span>')
 
 
+HEALTH = {"early": ("শুরুর পর্যায়: সিদ্ধান্তের মতো তথ্য এখনো জমেনি", "blue"), "growing": ("ভালো চলছে: বড় কোনো সমস্যা ধরা পড়েনি", "green"),
+          "needs attention": ("নজর দরকার: নিচে কারণ আর করণীয়", "amber")}
+FINDING = {"too_early": "ভিউ এখনো খুব কম, তাই কিছু নিশ্চিত বলা যাচ্ছে না; বাকি সবকিছু শুধু ইঙ্গিত",
+           "few_impressions": "YouTube ভিডিওটা কম মানুষকে দেখিয়েছে: বিষয়ের চাহিদা কম, বা চ্যানেলের দর্শকের আগ্রহের সঙ্গে মেলেনি",
+           "packaging": "মানুষ দেখেছে কিন্তু ক্লিক করেনি: টাইটেল আর থাম্বনেইল যথেষ্ট টানেনি",
+           "weak_opening": "শুরুর ৩০ সেকেন্ডে অনেকে চলে গেছে: শুরুটা ধরে রাখতে পারেনি",
+           "low_retention": "মাঝপথে অনেকে চলে গেছে: কোনো অংশ ধীর, ঘন বা নতুন প্রশ্নহীন",
+           "weak_conversion": "দেখেছে কিন্তু সাবস্ক্রাইব করেনি: চ্যানেল আবার কী দেবে তা বোঝানো যায়নি",
+           "found_by": "দর্শক কোথা থেকে এসেছে"}
+SURE = {"low": "ইঙ্গিত মাত্র", "medium": "মোটামুটি নিশ্চিত", "high": "নিশ্চিত"}
+CHANGE = {"subject": "বিষয় বাছাই", "packaging": "টাইটেল ও থাম্বনেইল", "opening": "ভিডিওর শুরু", "story": "গল্পের মাঝের অংশ ও গতি",
+          "positioning": "চ্যানেলের প্রতিশ্রুতি"}
+TIER = {"fan funding": "প্রথম ধাপ (ফ্যান ফান্ডিং)", "full": "পূর্ণ সদস্যপদ (বিজ্ঞাপনের আয়)"}
+
+
+def _agency(ch, now) -> str:
+    r = jsonio.read(ch.data / "agency" / "report.json", None)
+    if not r:
+        return _card("এজেন্সি", _empty("এজেন্সির হিসাব এখনো চলেনি (python -m studio agency)"))
+    text, tone = HEALTH.get(r.get("health"), ("—", "grey"))
+    head = _card("চ্যানেলের অবস্থা", f'<div class="idle">{chip(text, tone)}<span class="muted">হিসাব {when(r["at"], now)}</span></div>')
+    rows = []
+    for v in r.get("videos") or []:
+        ctr = f"{bn(round(100 * v['ctr'], 1))}%" if isinstance(v.get("ctr"), (int, float)) else "আসেনি"
+        kept = f"{bn(round(100 * v['kept_at_30s']))}%" if isinstance(v.get("kept_at_30s"), (int, float)) else "—"
+        notes = "".join(f'<li>{esc(FINDING.get(f["code"], f["code"]))} <span class="sub">({esc(f["evidence"])}; {SURE.get(f["confidence"], "")}'
+                        + (f'; বদলাতে হবে: {CHANGE[f["change"]]}' if f.get("change") in CHANGE else "") + ")</span></li>"
+                        for f in v.get("findings") or [])
+        rows.append(f"<tr><td><b>{esc(v.get('title', v.get('id', '')))}</b><ul class='sub'>{notes}</ul></td><td class='r num'>{num(v.get('views', 0))}</td>"
+                    f"<td class='r num'>{bn(round(v.get('avg_percent') or 0))}%</td><td class='r num'>{kept}</td><td class='r num'>{ctr}</td>"
+                    f"<td class='r num'>{num(v.get('subs_gained', 0))}</td></tr>")
+    table = ("<div class='table-wrap'><table class='table'><tr><th>ভিডিও ও তার মানে</th><th class='r'>ভিউ</th><th class='r'>গড়ে দেখা</th>"
+             "<th class='r'>৩০ সেকেন্ডে আছে</th><th class='r'>ক্লিক হার</th><th class='r'>নতুন সাবস্ক্রাইবার</th></tr>" + "".join(rows) + "</table></div>") if rows else _empty("এখনো কোনো প্রকাশিত ভিডিও নেই")
+    films = _card("প্রকাশিত ভিডিও", table)
+    m = r.get("monetization") or {}
+    way = lambda t: "পূরণ হয়েছে" if t["met"] else f"{bn(t['percent'])}% পথ"  # noqa: E731
+    tiers = "".join(f'<p><b>{TIER.get(t["name"], t["name"])}</b>: {way(t)}'
+                    f'<div class="meter thin"><span style="width:{max(2, min(100, round(t["percent"])))}%"></span></div></p>' for t in m.get("tiers") or [])
+    money = _card("ইউটিউব পার্টনার প্রোগ্রাম", (f'<p class="muted">সাবস্ক্রাইবার {num(m.get("subscribers", 0))}, গত ১২ মাসে দেখা {bn(m.get("watch_hours_12m", 0))} ঘণ্টা, '
+                                              f'গত ৯০ দিনে আপলোড {bn(m.get("uploads_90d", 0))}টি। শুধু অগ্রগতি দেখানো হয়, কবে পূরণ হবে তা কেউ নিশ্চিত বলতে পারে না।</p>' + tiers) if m else _empty("হিসাব আসেনি"))
+    c = r.get("community") or {}
+    asks = "".join(f'<li>{esc(q["text"][:200])}</li>' for q in (c.get("questions") or [])[:5])
+    talk = _card("দর্শকের কথা", (f'<p class="muted">মোট মন্তব্য {num(c.get("comments") or 0)}; উত্তরের খসড়া শুধু আপনার অনুমোদনের জন্য, নিজে থেকে কিছু পোস্ট হয় না।</p>'
+                                + (f"<ul>{asks}</ul>" if asks else _empty("এখনো কোনো প্রশ্ন নেই"))) if c else _empty("হিসাব আসেনি"))
+    missing = "".join(f"<li>{esc(x)}</li>" for x in r.get("unavailable") or [])
+    gaps = _card("যা এখনো জানা যায়নি", f"<p class='muted'>ইমপ্রেশন আর ক্লিক হার YouTube কয়েক দিন দেরিতে পাঠায়; যা পাওয়া যায় না তা আন্দাজ করা হয় না।</p><ul class='sub'>{missing}</ul>") if missing else ""
+    failed = _card("চলেনি", esc(", ".join(r["failed"])), cls="warn") if r.get("failed") else ""
+    return head + films + _plan(r) + '<div class="grid2">' + money + talk + "</div>" + _field(r) + '<div class="grid2">' + _tests(r) + _deals(r) + "</div>" + gaps + failed
+
+
+def _plan(r: dict) -> str:
+    st = r.get("strategy") or {}
+    if not st:
+        return ""
+    pillars = "".join(f'<li><b>{esc(p["name"])}</b> <span class="sub">{esc(p.get("promise", ""))}</span></li>' for p in st.get("pillars") or [])
+    series = "".join(f'<li><b>{esc(x["name"])}</b> <span class="sub">{esc(x.get("idea", ""))}</span></li>' for x in st.get("series") or [])
+    rows = "".join(f"<tr><td class='num'>{esc(c['at'][:10])}</td><td><b>{esc(c['subject'])}</b><span class='sub why'>{esc(c.get('why', ''))}</span></td>"
+                   f"<td>{esc(c.get('pillar', ''))}</td></tr>" for c in st.get("calendar") or [])
+    cal = (f"<div class='table-wrap'><table class='table'><tr><th>তারিখ</th><th>বিষয় ও কেন</th><th>স্তম্ভ</th></tr>{rows}</table></div>"
+           if rows else _empty("ক্যালেন্ডারে বিষয় নেই"))
+    return ('<div class="grid2">' + _card("চ্যানেলের স্তম্ভ ও সিরিজ", (f"<ul>{pillars}</ul>" if pillars else _empty("এখনো ঠিক হয়নি"))
+                                         + (f"<p class='muted'>সিরিজ</p><ul>{series}</ul>" if series else ""))
+            + _card("পরের বিষয়ের ক্যালেন্ডার", "<p class='muted'>প্রোডাকশন চালু হলে এই ক্রমে বানানো হবে; এটা পরিকল্পনা, নিজে থেকে কিছু শুরু হয় না।</p>" + cal) + "</div>")
+
+
+def _field(r: dict) -> str:
+    m = r.get("market") or {}
+    if not m:
+        return ""
+    if m.get("unavailable") and not m.get("channels"):
+        return _card("বাজার ও প্রতিযোগী", _empty(" ".join(m["unavailable"])))
+    f = (m.get("formats") or {})
+    b, o = f.get("breakouts") or {}, f.get("others") or {}
+    pct = lambda x: f"{bn(round(100 * (x or 0)))}%"  # noqa: E731
+    shape = (f"<p>যে ভিডিওগুলো নিজের চ্যানেলের সাধারণ ভিউয়ের তিনগুণ পেয়েছে, তাদের {pct(b.get('starts_how_why'))} টাইটেল শুরু হয় How/Why দিয়ে "
+             f"(বাকিদের {pct(o.get('starts_how_why'))}); সংখ্যা আছে {pct(b.get('number'))} টাইটেলে (বাকিদের {pct(o.get('number'))})।</p>")
+    words = ", ".join(esc(x[0]) for x in (m.get("phrases") or [])[:8])
+    asks = "".join(f"<li>{esc(q)}</li>" for q in (m.get("questions") or [])[:8])
+    ch = m.get("changes") or {}
+    moved = f"<p class='muted'>আগের হিসাবের পর নতুন চ্যানেল {bn(ch.get('new_channels', 0))}টি, বেশি আপলোড করছে {bn(len(ch.get('busier') or []))}টি।</p>" if ch else ""
+    return _card("বাজার ও প্রতিযোগী", f"<p class='muted'>এই ক্ষেত্রের {num(m.get('channels', 0))}টি চ্যানেলের প্রকাশ্য ভিডিও থেকে; "
+                 f"নিজের গড়ের তিনগুণ পাওয়া ভিডিও {num(m.get('breakouts', 0))}টি। অন্যের গোপন হিসাব দেখা যায় না, দেখানোও হয় না।</p>" + shape
+                 + (f"<p>বারবার ফিরে আসা বিষয়: {words}</p>" if words else "") + (f"<p class='muted'>মানুষ YouTube-এ যা খোঁজে:</p><ul>{asks}</ul>" if asks else "") + moved)
+
+
+def _tests(r: dict) -> str:
+    rows = "".join(f'<li><b>{esc(e["kind"])}</b>: {esc(" / ".join(e.get("variants") or []))} <span class="sub">({esc(e.get("status", ""))}'
+                   + (f'; ফল: {esc(e["result"]["verdict"])}' if e.get("result") else "") + ")</span></li>" for e in r.get("experiments") or [])
+    return _card("পরীক্ষা (টাইটেল ও থাম্বনেইল)", (f"<p class='muted'>প্রতিটা পরীক্ষা আপনার অনুমোদনের অপেক্ষায় থাকে; YouTube Studio-র Test &amp; Compare-এ চালানো হয়। "
+                                                f"যথেষ্ট ইমপ্রেশন না হলে কোনো বিজয়ী ঘোষণা হয় না।</p><ul>{rows}</ul>") if rows else _empty("এখনো কোনো পরীক্ষার প্রস্তাব নেই"))
+
+
+def _deals(r: dict) -> str:
+    d = r.get("business") or {}
+    if not d:
+        return ""
+    cats = "".join(f'<li>{esc(c["kind"])} <span class="sub">(মিল {bn(c.get("fit", 0))}/৫)</span></li>' for c in d.get("categories") or [])
+    state = "স্পনসরের কাছে যাওয়ার মতো" if d.get("ready") else "স্পনসরের কাছে যাওয়ার সময় এখনো নয়"
+    return _card("স্পনসর ও ব্যবসা", f"<p><b>{state}</b> <span class='sub'>({esc(d.get('why', ''))})</span></p>"
+                 + (f"<p class='muted'>যে ধরনের স্পনসর মানাতে পারে (যোগাযোগের আগে যাচাই দরকার):</p><ul>{cats}</ul>" if cats else "")
+                 + "<p class='muted'>কোনো বার্তা নিজে থেকে পাঠানো হয় না; খসড়া আপনার অনুমোদনের জন্য।</p>")
+
+
 def _system(chans, last, now) -> str:
     led = runtime.ledger()
     cfg = runtime.cfg()
@@ -400,8 +504,9 @@ ICONS = {
     "production": '<path d="M4 4h2l2 4h3L9 4h2l2 4h3l-2-4h2l2 4h2V6a2 2 0 0 0-2-2H4zM2 10v8a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-8z"/>',
     "topics": '<path d="M3 17l6-6 4 4 8-8M15 7h6v6" fill="none" stroke="currentColor" stroke-width="2"/>',
     "system": '<path d="M4 4h16v6H4zm0 10h16v6H4z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="8" cy="7" r="1.3"/><circle cx="8" cy="17" r="1.3"/>',
+    "agency": '<path d="M4 20V10m6 10V4m6 16v-7m6 7H2" fill="none" stroke="currentColor" stroke-width="2"/>',
 }
-NAMES = {"dashboard": "ড্যাশবোর্ড", "content": "কনটেন্ট", "production": "প্রোডাকশন", "topics": "টপিক", "system": "সিস্টেম"}
+NAMES = {"dashboard": "ড্যাশবোর্ড", "agency": "এজেন্সি", "content": "কনটেন্ট", "production": "প্রোডাকশন", "topics": "টপিক", "system": "সিস্টেম"}
 
 FONTS = "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Bengali:wght@400;500;600;700&display=swap"
 
@@ -584,6 +689,7 @@ def page(now: datetime | None = None, query: dict | None = None) -> str:
                  "content": lambda: _approvals([ch]) + _content(store, films, now),
                  "production": lambda: _production(store, films, plan, now),
                  "topics": lambda: _topics(ch, films, now),
+                 "agency": lambda: _agency(ch, now),
                  "system": lambda: _system(chans, last, now)}
         body = build[name]()
     main = f'<main><header class="top"><h1>{NAMES[name]}</h1>{top}</header><div class="page">{body}</div></main>'

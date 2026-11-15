@@ -7,10 +7,12 @@ language = "en"
 active = true  # back on 11 Nov 2026: the infographic line makes its own films; a fault is made again, never passed
 google_client = "studio"
 niche = "economics and business explainers"  # fixed: the channel is built for it; the monthly test only watches
+audience = "curious adults who want to understand how companies, money and countries really work"
 
 [voice]
-name = "Rasalgethi"
-# The owner picked this voice by ear on 7 November 2026, over seven other Gemini voices, Orpheus and Breeze TTS 2.
+name = "Charon"
+# The owner chose Charon on 15 Nov 2026 ("Charon ই চলবে, আপাতত": Charon for now), in place of Rasalgethi, picked by ear
+# on 7 November 2026 over seven other Gemini voices, Orpheus and Breeze TTS 2.
 models = ["gemini-3.8-flash-tts"]  # no lesser voice model as a fallback: the voice waits for its allowance instead (the owner, 8 November 2026)
 # Gemini 3.8 takes one short constant style line; the long direction block it replaced is, per Google's docs, the most
 # common cause of the voice drifting (research, 9 Nov 2026). Measured on 9 Nov: 179 words a minute, inside the band.
