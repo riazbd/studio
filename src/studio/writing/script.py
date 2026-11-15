@@ -4,16 +4,16 @@ the owner approves every film, so after the last try wrong sentences are rewritt
 import json
 import re
 
-from studio.core import jsonio
+from studio.core import jsonio, lessons
 from studio.core.errors import CheckFailed, LLMError
 from studio.providers import llm
-from studio.writing import gates, verify
+from studio.writing import gates, story, verify
 
 MODELS = ("gemini-3.6-flash", "gemini-3.8-flash")  # same prompt, 9 Nov 2026: 3.6 wrote 2,050 words, 3.8 wrote 231
 TRIES = 3
-MIN_WORDS = 1800  # about 11.5 minutes spoken: the research (Nov 2026) puts explainers at 12-20 minutes, top channels at 17-19
-BEATS = {"type": "object", "properties": {k: {"type": "string"} for k in ("people", "moment", "question", "turn", "ordinary_people", "ledger")},
-         "required": ["people", "moment", "question", "turn", "ordinary_people", "ledger"]}
+MIN_WORDS = 1150  # 8-10 minutes at the calm 125-160 words a minute (16 Nov 2026): the first films ran 13-15 and lost half their viewers in 90 s
+STORY = ("structure", "people", "moment", "question", "myth", "reveals", "turn", "payoff", "view", "ordinary_people", "ledger")
+BEATS = {"type": "object", "properties": {k: {"type": "string"} for k in STORY}, "required": list(STORY)}
 SCHEMA = {"type": "object", "propertyOrdering": ["beats", "title", "chapters"], "properties": {"beats": BEATS, "title": {"type": "string"}, "chapters": {"type": "array", "items": {"type": "object", "properties": {
     "title": {"type": "string"}, "sentences": {"type": "array", "items": {"type": "object", "properties": {
         "text": {"type": "string"}, "sources": {"type": "array", "items": {"type": "string"}}}, "required": ["text", "sources"]}}},
@@ -23,28 +23,43 @@ DOUBT = {"type": "object", "properties": {"unsupported": {"type": "array", "item
 
 PROMPT = """Write the narration of a YouTube documentary about: {name}.
 The question this film answers: {angle}
+It is for {channel}. {audience} Write in the language and register these viewers watch in.
 
-You are a sharp friend telling a story you can't wait to tell, not an encyclopedia. The facts below are your evidence, not your outline.
+You are a sharp friend with a point of view telling a story you can't wait to tell, not an encyclopedia. The facts below are your evidence, not your outline.
 - Choose only the facts that serve the question, about 20 to 30 of them. Leave the rest out, however interesting.
 - Open in the middle of a surprising true situation. Within 3 sentences, raise the question. Every chapter gives a new piece of the answer and opens a new reason to keep watching. The last chapter answers it.
 - Most sentences explain: what a fact means, why it mattered, what it led to. Use plain cause and effect. State at most one fact in a sentence.
 - Never invent a scene. No weather, no feelings, no sounds, no people doing things unless a fact says so. The drama comes from the facts themselves and from what they imply.
 - Do not lean on "imagine" or "think about": use each at most once in the film.
-- Short spoken sentences, about 15 words. Everyday words. No technical classes, exact clock times, unit conversions or lists of names, unless one is the point.
+- Spoken sentences that vary: mostly 8 to 20 words, a short one for weight. Everyday words. Join the facts into a chain
+  with because, so, but, which meant: a story, never a list of facts read one after another. No technical classes,
+  exact clock times, unit conversions or lists of names, unless one is the point.
 - No filler: never "in this video", "let's dive in", or "buckle up".
+- Say what you think: at 3 to 5 moments, one plain sentence of judgement on what happened, dry and a little sceptical,
+  never preachy. A judgement brings no new fact, number or name.
 - Explain what happened and why. Never advise the viewer what to buy, sell, invest in or do with their money, and never speak as a financial expert or adviser.
 Before writing a sentence, settle the story in "beats" (9 November 2026: a film that skipped this read like an encyclopedia):
+- structure: the shape this story needs, in one line: a mystery solved, an investigation, a chronology, cause and
+  consequence, a conflict and its resolution, one person's story, a scientific explanation, a comparison that reveals,
+  or a question answered ever more deeply. Choose for this story; not every film the same shape.
 - people: the 2 to 4 people at the centre, from the facts. Name them in the first 90 seconds and keep them in the story; the
   person who did the most must never wait until the last chapter.
-- moment: the single moment with the highest stakes. The film opens there, on a person and a number.
+- moment: the single moment with the highest stakes. Without a pitch, the film opens there, on a person and a number;
+  with a pitch, it opens on the pitch's hook.
 - question: the one question the film answers, asked within the first 30 seconds.
+- myth: the easy answer most people would give; the first minute shows why it is wrong or only half the story.
+- reveals: 3 to 5 discoveries in the order the film gives them, each changing what the viewer thought; each chapter
+  delivers one and ends on what the next will answer.
 - turn: what the viewer will not expect, revealed late.
+- payoff: the answer to the question in one sentence, from the facts. The title and the question never promise more
+  than this payoff delivers: never promise a collapse, a secret, a death or a scandal the facts do not show.
+- view: what the narrator thinks of it, in one plain sentence, from the facts.
 - ordinary_people: what it meant for ordinary people (prices, mortgages, jobs, savings), if the facts say so. Explain it; never advise.
 - ledger: who won and who lost, with figures from the facts.
 Then write. After every general statement, the next sentence gives the number, event or person that proves it. The last
 chapter answers the question, shows the turn and settles the ledger of who won and who lost. End on that, never on a summary
 of what was already said.
-Length: 1,900 to 2,400 words in 6 to 8 chapters. Never pad: every sentence must earn its place.
+Length: 1,250 to 1,500 words in 4 to 6 chapters. Never pad: every sentence must earn its place.
 
 Rules that a program will check:
 - Every sentence stating a fact lists the ids of the facts behind it in "sources". Use only the facts below; add nothing from memory.
@@ -53,7 +68,7 @@ Rules that a program will check:
 - Tell it in your own spoken words: never paste a fact's sentence as it stands. No brackets.
 - A sentence with no source may only tell the story, explain, or ask a question, with no new facts or numbers in it.
 
-Return JSON: {{"beats": {{"people": "...", "moment": "...", "question": "...", "turn": "...", "ordinary_people": "...", "ledger": "..."}}, "title": "...", "chapters": [{{"title": "...", "sentences": [{{"text": "...", "sources": ["E1"]}}]}}]}}
+Return JSON: {{"beats": {{"structure": "...", "people": "...", "moment": "...", "question": "...", "myth": "...", "reveals": "...", "turn": "...", "payoff": "...", "view": "...", "ordinary_people": "...", "ledger": "..."}}, "title": "...", "chapters": [{{"title": "...", "sentences": [{{"text": "...", "sources": ["E1"]}}]}}]}}
 
 Facts:
 {facts}
@@ -342,17 +357,23 @@ def stock_phrases(scripts: list[dict]) -> list[str]:
     return common[:MAX_STOCK]
 
 
-def write(topic: dict, pack: list[dict], log=None, avoid: list[str] = ()) -> tuple[dict, int, int, list[dict]]:
+def write(topic: dict, pack: list[dict], log=None, avoid: list[str] = (), channel=None, pitched: dict | None = None,
+          notes: str = "") -> tuple[dict, int, int, list[dict]]:
     """(the script, how many drafts it took, how many sentences were cut, doubts left for the owner).
-    log(attempt, draft, problems) hears every draft."""
+    log(attempt, draft, problems) hears every draft. pitched: the pitch the film is made from; notes: an editor's."""
     facts = "\n".join(f'{e["id"]}: {e["quote"]}' for e in pack)
-    angle = topic.get("angle") or f"why {topic['name']} matters more than anyone thinks"
+    angle = (pitched or {}).get("question") or topic.get("angle") or f"why {topic['name']} matters more than anyone thinks"
     fixes, draft, hard, doubts = "", None, [], []
+    who = f"{channel.name}, a channel of {channel.niche or channel.format}" if channel else "an explainer channel"
+    viewers = f"Its viewers: {channel.audience}." if channel is not None and getattr(channel, "audience", "") else ""
     habit = ("\nEarlier films on this channel already used these phrases; say it differently this time: " + "; ".join(f'"{x}"' for x in avoid) + "\n") if avoid else ""
+    habit += ("\n" + lessons.brief(channel, ("opening", "story", "positioning"))) if channel is not None else ""  # the agency's lessons
+    habit += story.brief(pitched) + notes
     made = 0
     for attempt in range(1, TRIES + 1):
         try:
-            new = llm.complete(PROMPT.format(name=topic["name"], angle=angle, facts=facts, fixes=habit + fixes), json_schema=SCHEMA, temperature=0.8, models=MODELS, fallback=False)
+            new = llm.complete(PROMPT.format(name=topic["name"], angle=angle, facts=facts, fixes=habit + fixes, channel=who, audience=viewers),
+                               json_schema=SCHEMA, temperature=0.8, models=MODELS, fallback=False)
         except LLMError:
             # the writer down after a draft: that draft is repaired and finished rather than begun again (the Argentina
             # pilot of 11 Nov 2026 lost its draft to a timeout, then to a 503); with no draft, or one whose story fails, wait
@@ -369,9 +390,9 @@ def write(topic: dict, pack: list[dict], log=None, avoid: list[str] = ()) -> tup
         problems += [f'"{r["sentence"]}": {r["why"]}' for r in gates.repeats(draft)]
         fixes = ("\nYour last draft is below. Keep every sentence that is not listed as wrong, word for word, and change only these:\n"
                  + "\n".join(f"- {x}" for x in problems) + "\n\nLast draft:\n" + json.dumps(draft, ensure_ascii=False))
-    story = gates.all_problems(draft)
-    if story:  # the drafts were asked to fix it; the best one goes on (the owner, 11 Nov 2026: films, not stops)
-        print("the story gates still name: " + "; ".join(story)[:500], flush=True)
+    unmet = gates.all_problems(draft)
+    if unmet:  # the drafts were asked to fix it; the best one goes on (the owner, 11 Nov 2026: films, not stops)
+        print("the story gates still name: " + "; ".join(unmet)[:500], flush=True)
     draft, cut, left = _finish(draft, None if hard else doubts, pack, topic)
     return draft, made, cut, left
 
@@ -389,10 +410,36 @@ def run(store, p) -> dict:
         jsonio.write(folder / "script_attempts.json", seen)
     earlier = [jsonio.read(store.workdir(q) / "script.json", {}) for q in store.all() if q.id != p.id][-RECENT_FILMS:]
     avoid = stock_phrases(earlier)
-    draft, attempts, cut, doubted = write(p.topic, pack, log, avoid)
+    pitched = jsonio.read(folder / "pitch.json", None) or story.pitch(p.topic, pack, store.channel)
+    if pitched:
+        jsonio.write(folder / "pitch.json", pitched)
+    draft, attempts, cut, doubted = write(p.topic, pack, log, avoid, store.channel, pitched)
+    draft, more, review = _edited(draft, pack, log, avoid, store.channel, pitched, p.topic)
+    attempts += more
+    jsonio.write(folder / "review.json", review)
     rephrased = _polish(_rephrase, draft, pack, p.topic)
     bridged = _polish(_bridges, draft, pack, p.topic)
     for c in draft["chapters"]:
         c["text"] = " ".join(s["text"] for s in c["sentences"])
     jsonio.write(folder / "script.json", draft)
-    return {"attempts": attempts, "cut": cut, "doubted": doubted, "rephrased": rephrased, "bridged": bridged, "words": _words(draft), "title": draft["title"], "avoided": len(avoid)}
+    return {"attempts": attempts, "cut": cut, "doubted": doubted, "rephrased": rephrased, "bridged": bridged, "words": _words(draft), "title": draft["title"],
+            "avoided": len(avoid), "pitch": (pitched or {}).get("title", ""), "score": (review or {}).get("score")}
+
+
+EDITED = ("\nAn editor scored your last version {score}/10 at its weakest. Write it again, better, following these notes. Every rule "
+          "above still holds, and the notes bring no new facts:\n{notes}\n\nLast version:\n{draft}\n")
+
+
+def _edited(draft: dict, pack: list[dict], log, avoid, channel, pitched, topic) -> tuple[dict, int, dict | None]:
+    """(the script, drafts the rewrite took, the editor's review of the script kept). A weak script is written once more
+    with the editor's notes and kept only if the editor scores it higher; a writer or editor that is down keeps the first."""
+    review = story.critique(draft, pitched)
+    if not story.weak(review):
+        return draft, 0, review
+    notes = EDITED.format(score=review["score"], notes="\n".join(f"- {n}" for n in review["notes"]), draft=json.dumps(draft, ensure_ascii=False))
+    try:
+        again, made, _, _ = write(topic, pack, log, avoid, channel, pitched, notes)
+    except LLMError:
+        return draft, 0, review
+    second = story.critique(again, pitched)
+    return (again, made, second) if second and second["score"] > review["score"] else (draft, made, review)

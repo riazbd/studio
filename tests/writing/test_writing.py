@@ -6,7 +6,7 @@ from conftest import TOPIC
 from studio.core import jsonio
 from studio.core.errors import CheckFailed
 from studio.providers import llm, wikipedia
-from studio.writing import evidence, gates, script, verify
+from studio.writing import evidence, gates, script, story, verify
 
 
 @pytest.fixture(autouse=True)
@@ -142,6 +142,8 @@ def written(store, monkeypatch, drafts, doubts=(), fixes=(), adds=(), min_words=
     seen = []
 
     def complete(prompt, **k):
+        if prompt.startswith((story.PITCH_HEAD, story.PICK_HEAD)) or prompt.startswith("You are the editor"):
+            return {}  # no pitch and no score: these tests are about facts (the story stage has test_story.py)
         seen.append(prompt)
         job = ("write" if prompt.startswith("Write the narration") else "doubt" if prompt.startswith("Fact-check")
                else "fix" if prompt.startswith("These sentences") else "bridge" if prompt.startswith("A viewer decides") else "claims" if prompt.startswith("Each line below ends") else "add")
@@ -434,3 +436,22 @@ def test_a_writer_that_fails_on_its_first_draft_still_waits_and_tries_later(stor
     monkeypatch.setattr(llm, "complete", down)
     with pytest.raises(LLMError):
         script.run(store, p)
+
+
+# --- the story is shaped before it is written, for this channel's own viewers (15 Nov 2026) --------------------------
+
+def test_the_writer_writes_for_this_channel_and_its_viewers(store, monkeypatch):
+    """A channel is a folder: the same writer must sound like a wildlife channel for one and a finance channel for another."""
+    p, seen = written(store, monkeypatch, [GOOD])
+    script.run(store, p)
+    assert store.channel.name in seen[0] and (store.channel.niche or store.channel.format) in seen[0]
+
+
+def test_the_story_has_a_chosen_shape_ordered_reveals_and_a_payoff_it_does_not_overpromise():
+    """The dollar's script opened on "the day the world loses faith in printed paper", a collapse its facts never showed,
+    then recited one fact a sentence (15 Nov 2026)."""
+    beats = script.SCHEMA["properties"]["beats"]
+    assert {"structure", "reveals", "payoff"} <= set(beats["properties"]) <= set(beats["required"]) | {"structure", "reveals", "payoff"}
+    assert {"structure", "reveals", "payoff"} <= set(beats["required"])
+    for rule in ("mystery", "chronology", "never promise", "because, so, but"):
+        assert rule in script.PROMPT
