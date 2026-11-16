@@ -222,7 +222,7 @@ def test_the_title_writer_reads_what_the_click_rate_taught(store, monkeypatch):
     from studio.packaging import package
     memory.learn(store.channel, "v1", "Why X", [{"code": "packaging", "confidence": "medium", "evidence": "2.8% of 2100 impressions clicked",
                                                    "hypothesis": "people saw it and did not click", "change": "packaging"}], NOW)
-    text = package.TITLES.format(niche="n", thumb="t", title="T", phrases="p", opening="o", lessons=__import__("studio.core.lessons", fromlist=["x"]).brief(store.channel, ("packaging", "subject")))
+    text = package.TITLES.format(niche="n", thumb="t", title="T", phrases="p", opening="o", pitch="", lessons=__import__("studio.core.lessons", fromlist=["x"]).brief(store.channel, ("packaging", "subject")))
     assert "2.8% of 2100 impressions clicked" in text
 
 
