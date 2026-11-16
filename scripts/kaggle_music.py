@@ -13,20 +13,29 @@ from pathlib import Path
 SLUG = "studio-music"
 POLL_S = 30
 PATIENCE_S = 6 * 3600  # a T4 can sit hours in Kaggle's queue
-SECONDS = 40
-HUM = "[intro]\n\n[verse]\nooh ooh ooh\nooh aah\n\n[chorus]\naah aah ooh\nooh ooh aah\n\n[outro]\nooh"
-SAMPLES = {  # name: (caption, lyrics, seed)
-    "1_piano_flute_female_ooh": ("slow melancholic ambient, soft felt piano, a distant wooden flute melody, breathy wordless female "
-                                 "vocalise humming ooh, intimate, reflective, cinematic, 70 bpm, A minor", HUM, 7),
-    "2_piano_bansuri_male_hum": ("quiet contemplative, soft grand piano, bamboo flute, low warm wordless male humming, sparse, "
-                                 "deep and grave, late night, 66 bpm, D minor", HUM, 8),
-    "3_piano_choir_aah": ("emotional cinematic, gentle piano motif, soft wordless choir aahs, airy flute, slow build, hopeful "
-                          "ending, 72 bpm, E minor", HUM, 9),
-    "4_piano_flute_only": ("soft solo piano and a lonely flute melody, melancholic, reflective, minimal, rain at night, 68 bpm, "
-                           "A minor", "[Instrumental]", 10),
-    "5_celesta_female_vocalise": ("dreamy lullaby, celesta and soft piano, ethereal wordless female vocalise, faint flute, tender "
-                                  "and sad, 64 bpm, F major", HUM, 11),
+SECONDS = 45
+AH = "\n".join(["[intro]", "", "[verse]", "Ah", "Ah, ah", "Aaaah", "", "[chorus]", "Ah, ah, ah", "Aaaaah", "", "[verse]", "Ah",
+                "Aaaah", "", "[outro]"])
+# Round 2, 17 Nov 2026. The owner turned the first five down: not sad, not slow, the voice like a pop song, no medieval
+# "aaaa", no melody, no pathos. Built from what Gemini heard in the reels the owner likes (C minor, 60-75 bpm, rubato, a
+# pure classical wordless "ah", cathedral reverb, strings drone, sparse piano or guitar). The model's LM no longer
+# rewrites the caption (use_cot_caption): its rewrites had turned a lullaby into lo-fi R&B with drums.
+LOOKS = {
+    "a_medieval_lament": ("slow mournful medieval lament, solo soprano singing a wordless ah vocalise in a pure classical tone "
+                          "with little vibrato, vast cathedral reverb, soft sustained strings drone, sparse distant piano notes, "
+                          "a wooden flute answering the voice, rubato, no drums, no beat, grief and longing, ancient", 62, "C minor"),
+    "b_chant_dorian": ("ancient sorrowful lament like a Gregorian chant, a lone female voice singing one long wordless aaah melody, "
+                       "low cello drone, soft piano, breathy flute, very slow, no percussion, solemn and tragic, huge hall reverb",
+                       58, "D minor"),
+    "c_guitar_adagio": ("very sad cinematic adagio, slow fingerpicked acoustic guitar arpeggios, warm string pad, ethereal solo "
+                        "soprano wordless ah vocalise in long legato phrases rising and falling, no drums, haunting and tender",
+                        68, "C minor"),
+    "d_piano_grief": ("lament for a lost loved one, solo piano playing a simple heartbreaking melody, a distant flute, a soft "
+                      "wordless female choir aah swelling behind, slow, no beat, cathedral reverb, grief", 60, "A minor"),
 }
+SEEDS = (31, 32, 33)
+NOT = "pop, pop vocals, r&b, lo-fi, drums, beat, percussion, upbeat, happy, rap, modern pop singer, electronic"
+SAMPLES = {f"{n}_{s}": (cap, AH, s, bpm, key) for n, (cap, bpm, key) in LOOKS.items() for s in SEEDS}
 
 GEN = r'''
 import inspect, json, sys
@@ -48,9 +57,10 @@ dit, lm = AceStepHandler(), LLMHandler()
 fit(dit.initialize_service, project_root=ROOT, config_path="acestep-v15-turbo", device="cuda", offload_to_cpu=True)
 fit(lm.initialize, checkpoint_dir=ROOT + "/checkpoints", lm_model_path="acestep-5Hz-lm-1.7B", backend="pt", device="cuda",
     offload_to_cpu=True)
-for name, (caption, lyrics, seed) in json.loads(sys.argv[1]).items():
-    params = GenerationParams(task_type="text2music", caption=caption, lyrics=lyrics, instrumental=lyrics == "[Instrumental]",
-                              duration=__SECONDS__, seed=seed, inference_steps=8, shift=3.0, vocal_language="en")
+for name, (caption, lyrics, seed, bpm, key) in json.loads(sys.argv[1]).items():
+    params = fit(GenerationParams, task_type="text2music", caption=caption, lyrics=lyrics, instrumental=lyrics == "[Instrumental]",
+                 duration=__SECONDS__, seed=seed, inference_steps=8, shift=3.0, vocal_language="unknown", bpm=bpm, keyscale=key,
+                 use_cot_caption=False, lm_negative_prompt=__NOT__)
     config = GenerationConfig(batch_size=1, use_random_seed=False, seeds=[seed], audio_format="wav")
     r = generate_music(dit, lm, params, config, save_dir="/kaggle/working/raw/" + name)
     if r.success:
@@ -82,7 +92,7 @@ def main(out: Path) -> None:
     out.mkdir(parents=True, exist_ok=True)
     asks = {n: v for n, v in SAMPLES.items() if not (out / f"{n}.wav").exists()}
     if asks:
-        code = CODE.replace("__GEN__", GEN.replace("__SECONDS__", str(SECONDS))).replace("__ASKS__", json.dumps(asks))
+        code = CODE.replace("__GEN__", GEN.replace("__SECONDS__", str(SECONDS)).replace("__NOT__", json.dumps(NOT))).replace("__ASKS__", json.dumps(asks))
         while True:  # one GPU session at a time: wait for the one running to end
             try:
                 kaggle.push([], slug=SLUG, code=code)
