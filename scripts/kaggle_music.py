@@ -12,9 +12,8 @@ from pathlib import Path
 
 SLUG = "studio-music"
 POLL_S = 30
-PATIENCE_S = 5400
+PATIENCE_S = 6 * 3600  # a T4 can sit hours in Kaggle's queue
 SECONDS = 40
-# fp16 gave NaN latents on the T4 for every sample with a voice (16 Nov 2026); ACE-Step's own hint: float32 before Ampere
 HUM = "[intro]\n\n[verse]\nooh ooh ooh\nooh aah\n\n[chorus]\naah aah ooh\nooh ooh aah\n\n[outro]\nooh"
 SAMPLES = {  # name: (caption, lyrics, seed)
     "1_piano_flute_female_ooh": ("slow melancholic ambient, soft felt piano, a distant wooden flute melody, breathy wordless female "
@@ -31,6 +30,10 @@ SAMPLES = {  # name: (caption, lyrics, seed)
 
 GEN = r'''
 import inspect, json, sys
+import acestep.gpu_config as gpu_config
+# ACE-Step runs a pre-Ampere card (the T4) in float16, which gave NaN latents for every sample with a voice, and reads no
+# setting to change it (ACESTEP_DTYPE is only named in its error hint). bfloat16 runs on the T4, as FLUX did: say so.
+gpu_config.cuda_supports_bfloat16 = lambda *a, **k: True
 from acestep.handler import AceStepHandler
 from acestep.llm_inference import LLMHandler
 from acestep.inference import GenerationParams, GenerationConfig, generate_music
@@ -68,7 +71,7 @@ sh("cd /kaggle/working && git clone -q --depth 1 https://github.com/ACE-Step/ACE
 sh("cd /kaggle/working/ACE-Step-1.5 && uv sync -q")
 open("/kaggle/working/ACE-Step-1.5/gen.py", "w").write(r"""__GEN__""")
 open("/kaggle/working/asks.json", "w").write(r"""__ASKS__""")
-sh("cd /kaggle/working/ACE-Step-1.5 && ACESTEP_DTYPE=float32 uv run python gen.py \"$(cat /kaggle/working/asks.json)\" 2>&1 | grep -v -i 'it/s' | tail -200")
+sh("cd /kaggle/working/ACE-Step-1.5 && uv run python gen.py \"$(cat /kaggle/working/asks.json)\" 2>&1 | grep -v -i 'it/s' | tail -200")
 sh("rm -rf /kaggle/working/ACE-Step-1.5 /kaggle/working/raw")
 '''
 
