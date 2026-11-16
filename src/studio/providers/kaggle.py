@@ -86,9 +86,12 @@ def _ref(path) -> str:
     return base64.b64encode(buf.getvalue()).decode()
 
 
-def push(asks: list[dict], refs: dict | None = None, slug: str = SLUG) -> None:
-    """Starts a run drawing each ask {name, prompt, width, height, seed, refs?} to <name>.png in its output."""
-    code = CODE.replace("__ASKS__", json.dumps(asks)).replace("__REFS__", json.dumps({k: _ref(p) for k, p in (refs or {}).items()}))
+def push(asks: list[dict], refs: dict | None = None, slug: str = SLUG, code: str | None = None) -> None:
+    """Starts a run drawing each ask {name, prompt, width, height, seed, refs?} to <name>.png in its output (or running
+    code of its own). Kaggle answers a refusal (one GPU session at a time, the week's hours spent) without raising: a
+    refused run is a wait, never a run started."""
+    if code is None:
+        code = CODE.replace("__ASKS__", json.dumps(asks)).replace("__REFS__", json.dumps({k: _ref(p) for k, p in (refs or {}).items()}))
     with tempfile.TemporaryDirectory() as d:
         folder = Path(d)
         (folder / "draw.py").write_text(code, encoding="utf-8")
@@ -97,7 +100,10 @@ def push(asks: list[dict], refs: dict | None = None, slug: str = SLUG) -> None:
             "is_private": True, "enable_gpu": True, "enable_tpu": False, "enable_internet": True, "keywords": ["gpu"],
             "dataset_sources": [], "kernel_sources": [], "competition_sources": [], "model_sources": [],
             "machine_shape": "NvidiaTeslaT4"}), encoding="utf-8")
-        _api().kernels_push(str(folder))
+        answer = _api().kernels_push(str(folder))
+    refused = "no answer" if answer is None else getattr(answer, "error", None)
+    if refused:
+        raise QuotaExhausted(f"Kaggle would not start a run: {refused}"[:300])
 
 
 def status(slug: str = SLUG) -> str:

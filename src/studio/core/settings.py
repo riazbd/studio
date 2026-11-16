@@ -99,8 +99,12 @@ def load(path: str | Path | None = None) -> Settings:
 
 
 def kaggle_client(s: Settings):
-    """Kaggle's client, signed in with the token here: it reads its token only from the environment."""
+    """Kaggle's client, signed in with the token here: it reads its token only from the environment. Its config folder is
+    in data/: it writes one on import, and the service user's home is not writable (16 Nov 2026, Errno 13)."""
     os.environ.setdefault("KAGGLE_API_TOKEN", s.kaggle_token)
+    if "KAGGLE_CONFIG_DIR" not in os.environ:
+        (s.data_dir / "kaggle").mkdir(parents=True, exist_ok=True)
+        os.environ["KAGGLE_CONFIG_DIR"] = str(s.data_dir / "kaggle")
     from kaggle.api.kaggle_api_extended import KaggleApi
     api = KaggleApi()
     api.authenticate()

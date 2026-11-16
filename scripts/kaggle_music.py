@@ -2,7 +2,7 @@
 ACE-Step 1.5 (MIT, code and weights; its output may be used commercially) on Kaggle's free T4, so no track is a
 library's and no Facebook claim can take a reel's money. Each sample is ~40 s; the owner chooses by ear:
 
-    KAGGLE_API_TOKEN=... uv run --with kaggle --with six python scripts/kaggle_music.py <out dir>
+    uv run python scripts/kaggle_music.py <out dir>
 """
 import json
 import sys
@@ -10,7 +10,7 @@ import tempfile
 import time
 from pathlib import Path
 
-KERNEL = "mdnuruddinriaz/studio-music"
+SLUG = "studio-music"
 POLL_S = 30
 PATIENCE_S = 5400
 SECONDS = 40
@@ -74,32 +74,33 @@ sh("rm -rf /kaggle/working/ACE-Step-1.5 /kaggle/working/raw")
 
 
 def main(out: Path) -> None:
-    sys.path.insert(0, str(Path(__file__).parent))
-    from kaggle_draw import _api
+    from studio.core.errors import QuotaExhausted
+    from studio.providers import kaggle
     out.mkdir(parents=True, exist_ok=True)
     asks = {n: v for n, v in SAMPLES.items() if not (out / f"{n}.wav").exists()}
     if asks:
-        api = _api()
-        with tempfile.TemporaryDirectory() as d:
-            folder = Path(d)
-            gen = GEN.replace("__SECONDS__", str(SECONDS))
-            (folder / "music.py").write_text(CODE.replace("__GEN__", gen).replace("__ASKS__", json.dumps(asks)), encoding="utf-8")
-            (folder / "kernel-metadata.json").write_text(json.dumps({
-                "id": KERNEL, "title": KERNEL.split("/")[1], "code_file": "music.py", "language": "python", "kernel_type": "script",
-                "is_private": True, "enable_gpu": True, "enable_tpu": False, "enable_internet": True, "keywords": ["gpu"],
-                "dataset_sources": [], "kernel_sources": [], "competition_sources": [], "model_sources": [],
-                "machine_shape": "NvidiaTeslaT4"}), encoding="utf-8")
-            api.kernels_push(str(folder))
+        code = CODE.replace("__GEN__", GEN.replace("__SECONDS__", str(SECONDS))).replace("__ASKS__", json.dumps(asks))
+        while True:  # one GPU session at a time: wait for the one running to end
+            try:
+                kaggle.push([], slug=SLUG, code=code)
+                break
+            except QuotaExhausted as e:
+                print(e, flush=True)
+                time.sleep(120)
         started = time.time()
         while True:
             time.sleep(POLL_S)
-            status = str(getattr(api.kernels_status(KERNEL), "status", "")).lower()
-            if "complete" in status or "error" in status or "cancel" in status:
+            status = kaggle.status(SLUG)
+            if status != "running" and time.time() - started > kaggle.SETTLE_S:
                 break
             if time.time() - started > PATIENCE_S:
-                raise TimeoutError(f"{KERNEL} still {status} after {PATIENCE_S} s")
+                raise TimeoutError(f"{SLUG} still {status} after {PATIENCE_S} s")
         print("kaggle:", status, flush=True)
-        api.kernels_output(KERNEL, str(out))
+        with tempfile.TemporaryDirectory() as d:
+            kaggle._api().kernels_output(kaggle._kernel(SLUG), d)
+            for f in Path(d).iterdir():
+                if f.suffix in (".wav", ".log"):
+                    f.replace(out / f.name)
     print("have:", sorted(p.name for p in out.glob("*.wav")), flush=True)
 
 

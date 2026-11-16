@@ -104,3 +104,34 @@ def test_nothing_missing_is_nothing_to_do(tmp_path, monkeypatch):
     monkeypatch.setattr(kaggle, "push", lambda *a, **k: pytest.fail("pushed"))
     (tmp_path / "a.png").write_bytes(b"png")
     kaggle.make(tmp_path, asks("a"))
+
+
+def test_the_client_keeps_its_config_in_data_not_in_a_home_it_cannot_write(tmp_path, monkeypatch):
+    import sys
+    import types
+
+    from studio.core import settings
+    seen = {}
+
+    class Api:
+        def authenticate(self):
+            import os
+            seen["dir"] = os.environ.get("KAGGLE_CONFIG_DIR")
+    monkeypatch.setitem(sys.modules, "kaggle.api.kaggle_api_extended", types.SimpleNamespace(KaggleApi=Api))
+    monkeypatch.delenv("KAGGLE_CONFIG_DIR", raising=False)
+    monkeypatch.setenv("KAGGLE_API_TOKEN", "t")
+    settings.kaggle_client(runtime.cfg())
+    assert seen["dir"] == str(runtime.cfg().data_dir / "kaggle") and Path(seen["dir"]).is_dir()
+
+
+def test_a_run_kaggle_refuses_is_a_wait_never_a_run_started(tmp_path, monkeypatch):
+    import types
+    runtime.set(cfg=dataclasses.replace(runtime.cfg(), kaggle_user="me", kaggle_token="t"), ledger=runtime.ledger())
+
+    class Api:
+        def kernels_push(self, folder):
+            return types.SimpleNamespace(error="Maximum batch GPU session count of 1 reached")
+    monkeypatch.setattr(kaggle, "_api", lambda: Api())
+    with pytest.raises(QuotaExhausted, match="would not start"):
+        kaggle.make(tmp_path, asks("b"))
+    assert not (tmp_path / kaggle.JOB).exists() and not (runtime.cfg().data_dir / "kaggle_line.json").exists()
