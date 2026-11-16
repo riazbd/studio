@@ -12,6 +12,8 @@ dependencies = [
   "modal",
   "google-api-python-client",
   "google-auth-oauthlib",
+  "kaggle",
+  "six",  # kaggle imports it without listing it
 ]
 
 [project.optional-dependencies]

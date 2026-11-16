@@ -10,7 +10,7 @@ from PIL import Image
 from studio.core import jsonio
 from studio.core.errors import CheckFailed, LLMError, QuotaExhausted
 from studio.production import variety
-from studio.providers import commons, drawing, earth, geo, llm, pixabay, wikipedia
+from studio.providers import commons, drawing, earth, geo, kaggle, llm, pixabay, wikipedia
 
 W, H = 1920, 1080
 FIT_W, FIT_H = 1500, 800  # room on screen for places, leaving space for their labels
@@ -344,29 +344,60 @@ def _style(store) -> str:
     return getattr(getattr(store, "channel", None), "drawing", "") or ""
 
 
-def _drawing(shot: dict, folder, style: str) -> bool:
-    """Draws what the shot shows in the channel's style. The file is named by what was asked, so a film that waited for
-    tomorrow's allowance never draws the same picture twice. Out of allowance: the film waits (the engine retries); a
-    drawing the model will not make, twice, gives its time to its neighbours."""
+def _ask(shot: dict, style: str) -> dict | None:
+    """What a drawing shot asks the model for. Named by what was asked, so a film that waited never draws one twice."""
     if not style or not shot.get("shows"):
-        return False
+        return None
     where = f" Set in {shot['place']}." if shot.get("place") else ""
     prompt = f"{shot['shows']}.{where} {style}. {CLEAN}"
     key = hashlib.sha1(prompt.encode()).hexdigest()
-    name = f"drawing_{key[:12]}.png"
+    return {"name": f"drawing_{key[:12]}", "prompt": prompt, "width": drawing.WIDTH, "height": drawing.HEIGHT,
+            "seed": int(key[:8], 16) % 1_000_000}
+
+
+def _drawing(shot: dict, folder, style: str) -> bool:
+    """Draws what the shot shows in the channel's style. Out of Cloudflare's allowance: Kaggle draws it while the film
+    waits (providers.kaggle); a drawing the model will not make, twice, gives its time to its neighbours."""
+    ask = _ask(shot, style)
+    if not ask:
+        return False
+    name = f"{ask['name']}.png"
     if not (folder / name).exists():
         for _ in range(DRAW_TRIES):
             try:
-                drawing.draw(prompt, folder / name, seed=int(key[:8], 16) % 1_000_000)
+                drawing.draw(ask["prompt"], folder / name, seed=ask["seed"])
                 break
             except QuotaExhausted:
-                raise
+                kaggle.make(folder, [ask])
+                break
             except LLMError:
                 continue
         else:
             return False
     shot["image"] = f"assets/{name}"
     return True
+
+
+def _draw_ahead(shots: list[dict], folder, style: str) -> None:
+    """Every drawing the plan asks for, before any is placed: once Cloudflare's allowance is spent, all the rest go to
+    Kaggle in one run, not one run a picture."""
+    rest = []
+    for shot in shots:
+        ask = None if shot.get("gone") or shot.get("kind") != "drawing" else _ask(shot, style)
+        if not ask or (folder / f"{ask['name']}.png").exists():
+            continue
+        if rest:
+            rest.append(ask)
+            continue
+        try:
+            drawing.draw(ask["prompt"], folder / f"{ask['name']}.png", seed=ask["seed"])
+            shot["image"] = f"assets/{ask['name']}.png"
+        except QuotaExhausted:
+            rest.append(ask)
+        except LLMError:
+            continue  # tried again in its place, then given up
+    if rest:
+        kaggle.make(folder, rest)
 
 
 LONG_PHOTO = 6.0  # seconds: a photo held longer gets a second photo of its subject for its second half
@@ -560,6 +591,10 @@ def run(store, p) -> dict:
     faces = {s["entity"]: {k: s[k] for k in ("image", "credit", "name", "source_title") if k in s} for s in plan["shots"] if s.get("kind") == "portrait" and s.get("image")}
     others = list(dict.fromkeys(s["search"] for s in plan["shots"] if s["kind"] == "footage"))
     words = (jsonio.read(wd / "audio" / "words.json", {}) or {}).get("words") or []
+    try:
+        _draw_ahead([s for s in plan["shots"] if not (s.get("image") and (wd / s["image"]).exists())], folder, style)
+    finally:
+        jsonio.write(wd / "shots.json", plan)  # the drawings made so far are kept while the film waits
     for i, shot in enumerate(plan["shots"]):
         if shot.get("gone"):
             continue

@@ -116,3 +116,27 @@ def test_a_drawing_the_model_cannot_make_gives_its_time_to_its_neighbours(store,
 def test_the_reel_shows_a_drawing_ungraded_under_a_moving_camera():
     page = (Path(assets.__file__).parent / "page" / "reel.html").read_text(encoding="utf-8")
     assert "KINDS.drawing=" in page
+
+
+def test_once_cloudflare_is_spent_the_films_other_drawings_go_to_kaggle_in_one_run(store, monkeypatch):
+    calls, sent = [], []
+
+    def draw(prompt, out, **k):
+        calls.append(prompt)
+        if len(calls) > 1:
+            raise QuotaExhausted("spent")
+        Path(out).write_bytes(b"png")
+        return 157
+
+    def make(folder, asks):
+        sent.append([a["prompt"] for a in asks])
+        for a in asks:
+            (Path(folder) / f"{a['name']}.png").write_bytes(b"png")
+    monkeypatch.setattr(assets.drawing, "draw", draw)
+    monkeypatch.setattr(assets.kaggle, "make", make)
+    monkeypatch.setattr(assets, "_style", lambda store: Ch.drawing)
+    shots = [{"kind": "drawing", "shows": f"scene {i}", "move": "push", "start": i * 5, "end": i * 5 + 5, "overlays": []} for i in range(4)]
+    p, wd = _plan(store, shots)
+    got = assets.run(store, p)
+    assert len(calls) == 2 and len(sent) == 1 and len(sent[0]) == 3  # one Kaggle run for the three Cloudflare could not draw
+    assert got["drawings"] == 4

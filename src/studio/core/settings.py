@@ -36,6 +36,8 @@ class Settings:
     telegram_token: str = ""
     telegram_chat: str = ""
     hf_token: str = ""
+    kaggle_user: str = ""  # Kaggle's free T4 draws when Cloudflare's daily neurons are spent (providers.kaggle)
+    kaggle_token: str = ""
     dash_password: str = ""
     modal_profile: str = "riaznur96"
     monthly_modal_usd: float = 30.0
@@ -65,7 +67,7 @@ def _numbered(env: dict, name: str) -> tuple[str, ...]:
 
 def load(path: str | Path | None = None) -> Settings:
     env = {**_parse_env(Path(path or os.environ.get("STUDIO_ENV", ROOT / ".env"))),
-           **{k: v for k, v in os.environ.items() if k.startswith(("STUDIO_", "CF_", "GEMINI_", "YOUTUBE_", "GROQ_", "CEREBRAS_", "MISTRAL_", "OPENROUTER_"))}}
+           **{k: v for k, v in os.environ.items() if k.startswith(("STUDIO_", "CF_", "GEMINI_", "YOUTUBE_", "GROQ_", "CEREBRAS_", "MISTRAL_", "OPENROUTER_", "KAGGLE_"))}}
     g = env.get
     root = Path(g("STUDIO_ROOT", ROOT))
     return Settings(
@@ -86,9 +88,20 @@ def load(path: str | Path | None = None) -> Settings:
         telegram_token=g("TELEGRAM_TOKEN", ""),
         telegram_chat=g("TELEGRAM_CHAT", ""),
         hf_token=g("HF_TOKEN", ""),
+        kaggle_user=g("KAGGLE_USERNAME", ""),
+        kaggle_token=g("KAGGLE_API_TOKEN", ""),
         dash_password=g("STUDIO_DASH_PASSWORD", ""),
         modal_profile=g("MODAL_PROFILE", "riaznur96"),
         monthly_modal_usd=float(g("STUDIO_MODAL_MONTHLY_USD", "30")),
         cf_daily_neurons=int(g("STUDIO_CF_DAILY_NEURONS", "9000")),
         heavy=g("STUDIO_HEAVY", "0").lower() in ("1", "true", "yes"),
     )
+
+
+def kaggle_client(s: Settings):
+    """Kaggle's client, signed in with the token here: it reads its token only from the environment."""
+    os.environ.setdefault("KAGGLE_API_TOKEN", s.kaggle_token)
+    from kaggle.api.kaggle_api_extended import KaggleApi
+    api = KaggleApi()
+    api.authenticate()
+    return api
