@@ -26,6 +26,8 @@ POSES = {  # name: (place, pose). The place is said first: drawn from a scene, t
                                 "sits on an iron platform bench, looking down, one hand resting on the bench"),
 }
 SEEDS = (11, 12)
+LEAD = ""  # said before the place: what the picture is, when the framing must win over the place
+FRAMING = "framed from the knees up, the place clearly visible around him"
 
 
 def _name(pose: str, seed: int) -> str:
@@ -35,7 +37,7 @@ def _name(pose: str, seed: int) -> str:
 def main(ref: Path, out: Path) -> None:
     import kaggle_draw
     out.mkdir(parents=True, exist_ok=True)
-    asks = [{"name": _name(p, s), "prompt": f"{where}. In it {SAME} {what}, framed from the knees up, the place clearly visible around him. {GRADE}", "width": W, "height": H, "seed": s, "refs": ["host"]}
+    asks = [{"name": _name(p, s), "prompt": f"{LEAD}{where}. In it {SAME} {what}, {FRAMING}. {GRADE}", "width": W, "height": H, "seed": s, "refs": ["host"]}
             for p, (where, what) in POSES.items() for s in SEEDS if not (out / f"{_name(p, s)}.png").exists()]
     if asks:
         kaggle_draw.draw(asks, out, refs={"host": ref})

@@ -25,7 +25,10 @@ FOUND = {"type": "object", "properties": {"hands": {"type": "array", "items": {"
     "required": ["hands", "body"]}
 
 READ = """This is one hand cut from an illustration and enlarged. Count its fingers, the thumb included: count only the
-fingers you can see. Say whether some are hidden behind an object, another hand or the edge. Say whether the hand is
+fingers you can see. If the cut shows two hands together (clasped, folded, interlaced), judge each hand on its own and give
+the most fingers any one of them shows: two clasped hands showing six between them are not a six-fingered hand (17 Nov
+2026: whole clasped hands failed as "6 fingers, the anatomy appears normal"). Say whether some are hidden behind an
+object, another hand or the edge. Say whether the hand is
 wrong in any way a viewer would notice: more than five fingers, two thumbs, fingers fused or melted together, a finger
 bending the wrong way, a finger growing from the wrong place.
 Return JSON: {"fingers": 5, "hidden": false, "wrong": false, "why": "..."}"""
@@ -49,6 +52,18 @@ def _cut(path: Path, box: list, i: int) -> Path:
     return out
 
 
+def _reads(cut: Path) -> list[dict]:
+    """The hand read by each model on its own; a model that cannot answer now is left out."""
+    out = []
+    for m in MODELS:
+        try:
+            r = llm.complete(READ, json_schema=READ_SCHEMA, image_paths=[cut], temperature=0.0, models=(m,))
+        except LLMError:
+            continue
+        out.append(r if isinstance(r, dict) else {})
+    return out
+
+
 def check(path: Path) -> dict:
     """{"ok", "hands": how many, "why"}. No model to read it is no pass: an unread drawing is not a checked one."""
     path = Path(path)
@@ -62,15 +77,16 @@ def check(path: Path) -> dict:
     for i, box in enumerate(boxes):
         cut = _cut(path, box, i)
         try:
-            read = llm.complete(READ, json_schema=READ_SCHEMA, image_paths=[cut], temperature=0.0, models=MODELS)
-        except LLMError as e:
-            return {"ok": False, "hands": len(boxes), "why": f"hand {i + 1} not read: {e}"[:200]}
+            reads = _reads(cut)
         finally:
             cut.unlink(missing_ok=True)
-        read = read if isinstance(read, dict) else {}
-        n = read.get("fingers")
-        if read.get("wrong") or not isinstance(n, int) or n > 5 or (n < 5 and not read.get("hidden")):
-            faults.append(f"hand {i + 1}: {n} fingers{', ' + str(read.get('why')) if read.get('why') else ''}")
+        if not reads:
+            return {"ok": False, "hands": len(boxes), "why": f"hand {i + 1} not read"}
+        for read in reads:  # every reader must find the hand whole: one model alone let a fused hand through (17 Nov 2026)
+            n = read.get("fingers")
+            if read.get("wrong") or not isinstance(n, int) or n > 5 or (n < 5 and not read.get("hidden")):
+                faults.append(f"hand {i + 1}: {n} fingers{', ' + str(read.get('why')) if read.get('why') else ''}")
+                break
     return {"ok": not faults, "hands": len(boxes), "why": "; ".join(faults)[:300]}
 
 

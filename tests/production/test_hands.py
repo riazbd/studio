@@ -20,7 +20,7 @@ def fake(monkeypatch, found, reads):
         asked.append((prompt, list(image_paths)))
         if prompt.startswith(hands.FIND_HEAD):
             return found
-        return reads.pop(0)
+        return reads.pop(0) if len(reads) > 1 else reads[0]  # the last answer stands for every reader after it
     monkeypatch.setattr(llm, "complete", complete)
     return asked
 
@@ -30,7 +30,7 @@ def test_a_drawing_with_whole_hands_passes(tmp_path, monkeypatch):
                  [{"fingers": 5, "hidden": False, "wrong": False, "why": ""}])
     got = hands.check(picture(tmp_path))
     assert got["ok"] and got["hands"] == 1
-    assert len(asked) == 2 and asked[1][1][0].name.startswith("hand_")  # the hand was cut out and read on its own
+    assert len(asked) == 1 + len(hands.MODELS) and asked[1][1][0].name.startswith("hand_")  # cut out, read by each model
 
 
 def test_six_fingers_fail(tmp_path, monkeypatch):
@@ -70,3 +70,9 @@ def test_the_best_of_several_drawings_is_the_first_that_passes(tmp_path, monkeyp
     assert hands.best([a, b]) == b
     verdicts[b.name] = {"ok": False, "why": "fused"}
     assert hands.best([a, b]) is None
+
+
+def test_one_reader_seeing_a_fault_fails_the_hand_though_another_finds_it_whole(tmp_path, monkeypatch):
+    fake(monkeypatch, {"hands": [{"box": [500, 200, 650, 400]}], "body": []},
+         [{"fingers": 5, "hidden": False, "wrong": False, "why": ""}, {"fingers": 5, "hidden": False, "wrong": True, "why": "fused"}])
+    assert not hands.check(picture(tmp_path))["ok"]
