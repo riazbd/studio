@@ -135,3 +135,18 @@ def test_a_run_kaggle_refuses_is_a_wait_never_a_run_started(tmp_path, monkeypatc
     with pytest.raises(QuotaExhausted, match="would not start"):
         kaggle.make(tmp_path, asks("b"))
     assert not (tmp_path / kaggle.JOB).exists() and not (runtime.cfg().data_dir / "kaggle_line.json").exists()
+
+
+def test_a_picture_two_shots_ask_for_is_drawn_once_and_brought_home_once(tmp_path, ready):
+    with pytest.raises(QuotaExhausted):
+        kaggle.make(tmp_path, asks("b", "b", "c"))
+    assert ready["pushed"] == [["b", "c"]]
+
+
+def test_fetch_moves_each_picture_once_though_named_twice(tmp_path, monkeypatch):
+    class Api:
+        def kernels_output(self, kernel, d):
+            (Path(d) / "b.png").write_bytes(b"png")
+    runtime.set(cfg=dataclasses.replace(runtime.cfg(), kaggle_user="me", kaggle_token="t"), ledger=runtime.ledger())
+    monkeypatch.setattr(kaggle, "_api", lambda: Api())
+    assert kaggle.fetch(tmp_path, ["b", "b"]) == ["b"] and (tmp_path / "b.png").exists()

@@ -118,7 +118,7 @@ def fetch(out: Path, names: list[str], slug: str = SLUG) -> list[str]:
     """Brings the run's pictures named here into out; the names that came."""
     with tempfile.TemporaryDirectory() as d:
         _api().kernels_output(_kernel(slug), d)
-        came = [n for n in names if (Path(d) / f"{n}.png").exists()]
+        came = [n for n in dict.fromkeys(names) if (Path(d) / f"{n}.png").exists()]  # two shots may ask one picture
         for n in came:
             shutil.move(str(Path(d) / f"{n}.png"), str(Path(out) / f"{n}.png"))
     return came
@@ -149,7 +149,7 @@ def make(folder: Path, asks: list[dict]) -> None:
     """Returns once every ask {name, prompt, width, height, seed} is folder/<name>.png. Until then it raises QuotaExhausted:
     the film waits while Kaggle draws, and the engine's next try collects the pictures."""
     folder = Path(folder)
-    want = [a for a in asks if not (folder / f"{a['name']}.png").exists()]
+    want = list({a["name"]: a for a in asks if not (folder / f"{a['name']}.png").exists()}.values())  # one picture asked twice is drawn once
     if not want:
         return
     if not ready():
