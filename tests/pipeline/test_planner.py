@@ -27,7 +27,7 @@ def world(monkeypatch, store):
 
     def fake_topics(slug, niche, now=None):
         calls["topics"] += 1
-        out = {"at": (now or NOW).isoformat(), "topics": [{**TOPIC, "name": "Suez Canal", "wikipedia": "Suez Canal"}], "explore": []}
+        out = {"at": (now or NOW).isoformat(), "scored": topics.SCORED, "topics": [{**TOPIC, "name": "Suez Canal", "wikipedia": "Suez Canal"}], "explore": []}
         jsonio.write(_topics_path(slug), out)
         return out
     monkeypatch.setattr(clone_test, "run", fake_clone)
@@ -152,3 +152,11 @@ def test_a_new_subject_never_takes_the_place_of_a_film_already_made(world, store
     store.save(first)
     assert planner.plan(world["channel"], NOW) == "nothing to make"
     assert store.get("suez-canal").title == "Old"
+
+
+def test_a_list_scored_by_an_older_rule_is_found_afresh_at_once(world, store, monkeypatch):
+    """16 Nov 2026: the first film after the everyday weight came from a list scored two days before it."""
+    jsonio.write(_topics_path(world["channel"].slug), {"at": NOW.isoformat(), "topics": [{**TOPIC, "name": "Old", "wikipedia": "Old"}], "explore": []})
+    jsonio.write(runtime.cfg().data_dir / "discovery" / f"clone_test-{NOW:%Y-%m}.json", {"chosen": "geography"})
+    planner.plan(world["channel"], NOW + timedelta(hours=1))
+    assert world["topics"] == 1 and store.all()[0].topic["name"] == "Suez Canal"

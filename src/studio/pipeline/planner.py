@@ -32,10 +32,11 @@ def _clone_verdict(channel, now):
 
 
 def _topics(channel, niche, now, used_up: bool = False) -> dict:
-    """The week's list; one whose every subject is made is found afresh after a day, not left idle for the week."""
+    """The week's list; one whose every subject is made is found afresh after a day, not left idle for the week, and one
+    scored by an older rule at once (the first film after the everyday weight came from the old list, 16 Nov 2026)."""
     saved = jsonio.read(runtime.cfg().data_dir / "channels" / channel.slug / "topics.json", None)
     age = now - datetime.fromisoformat(saved["at"]) if saved else None
-    if saved and age < TOPICS_EVERY and not (used_up and age >= USED_UP_AGAIN):
+    if saved and saved.get("scored") == topics.SCORED and age < TOPICS_EVERY and not (used_up and age >= USED_UP_AGAIN):
         return saved
     return topics.run(channel.slug, niche, now=now)
 

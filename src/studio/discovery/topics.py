@@ -26,6 +26,7 @@ MAX_CHANNELS = 300
 MAX_TITLES = 3000
 BATCH = 150  # titles a call: one call on the first 400 by alphabet, of 1,707, gave four subjects and an idle line (14 Nov 2026)
 KEEP_DAYS = 30
+SCORED = 2  # the scoring's version: a list scored before the last change is found afresh (2: viewers' own lives, 16 Nov 2026)
 EXPLORE_EVERY = 5  # four in five go to the best subject, the fifth somewhere new
 SENSITIVE = ("war", "casualties", "partisan", "living_person", "crime", "advice")  # advice: YouTube does not pay for AI voices giving financial advice
 MODEL = ("gemini-3.5-flash-lite",)  # 500 requests a day; a run makes one
@@ -215,7 +216,7 @@ def run(slug: str, niche, now: datetime | None = None) -> dict:
     groups = _merge(sum((_grouped(niche.name, titles[i:i + BATCH], now) for i in range(0, len(titles), BATCH)), []))
     measured = [m for m in (_measure(g, census, now) for g in groups if allowed(g)) if m and m["score"] > 0]
     measured.sort(key=lambda t: -t["score"])
-    out = {"at": now.isoformat(timespec="seconds"), "niche": niche.name, "channels": len(census),
+    out = {"at": now.isoformat(timespec="seconds"), "scored": SCORED, "niche": niche.name, "channels": len(census),
            "topics": [t for t in measured if t["broke_out"] > 1], "explore": [t for t in measured if t["broke_out"] == 1],
            "left_out": [g["name"] for g in groups if not allowed(g)]}
     folder = runtime.cfg().data_dir / "channels" / slug
