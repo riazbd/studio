@@ -15,8 +15,11 @@ W, H = 864, 1536  # 9:16, multiples of 16
 PLACE = ("in an old night train compartment with wooden panels and deep red seats, a warm reading lamp, the dark window "
          "beside them full of passing city lights, the compartment clearly visible around them")
 SHOT = "medium-wide shot, seated, seen from the knees up, facing the opposite seat at three-quarters, mouth gently closed"
-STYLE = ("semi-realistic digital painting, visible painterly brushwork, warm cinematic lamplight against cool blue night, "
-         "rich detail, emotional and quiet, vertical composition. No text, no letters, no logos.")
+# The owner, 16 Nov 2026: the first episode sheet looked too real, "not a painting". The style goes back to the first host
+# sheet's, which the owner's "semi-realistic painting" meant: soft illustration, anime-influenced, simplified shading.
+STYLE = ("soft illustrated digital painting, anime-influenced semi-realistic characters, gentle simplified shading, painterly "
+         "background, muted colours, warm lamplight against cool night blue, gentle film grain, emotional and quiet, vertical "
+         "composition. No text, no letters, no logos.")
 FRAMES = {
     "host A": "a wise gentle man in his fifties with a short salt-and-pepper beard, warm brown eyes with smile lines, a linen shirt and an old wool vest",
     "host B": "a graceful woman in her fifties with silver-streaked hair tied back, warm knowing eyes, a soft knitted shawl over a dark dress",
@@ -30,7 +33,7 @@ def main(out: Path) -> None:
     out.mkdir(parents=True, exist_ok=True)
     spent = 0
     for name, who in FRAMES.items():
-        path = out / f"episode_{name.replace(' ', '_')}.png"
+        path = out / f"soft_{name.replace(' ', '_')}.png"
         if not path.exists():
             spent += drawing.draw(f"{SHOT}: {who}, {PLACE}. {STYLE}", path, width=W, height=H, seed=SEED)
             print(name, "drawn", flush=True)
@@ -49,8 +52,8 @@ def sheet(out: Path) -> None:
     for i, name in enumerate(FRAMES):
         x = pad + i * (w + pad)
         d.text((x, pad + 4), f"{i + 1}. {name}", fill="#f2a31c", font=font)
-        im.paste(Image.open(out / f"episode_{name.replace(' ', '_')}.png").convert("RGB").resize((w, h)), (x, pad + label))
-    im.save(out / "episode.jpg", quality=90)
+        im.paste(Image.open(out / f"soft_{name.replace(' ', '_')}.png").convert("RGB").resize((w, h)), (x, pad + label))
+    im.save(out / "episode-soft.jpg", quality=90)
 
 
 if __name__ == "__main__":
