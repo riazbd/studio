@@ -62,8 +62,24 @@ found (November 2026):
 Return JSON: {{"titles": ["best first", "..."]}}
 
 Working title: {title}
-Search phrases people type: {phrases}
+{pitch}Search phrases people type: {phrases}
 {lessons}Narration: {opening}"""
+
+
+def pitch_line(pitch: dict | None) -> str:
+    """The idea the film was made from (writing.story), for the title writer: every title carries its gap."""
+    if not pitch:
+        return ""
+    return (f"The film is made from this idea; every title carries its gap, as a claim: hook \"{pitch.get('hook', '')}\", "
+            f"question \"{pitch.get('question', '')}\", the easy answer it overturns \"{pitch.get('myth', '')}\". "
+            f"The pitch's own title: \"{pitch.get('title', '')}\".\n")
+
+
+def with_pitch(named: list[str], pitch: dict | None, script: dict, thumb: str) -> list[str]:
+    """The three titles for Test & Compare: the model's best, the pitch's own title when it passes the same rules, the
+    writer's title, then the model's others."""
+    own = titles([pitch.get("title", "")], script, thumb) if pitch else []
+    return list(dict.fromkeys(named[:1] + own + [script["title"]] + named[1:]))[:3]
 
 
 def titles(raw, script: dict, thumb: str) -> list[str]:
@@ -187,13 +203,15 @@ def run(store, p) -> dict:
         raw = {}
     extra = checked(raw, script, chapters, phrases)
     thumb = jsonio.read(wd / "thumb.json", {}).get("words", "")
+    pitched = jsonio.read(wd / "pitch.json", None)
     try:
         named = titles(llm.complete(TITLES.format(niche=store.channel.niche or store.channel.format, thumb=thumb, title=script["title"], phrases=phrases or "(none found)", opening=opening[:2000],
+                                                  pitch=pitch_line(pitched),
                                                   lessons=lessons.brief(store.channel, ("packaging", "subject"))),
                                     json_schema={}, temperature=0.8, models=MODELS), script, thumb)
     except LLMError:
         named = []
-    named = list(dict.fromkeys(named[:2] + [script["title"]] + named[2:]))[:3]  # the best goes up; the writer's own title is always one of the three for Test & Compare
+    named = with_pitch(named, pitched, script, thumb)  # the best goes up; the pitch's and the writer's own titles are among the three for Test & Compare
     voice = jsonio.read(wd / "audio" / "words.json", None)
     if voice and voice.get("words"):
         (wd / "captions.srt").write_text(captions.srt(script, voice["words"], voice["seconds"]), encoding="utf-8")

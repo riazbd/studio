@@ -4,7 +4,7 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-from studio.core import runtime
+from studio.core import runtime, slots
 
 SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 
@@ -44,6 +44,7 @@ class Channel:
     niches: tuple[Niche, ...] = ()  # in order of preference; the clone test picks from them
     niche: str = ""  # the niche this channel is built for; the monthly clone test then only watches it (the owner, 8 November 2026)
     audience: str = ""  # who the channel is for, in a sentence: every prompt that decides how a film looks reads it
+    publish_days: tuple[str, ...] = ()  # the days films go public on (core.slots); none named: every day
     drawing: str = ""  # the channel's one drawn style, in the words every drawing is asked in (providers.drawing); empty: nothing is drawn
 
     @property
@@ -79,10 +80,14 @@ def _load(path: Path) -> Channel:
                        auto_publish=p.get("auto", False),
                        niches=tuple(Niche(n["name"], tuple(n["queries"]), n.get("control", False)) for n in d.get("niche", ())),
                        niche=c.get("niche", ""), audience=" ".join(str(c.get("audience", "")).split()),
-                       drawing=" ".join(str(d.get("drawing", {}).get("style", "")).split()))
+                       drawing=" ".join(str(d.get("drawing", {}).get("style", "")).split()),
+                       publish_days=tuple(str(x).casefold() for x in p.get("days", ())))
     except KeyError as e:
         raise ChannelError(f"{slug}/channel.toml is missing {e}") from e
     ch = out
+    wrong = [x for x in ch.publish_days if x not in slots.DAYS]
+    if wrong:
+        raise ChannelError(f"{slug}: publish days {wrong} are not among {', '.join(slots.DAYS)}")
     if ch.niche and ch.niche not in [n.name for n in ch.niches if not n.control]:
         raise ChannelError(f"{slug}: niche {ch.niche!r} is not one of its candidate niches")
     return ch

@@ -25,7 +25,8 @@ style = "hand-drawn ink line illustration with a loose watercolour wash, magazin
 
 [publish]
 category = "27"  # Education
-auto = true  # the owner, 14 Nov 2026: "I do not want to publish either." A ready film goes public at the daily slot
+auto = true  # the owner, 14 Nov 2026: "I do not want to publish either." A ready film goes public at the slot
+days = ["mon", "wed", "fri"]  # three films a week (the owner, 16 Nov 2026), in place of one a day
 synthetic_media = false  # real data and photographs; YouTube asks for this label on realistic altered footage or people, not a narration voice
 
 # The research's order of preference. The monthly clone test picks the first that new channels are actually getting watched in.

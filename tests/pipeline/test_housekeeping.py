@@ -265,3 +265,19 @@ def test_the_agency_turns_once_a_day_for_every_channel_a_paused_one_too_and_a_fa
     assert turns == [store.channel.slug] * 2
     monkeypatch.setattr(housekeeping.agency_cycle, "run", lambda ch, now: (_ for _ in ()).throw(RuntimeError("quota")))
     housekeeping.agency(SATURDAY + timedelta(days=3))  # a failure is printed, never raised
+
+
+def test_a_channel_with_publishing_days_puts_films_out_only_on_them(store, monkeypatch):
+    """Three films a week, Monday, Wednesday and Friday (16 Nov 2026), in place of one every day."""
+    from dataclasses import replace
+
+    from studio.core.state import ProductionStore
+    from studio.publishing import approval
+    ch = replace(store.channel, auto_publish=True, publish_days=("mon", "wed", "fri"))
+    store = ProductionStore(ch)
+    out = []
+    monkeypatch.setattr(approval, "approve", lambda s, p: out.append(p.id) or (setattr(p, "status", "published"), s.mark(p, "publish", at=SATURDAY.isoformat())))
+    _ready(store, "a-film", SATURDAY - timedelta(days=2))
+    assert housekeeping.publish(ch, SATURDAY) == "not a publishing day" and out == []
+    monday = SATURDAY + timedelta(days=2)
+    assert housekeeping.publish(ch, monday) == "published a-film"

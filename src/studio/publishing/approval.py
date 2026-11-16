@@ -123,7 +123,8 @@ def reject(store, p, reason: str = "") -> None:
     p.status, p.note = "dropped", f"rejected: {reason}"[:600]
     store.save(p)
     try:
-        for vid in filter(None, [(p.steps.get("short") or {}).get("video_id"), video_id]):
+        short = p.steps.get("short") or {}
+        for vid in dict.fromkeys(filter(None, [short.get("video_id"), *(v.get("video_id") for v in short.get("videos") or []), video_id])):
             youtube.delete(store.channel, vid)
     except Exception as e:  # noqa: BLE001 - it is private, so a leftover harms nothing; the owner just needs to know
         notify.send(f"Rejected {p.id}, but its private copy {video_id} is still on YouTube: {e}"[:500])

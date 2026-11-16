@@ -124,3 +124,16 @@ def test_the_music_under_the_film_is_credited_in_its_description():
     assert "Music: Duty Calls by Rod Kim; Habanera from Carmen (Georges Bizet) by Golden Cut Reborn (YouTube Audio Library)" in d
     assert d.index("Music:") < d.index("sub_confirmation")
     assert "Music:" not in package.build(SCRIPT, CHAPTERS, PACK, {"E1"}, {"name": "Suez Canal"}, {}, "UCabc")["description"]
+
+
+def test_the_pitch_reaches_the_title_writer_and_its_title_is_one_of_the_three():
+    """16 Nov 2026: the film is made from a pitch (writing.story); its title is tested beside the model's and the writer's."""
+    from studio.packaging import package
+    script = {"title": "Where the Buffets Went", "chapters": [{"title": "One", "sentences": [{"text": "In 2010 there were 6,000 buffets."}]}]}
+    pitch = {"hook": "h", "question": "q", "myth": "m", "title": "Buffets Did Not Die of the Pandemic"}
+    assert "{pitch}" in package.TITLES and "Buffets Did Not Die" in package.pitch_line(pitch) and package.pitch_line(None) == ""
+    got = package.with_pitch(["The Quiet End of the All-You-Can-Eat Buffet", "Other title of fine length here"], pitch, script, "")
+    assert got == ["The Quiet End of the All-You-Can-Eat Buffet", "Buffets Did Not Die of the Pandemic", "Where the Buffets Went"]
+    asked = package.with_pitch(["The Quiet End of the All-You-Can-Eat Buffet"], {**pitch, "title": "Where did the buffets go?"}, script, "")
+    assert "Where did the buffets go?" not in asked  # a question fails the same rule as the model's titles
+    assert package.with_pitch(["A"], None, script, "")[:2] == ["A", "Where the Buffets Went"]

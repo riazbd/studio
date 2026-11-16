@@ -205,3 +205,17 @@ def test_a_subject_whose_name_holds_one_already_made_is_the_same_subject():
     made = [{"name": "US National Debt", "wikipedia": "National debt of the United States"}]
     assert topics.pick(ranked, made=made, explore=[])["name"] == "Costco"
     assert topics.pick([{"name": "Apple Pay", "wikipedia": "Apple Pay"}], made=[{"name": "Apple", "wikipedia": "Apple Inc."}], explore=[])  # one word is not a subject
+
+
+def test_a_mystery_from_viewers_own_lives_ranks_above_a_distant_one(monkeypatch):
+    """16 Nov 2026: our BlackRock, US debt and BYD lost half their viewers in 90 seconds; Modern MBA's buffets and gyms
+    are things viewers have noticed themselves. The model says how much a subject touches viewers' own lives."""
+    assert "everyday" in topics.PROMPT and "buy, pay for, use or see every day" in topics.PROMPT
+    near = {**GROUPS["subjects"][0], "everyday": 1.0}
+    fake_world(monkeypatch, {"subjects": [near]})
+    high = topics.run("why-here", Niche, now=NOW)["topics"][0]["score"]
+    for f in (runtime.cfg().data_dir / "discovery").glob("groups-*.json"):
+        f.unlink()
+    fake_world(monkeypatch, {"subjects": [{**near, "everyday": 0.0}]})
+    low = topics.run("why-here", Niche, now=NOW)["topics"][0]["score"]
+    assert high > low > 0 and abs(low / high - 0.5) < 0.01

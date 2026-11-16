@@ -46,6 +46,9 @@ For each subject give:
 - fit: 0 to 1, how well it can be told truthfully with maps, charts, public documents and archive pictures, with nobody on camera
 - pull: 0 to 1, how strongly the subject itself makes people click: a famous face or household brand, a country everyone knows,
   one shocking number, a clear before and after, and a story with a shape (a rise and fall, a mystery, a turning point)
+- everyday: 0 to 1, how much the subject touches viewers' own lives: something they buy, pay for, use or see every day
+  (prices, food, shops, rent, cars, phones, jobs, gyms, subscriptions), or a household brand behind it. A distant
+  institution, an abstract policy or a financial firm few people meet scores low.
 - war: is it mainly about a war or armed conflict happening now or in living memory?
 - casualties: is it mainly about deaths or human suffering?
 - partisan: is it about party politics or a political side?
@@ -53,7 +56,7 @@ For each subject give:
 - crime: does it mainly make claims about a crime?
 - advice: is it personal financial advice, telling viewers what to buy, invest in, save or do with their own money?
 
-Return JSON: {{"subjects": [{{"name": "...", "wikipedia": "...", "angle": "...", "titles": ["..."], "fit": 0.8, "pull": 0.7, "war": false, "casualties": false, "partisan": false, "living_person": false, "crime": false, "advice": false}}]}}
+Return JSON: {{"subjects": [{{"name": "...", "wikipedia": "...", "angle": "...", "titles": ["..."], "fit": 0.8, "pull": 0.7, "everyday": 0.6, "war": false, "casualties": false, "partisan": false, "living_person": false, "crime": false, "advice": false}}]}}
 
 Titles:
 {titles}"""
@@ -156,7 +159,7 @@ def _merge(groups: list[dict]) -> list[dict]:
         m["titles"] += [x for x in g.get("titles") or [] if x not in m["titles"]]
         for s in SENSITIVE:
             m[s] = not (m.get(s) is False and g.get(s) is False)
-        for s in ("fit", "pull"):
+        for s in ("fit", "pull", "everyday"):
             m[s] = max(float(m.get(s, 0) or 0), float(g.get(s, 0) or 0))
     return list(out.values())
 
@@ -193,9 +196,12 @@ def _measure(found: dict, census: dict[str, list[dict]], now: datetime) -> dict 
          "broke_out": len({c for c, _ in hits}), "best_ratio": round(max(b["ratio"] for _, b in hits), 1),
          "days_since": (now - max(b["published"] for _, b in hits)).days,
          "crowd": round(len(near) / len(recent), 3) if recent else 0.0, "fit": max(0.0, min(1.0, float(found["fit"]))),
-         "pull": max(0.0, min(1.0, float(found.get("pull", 0.5))))}
+         "pull": max(0.0, min(1.0, float(found.get("pull", 0.5)))), "everyday": max(0.0, min(1.0, float(found.get("everyday", 0.5))))}
     # what the subject is, more than any design, is what wins the click (thumbnail research, Nov 2026)
-    return {**s, "angle": found.get("angle", ""), "score": round(gap(s) * (0.6 + 0.4 * s["pull"]), 3), "why": reason(s)}
+    # and a mystery from viewers' own lives keeps them watching (16 Nov 2026: Modern MBA's buffets and gyms, against our
+    # BlackRock, US debt and BYD, which lost half their viewers in 90 seconds)
+    score = gap(s) * (0.6 + 0.4 * s["pull"]) * (0.5 + 0.5 * s["everyday"])
+    return {**s, "angle": found.get("angle", ""), "score": round(score, 3), "why": reason(s)}
 
 
 def run(slug: str, niche, now: datetime | None = None) -> dict:

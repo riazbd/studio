@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 
 from studio.agency import cycle as agency_cycle
 from studio.core import channel as channels
-from studio.core import jsonio, runtime
+from studio.core import jsonio, runtime, slots
 from studio.core.state import ProductionStore
 from studio.discovery import clone_test, topics
 from studio.learning import retention
@@ -48,6 +48,8 @@ def publish(ch, now: datetime) -> str:
     out at the daily slot, with its thumbnail, captions and playlist; a refusal or a spent quota waits for the next tick."""
     if not ch.auto_publish:
         return "owner"
+    if not slots.allowed(now, ch.publish_days):
+        return "not a publishing day"
     from studio.publishing import approval
     store = ProductionStore(ch)
     films = store.all()
@@ -64,6 +66,35 @@ def publish(ch, now: datetime) -> str:
         return f"waiting: {e}"[:300]
     (ch.data / "publish.json").unlink(missing_ok=True)
     return f"published {ready[0].id}"
+
+
+SHORT_HOUR = 19  # UTC: a film's later Shorts go public one a day, four hours after the films' slot
+
+
+def shorts(ch, now: datetime) -> str:
+    """A published film's later Shorts (production.short) go public one a day, the oldest film's first, so the channel has
+    something new most days between its films."""
+    if not ch.auto_publish:
+        return "owner"
+    store = ProductionStore(ch)
+    films = sorted((p for p in store.all() if p.status == "published"), key=lambda p: (p.steps.get("publish") or {}).get("at", ""))
+    out = [v.get("public_at") for p in films for v in ((p.steps.get("short") or {}).get("videos") or [])[1:]]
+    last = max((datetime.fromisoformat(x) for x in out if x), default=None)
+    if now.hour < SHORT_HOUR or (last and now - last < PUBLISH_GAP):
+        return "not yet"
+    for p in films:
+        step = p.steps.get("short") or {}
+        for v in (step.get("videos") or [])[1:]:
+            if v.get("public_at") or not v.get("video_id"):
+                continue
+            try:
+                youtube.make_public(ch, v["video_id"])
+            except Exception as e:  # noqa: BLE001 - quota or network: the next tick tries again
+                return f"waiting: {e}"[:300]
+            v["public_at"] = now.isoformat(timespec="seconds")
+            store.mark(p, "short", **step)
+            return f"public {v['video_id']}"
+    return "none waiting"
 
 
 def summary(chans, now: datetime) -> bool:
@@ -231,6 +262,9 @@ def run(now: datetime | None = None) -> dict:
         out = publish(ch, now)
         if out.startswith("waiting"):
             print(f"{ch.slug}: {out}")
+        out = shorts(ch, now)
+        if out.startswith("waiting"):
+            print(f"{ch.slug}: short {out}")
     agency(now)
     clone_test.purge(now)
     topics.purge(now)

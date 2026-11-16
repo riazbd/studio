@@ -8,7 +8,7 @@ turning between pillars so the channel never says the same thing twice running. 
 from datetime import datetime, timedelta
 
 from studio.agency import advice
-from studio.core import jsonio
+from studio.core import jsonio, slots
 from studio.core.errors import LLMError
 from studio.providers import llm
 
@@ -48,24 +48,26 @@ def _think(channel, advised: list[dict], films) -> dict:
     return {"pillars": pillars, "series": series, "place": place}
 
 
-def _first_slot(films, now: datetime) -> datetime:
+def _first_slot(films, now: datetime, days: tuple[str, ...] = ()) -> datetime:
     slot = now.replace(hour=PUBLISH_HOUR, minute=0, second=0, microsecond=0)
-    if slot <= now - timedelta(hours=1):
-        slot += timedelta(days=1)
-    return slot + timedelta(days=sum(p.status in WAITING for p in films))  # one film a day, the ones already on the line first
+    if slot <= now - timedelta(hours=1) or not slots.allowed(slot, days):
+        slot = slots.following(slot, days)
+    for _ in range(sum(p.status in WAITING for p in films)):  # one film a slot, the ones already on the line first
+        slot = slots.following(slot, days)
+    return slot
 
 
-def calendar(advised: list[dict], pillars: list[dict], films, now: datetime, place: dict | None = None) -> list[dict]:
+def calendar(advised: list[dict], pillars: list[dict], films, now: datetime, place: dict | None = None, days: tuple[str, ...] = ()) -> list[dict]:
     """The next DAYS slots, each with a subject, turning between pillars while another pillar has a subject left. A
     subject's pillar is the strategist's placing, else the pillar its words match."""
     left = [{**t, "pillar": (place or {}).get(t["name"]) or (t.get("agency") or {}).get("pillar") or advice._pillar(t["name"], pillars)} for t in advised]
-    out, last, slot = [], None, _first_slot(films, now)
+    out, last, slot = [], None, _first_slot(films, now, days)
     while left and len(out) < DAYS:
         pick = next((t for t in left if t["pillar"] != last or not t["pillar"]), left[0])
         left.remove(pick)
         out.append({"at": slot.isoformat(timespec="minutes"), "subject": pick["name"], "pillar": pick["pillar"],
                     "why": "; ".join((pick.get("agency") or {}).get("reasons") or [pick.get("why", "")])[:300]})
-        last, slot = pick["pillar"], slot + timedelta(days=1)
+        last, slot = pick["pillar"], slots.following(slot, days)
     return out
 
 
@@ -75,6 +77,6 @@ def run(channel, advised: list[dict], films, now: datetime) -> dict:
     fresh = kept.get("thought") and now - datetime.fromisoformat(kept["thought"]) < EVERY and kept.get("pillars")
     plan = {"pillars": kept["pillars"], "series": kept.get("series", []), "place": kept.get("place", {})} if fresh else _think(channel, advised, films)
     out = {"at": now.isoformat(timespec="seconds"), "thought": kept["thought"] if fresh else now.isoformat(timespec="seconds"), **plan,
-           "calendar": calendar(advised, plan["pillars"], films, now, plan.get("place"))}
+           "calendar": calendar(advised, plan["pillars"], films, now, plan.get("place"), getattr(channel, "publish_days", ()))}
     jsonio.write(path, out)
     return out
