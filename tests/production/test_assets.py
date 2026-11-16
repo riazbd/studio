@@ -73,7 +73,7 @@ def test_a_map_shot_lights_the_places_countries_and_draws_its_route(store, monke
     monkeypatch.setattr(geo, "sea_route", lambda a, b: [[103.8, 1.3], [4.47, 51.92]])
     got = assets.run(store, p)
     saved = jsonio.read(store.workdir(p) / "shots.json", {})["shots"][0]
-    assert got == {"maps": 1, "photos": 0, "footage": 0, "replaced": 0}
+    assert got == {"maps": 1, "photos": 0, "drawings": 0, "footage": 0, "replaced": 0}
     m = saved["map"]
     assert [c["name"] for c in m["cities"]] == ["Singapore", "Rotterdam"] and len(m["route"]) == 2
     assert sorted(x["lit"] for x in m["shapes"]) == [0, 1, 2] and saved["credit"] == "Map: Natural Earth"

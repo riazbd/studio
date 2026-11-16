@@ -523,6 +523,9 @@ duo(s,e){const W=956,a=box(e,0,0,W,1080),b=box(e,1920-W,0,W,1080),ia=photo(a),ib
     b.style.clipPath=`inset(0 0 0 ${((1-EIN(clamp((t-s.start-.35)/.55)))*100).toFixed(2)}%)`}}}
 };
 if(V4)KINDS.picture=(s,e)=>(FRAMES[s.frame]||FRAMES.full)(s,e);
+// a scene drawn in the channel's one style (16 Nov 2026): never graded, its colours are the style; moved as planned
+KINDS.drawing=(s,e)=>{const img=new Image();img.className='pic';e.appendChild(img);
+  return{imgs:[[img,s.image]],update(t){cover(img,s,t,1920,1080)}}};
 // footage of real activity (visuals v5) is graded with the film's photographs, so a clip never looks borrowed
 const CLIP=KINDS.footage;
 if(V4)KINDS.footage=(s,e)=>{const r=CLIP(s,e);const img=e.querySelector('img.pic');if(img)img.style.filter=GRADE;return r};

@@ -8,7 +8,7 @@ is preferable to hundreds of meaningless visual cards"). Two alike neighbours ar
 import copy
 import math
 
-HOLD = {"picture": 12.0, "footage": 12.0, "portrait": 8.0, "map": 10.0, "document": 9.0, "title": 5.0, "paper": 5.0}
+HOLD = {"picture": 12.0, "drawing": 7.0, "footage": 12.0, "portrait": 8.0, "map": 10.0, "document": 9.0, "title": 5.0, "paper": 5.0}  # a drawing: a new one every 4 to 7 seconds (plan, 16 Nov 2026)
 DRAWN = 8.0  # any other drawn scene, once its parts have arrived
 SETTLE = 3.5  # seconds a drawn scene stays after its last part arrives, to be read
 MOST_HELD = 12.0  # no drawn scene, however late its parts, sits longer than a photograph

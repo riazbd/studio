@@ -185,11 +185,12 @@ def test_the_footage_judge_wants_the_named_subject_itself_not_a_stand_in():
     assert "clearly recognisable" in assets.FOOTAGE_JUDGE and "stand-in" in assets.FOOTAGE_JUDGE
 
 
-def test_the_planner_asks_footage_of_the_films_own_subject_never_a_metaphor():
-    """The monarchs' plan searched "flock of birds migrating" for the butterflies' migration (16 Nov 2026)."""
+def test_the_planner_asks_drawings_of_the_films_own_subject_never_a_symbol():
+    """The monarchs' plan searched "flock of birds migrating" for the butterflies' migration (16 Nov 2026); drawings,
+    which replaced the footage, are asked of the film's own subject too."""
     from studio.production import scenes
-    line = next(x for x in scenes.PROMPT.splitlines() if '"kind":"footage"' in x)
-    assert "never another animal" in line and '"modern" when the words are about today' in line
+    line = next(x for x in scenes.PROMPT.splitlines() if '"kind":"drawing"' in x)
+    assert "the film's own subject" in line and "never text, a chart, a logo or a symbol" in line
 
 
 def test_a_panorama_is_never_mounted_small_it_fills_the_frame_and_the_camera_travels_along_it(store, monkeypatch):

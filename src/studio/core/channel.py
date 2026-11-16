@@ -44,6 +44,7 @@ class Channel:
     niches: tuple[Niche, ...] = ()  # in order of preference; the clone test picks from them
     niche: str = ""  # the niche this channel is built for; the monthly clone test then only watches it (the owner, 8 November 2026)
     audience: str = ""  # who the channel is for, in a sentence: every prompt that decides how a film looks reads it
+    drawing: str = ""  # the channel's one drawn style, in the words every drawing is asked in (providers.drawing); empty: nothing is drawn
 
     @property
     def folder(self) -> Path:
@@ -77,7 +78,8 @@ def _load(path: Path) -> Channel:
                        category=str(p.get("category", "27")), synthetic_media=p.get("synthetic_media", True),
                        auto_publish=p.get("auto", False),
                        niches=tuple(Niche(n["name"], tuple(n["queries"]), n.get("control", False)) for n in d.get("niche", ())),
-                       niche=c.get("niche", ""), audience=" ".join(str(c.get("audience", "")).split()))
+                       niche=c.get("niche", ""), audience=" ".join(str(c.get("audience", "")).split()),
+                       drawing=" ".join(str(d.get("drawing", {}).get("style", "")).split()))
     except KeyError as e:
         raise ChannelError(f"{slug}/channel.toml is missing {e}") from e
     ch = out

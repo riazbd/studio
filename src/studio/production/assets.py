@@ -1,4 +1,5 @@
 """Everything a shot shows, fetched before any frame is drawn. A missing picture changes a shot; it never stops a film."""
+import hashlib
 import io
 import subprocess
 
@@ -7,9 +8,9 @@ import requests
 from PIL import Image
 
 from studio.core import jsonio
-from studio.core.errors import CheckFailed
+from studio.core.errors import CheckFailed, LLMError, QuotaExhausted
 from studio.production import variety
-from studio.providers import commons, earth, geo, llm, pixabay, wikipedia
+from studio.providers import commons, drawing, earth, geo, llm, pixabay, wikipedia
 
 W, H = 1920, 1080
 FIT_W, FIT_H = 1500, 800  # room on screen for places, leaving space for their labels
@@ -335,6 +336,39 @@ def _try_clips(shot: dict, i: int, folder, used: set, look, search: str) -> bool
     return False
 
 
+CLEAN = "No text, no letters, no words, no numbers, no logos."
+DRAW_TRIES = 2
+
+
+def _style(store) -> str:
+    return getattr(getattr(store, "channel", None), "drawing", "") or ""
+
+
+def _drawing(shot: dict, folder, style: str) -> bool:
+    """Draws what the shot shows in the channel's style. The file is named by what was asked, so a film that waited for
+    tomorrow's allowance never draws the same picture twice. Out of allowance: the film waits (the engine retries); a
+    drawing the model will not make, twice, gives its time to its neighbours."""
+    if not style or not shot.get("shows"):
+        return False
+    where = f" Set in {shot['place']}." if shot.get("place") else ""
+    prompt = f"{shot['shows']}.{where} {style}. {CLEAN}"
+    key = hashlib.sha1(prompt.encode()).hexdigest()
+    name = f"drawing_{key[:12]}.png"
+    if not (folder / name).exists():
+        for _ in range(DRAW_TRIES):
+            try:
+                drawing.draw(prompt, folder / name, seed=int(key[:8], 16) % 1_000_000)
+                break
+            except QuotaExhausted:
+                raise
+            except LLMError:
+                continue
+        else:
+            return False
+    shot["image"] = f"assets/{name}"
+    return True
+
+
 LONG_PHOTO = 6.0  # seconds: a photo held longer gets a second photo of its subject for its second half
 
 
@@ -466,7 +500,7 @@ FILL_TRIES = 4  # offers judged for one part of a long hold before the scene on 
 STOCK = 0.12  # share of a film that video may fill: the owner turned down a film of stock footage (9 Nov 2026)
 
 
-def _filler(wd, words: list[dict], folder, used: set, others: list[str]):
+def _filler(wd, words: list[dict], folder, used: set, others: list[str], store=None):
     """What fills the time a lost shot left, from what the film has (scenes.filler), each offer checked as the planner's
     own are: a photograph judged on the words said then, footage fetched and judged on its search. None without the
     film's script: nothing to choose by."""
@@ -478,6 +512,7 @@ def _filler(wd, words: list[dict], folder, used: set, others: list[str]):
     steer = jsonio.read(wd / "direction.json", {}) or {}
     fill = scenes.filler(script, pack, words, seconds, jsonio.read(wd / "pictures.json", []) or [], steer.get("motifs") or [])
     made = [0]
+    style = _style(store)
 
     def judged(a: float, b: float, around: list[dict]) -> dict | None:
         refused = []
@@ -489,6 +524,12 @@ def _filler(wd, words: list[dict], folder, used: set, others: list[str]):
             if got["kind"] == "picture" and said and not _shows_words(wd / got["image"], said, got.get("caption", "")):
                 refused.append({**got, "start": a, "end": b})  # on screen now, as far as the filler knows: not offered again
                 continue
+            if got["kind"] == "drawing":
+                shot = {**got, "start": a, "end": b}
+                if not _drawing(shot, folder, style):
+                    refused.append(shot)
+                    continue
+                return shot
             if got["kind"] == "footage":
                 if sum(x["end"] - x["start"] for x in around if x.get("kind") == "footage" and not x.get("gone")) + b - a > STOCK * seconds:
                     return None  # stock stays rare: the scene on screen carries on
@@ -510,7 +551,8 @@ def run(store, p) -> dict:
         raise CheckFailed("the shot plan is missing")
     folder = wd / "assets"
     folder.mkdir(exist_ok=True)
-    done = {"maps": 0, "photos": 0, "footage": 0, "replaced": 0}
+    done = {"maps": 0, "photos": 0, "drawings": 0, "footage": 0, "replaced": 0}
+    style = _style(store)
     used = {s["clip_id"] for s in plan["shots"] if s.get("clip_id")}
     seen = {s["source_title"] for s in plan["shots"] if s.get("source_title")}
     maps_shown = {}
@@ -540,6 +582,9 @@ def run(store, p) -> dict:
         elif kind == "photo":
             ok = bool(shot.get("image")) or _photo(shot, i, folder)
             done["photos"] += ok
+        elif kind == "drawing":
+            ok = (bool(shot.get("image")) and (wd / shot["image"]).exists()) or _drawing(shot, folder, style)
+            done["drawings"] += ok
         elif kind == "footage":
             ok = bool(shot.get("clip")) or _footage(shot, i, folder, used, others)
             done["footage"] += ok
@@ -563,7 +608,7 @@ def run(store, p) -> dict:
         if not ok and kind == "footage" and _archive(shot, i, folder, seen=seen):
             shot["kind"], ok = "archive", True  # no fitting video: a photograph of the same subject
             done["photos"] += 1
-        if not ok and kind in ("portrait", "picture", "footage"):
+        if not ok and kind in ("portrait", "picture", "drawing", "footage"):
             shot["gone"] = True  # no placeholder: a person icon over a name, or the story's map for a lost photograph, says
             done["replaced"] += 1  # nothing; the scene before carries on (visuals v5, the dollar's dry plan, 15 Nov 2026)
             jsonio.write(wd / "shots.json", plan)
@@ -594,7 +639,7 @@ def run(store, p) -> dict:
             break
         shots = close_gaps(shots)
     plan["shots"] = _second_photos(join_same(shots), folder, seen)
-    fill = _filler(wd, words, folder, used, others)  # the time a lost neighbour left: the film's other pictures, else a second look
+    fill = _filler(wd, words, folder, used, others, store)  # the time a lost neighbour left: the film's other pictures, else a second look
     plan["shots"] = [variety.inside(s) for s in variety._split(plan["shots"], fill)]
     if not plan["shots"]:
         raise CheckFailed("no shot found a picture")

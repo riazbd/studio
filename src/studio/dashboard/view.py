@@ -143,7 +143,7 @@ def detail(name: str, r: dict) -> str:
     if name == "shots" and "shots" in r:
         return f"{bn(g('shots'))}টা দৃশ্য"
     if name == "assets" and "maps" in r:
-        return f"ম্যাপ {bn(g('maps'))}, ছবি {bn(g('photos', 0))}, ফুটেজ {bn(g('footage', 0))}" + (f", {bn(g('replaced'))} বাদ" if g("replaced") else "")
+        return f"ম্যাপ {bn(g('maps'))}, ছবি {bn(g('photos', 0))}, আঁকা {bn(g('drawings', 0))}, ফুটেজ {bn(g('footage', 0))}" + (f", {bn(g('replaced'))} বাদ" if g("replaced") else "")
     if name == "render" and "chunks" in r:
         return f"{bn(g('chunks'))} অংশ"
     if name == "check" and "lufs" in r:
@@ -163,7 +163,7 @@ def progress(name: str, wd) -> tuple[int, int] | None:
         done = sum(1 for f in (wd / "render").glob("*.mp4") if not f.name.endswith(".part.mp4")) if (wd / "render").is_dir() else 0
         return min(done, total), total
     if name == "assets":
-        need = [s for s in plan["shots"] if s["kind"] in ("map", "photo", "footage")]
+        need = [s for s in plan["shots"] if s["kind"] in ("map", "photo", "drawing", "footage")]
         return len([s for s in need if s.get("gone") or s.get("plate") or s.get("image") or s.get("clip")]), len(need)
     return None
 

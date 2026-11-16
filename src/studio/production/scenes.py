@@ -24,7 +24,7 @@ MODELS = ("gemini-3.6-flash", "gemini-3.8-flash", "gemini-3.5-flash-lite")  # 3.
 TRIES = 1  # each minute asked once, and code builds the plan to the rules: re-asks cost quota and never converged (11 Nov 2026)
 OVERLAYS = ("label", "chart", "counter", "headline")
 MIN_STATE, LONG_STATE, MAX_GAP = 2.5, 5.0, 4.0  # the pilots changed 7.7 and 10.5 times a minute; the measured channels 13-15
-PICTURED = ("picture", "archive", "footage", "photo")  # photographs and clips: never given spoken labels
+PICTURED = ("picture", "archive", "drawing", "footage", "photo")  # photographs and clips: never given spoken labels
 PHOTOS = ("portrait",)  # a long portrait is cut in two for a second photograph of the person; the film's own photograph
 # has no second one, and its halves were jump cuts to itself (15 Nov 2026): variety cuts it with another of the film's photographs
 MAX_LABEL = 40
@@ -35,10 +35,12 @@ MONTH = re.compile(r"^(January|February|March|April|May|June|July|August|Septemb
 YEAR = re.compile(r"(1[5-9]|20)\d\d")
 UNIT = re.compile(r"^(days?|weeks?|months?|years?|hours?|minutes?|times|people|banks|countries|companies)$", re.I)
 
-PROMPT = """You are the film editor of {channel}, a documentary YouTube channel. What is on screen proves what the voice
-says. A photograph of the real thing beats a drawing of it: use the film's own photographs often, each once, and the
-faces of the people the narration names. Draw only what a photograph cannot show: a number, a place on a map, a date,
-two sides compared, the source's own words. Never decorate: every scene shows something the narrator is saying.
+PROMPT = """You are the film editor of {channel}, a documentary YouTube channel drawn in one illustrated style. What is on
+screen shows what the voice says. The people the narration names appear as their faces, and the film's own photographs
+show the real thing, each once. Everything else the viewer should see, the ordinary people, places, objects and moments
+the story is about, is a drawing: the drawings are most of the film. A number, a place on a map, a date, two sides
+compared or the source's own words is a chart, map, timeline or document. Never decorate: every scene shows something
+the narrator is saying.
 Think in scenes, not sentences. A scene lasts as long as it has something to show: one photograph may carry two or
 three sentences while the narrator explains what is in it, and a chart holds while it is drawn. Cut when the story
 moves to something new to see, never to fill time; a few strong scenes beat many cards. Every number, date and name
@@ -50,7 +52,7 @@ same kind twice in a row. Each beat has:
 - "scene", one of:
   {{"kind":"portrait","entity":"full name of a person the narration names"}}
   {{"kind":"map","places":["places the story is about"],"route":["from","to"]}}  (only where geography matters: a route, a border, a place the viewer may not know; never the country the whole story is about; each place once; route optional)
-{picture_line}  {{"kind":"footage","search":"2 to 6 plain words of what the clip shows","place":"where"}}  (real activity in motion the narration describes: a port loading ships, a factory line, a trading floor, animals moving; never for an idea, a feeling or a number; the search names the film's own subject, never another animal or thing as a metaphor for it, and says "modern" when the words are about today; a clip is shown only if a model sees the search in it)
+{picture_line}  {{"kind":"drawing","shows":"one concrete scene in plain words: who or what, doing what, where","move":"push|pull|left|right|rise"}}  (the film's main picture: the people, places, objects and moments the narration describes, from the film's own subject, ordinary people in everyday life included; one moment a viewer could see, never text, a chart, a logo or a symbol; a real person the narration names is a portrait, never a drawing; under 160 characters)
   {{"kind":"counter","number":"$24 billion","label":"what it counts","fact":"E2","on":"the exact words saying the number"}}
   {{"kind":"bars","title":"the finding, e.g. Rates jumped in a day","unit":"%","bars":[{{"label":"Morning","value":10,"fact":"E1","on":"exact words saying it"}}]}}  (2 to 5 bars)
   {{"kind":"ranking","title":"...","unit":"...","items":[{{"label":"...","value":0,"fact":"E1","on":"exact words naming it"}}]}}  (3 to 6 items, biggest first)
@@ -659,7 +661,7 @@ def judged(planned: list[dict], pack: list[dict], script: dict, folder=None) -> 
     return out, [text for key, text in items if key in bad]
 
 
-MOTIF_FILLS = 3  # holds one of the director's motifs fills at most, as footage of it
+MOTIF_FILLS = 3  # holds one of the director's motifs fills at most, as a drawing of it
 SHOWN_MOST = 4  # times one photograph is on screen in a film at most, its first showing and three returns
 AWAY = 30.0  # seconds a photograph stays off screen before it may return to fill a hold
 FILL_WORD = 4  # letters at least, for a caption's word to name what is said ("the", "of" name nothing)
@@ -723,8 +725,10 @@ def filler(script: dict, pack: list[dict], words: list[dict], seconds: float, ph
             last[x.get("picture")] = x
         seen = Counter(x.get("picture") for x in around if x.get("kind") == "picture")
         free = [p for p in photos if p["id"] not in recent and seen[p["id"]] < SHOWN_MOST]
-        if not free:
-            return _motif(a, b, around, heard)
+        if not any(p["id"] not in shown for p in free):  # a drawing before a photograph comes back (16 Nov 2026)
+            drawn = _motif(a, b, around, heard, span)
+            if drawn or not free:
+                return drawn
         far = lambda p: min((abs(x["start"] - a) for x in around if x.get("kind") == "picture" and x.get("picture") == p["id"]), default=math.inf)  # noqa: E731
         pic = max(free, key=lambda p: (p["id"] not in shown, len(set(_tokens(p["caption"])) & heard), far(p)))
         before = (last.get(pic["id"]) or {}).get("move")
@@ -732,16 +736,22 @@ def filler(script: dict, pack: list[dict], words: list[dict], seconds: float, ph
         return {"kind": "picture", "picture": pic["id"], **{k: pic[k] for k in ("image", "credit", "source_title", "caption") if k in pic},
                 "frame": "inset" if pic.get("object") else "full", "move": move, **({"again": True} if pic["id"] in shown else {})}
 
-    def _motif(a: float, b: float, around: list[dict], heard: set) -> dict | None:
-        """Footage of one of the director's motifs, the one the narration names then if any: the film's own subjects,
-        judged against their search before use (assets). Each at most MOTIF_FILLS times, never one on screen just now."""
-        filled = Counter(x.get("search") for x in around if x.get("kind") == "footage")
-        near = {x.get("search") for x in around if x.get("kind") == "footage" and max(0.0, x["start"] - b, a - x["end"]) < AWAY}
-        left = [m for m in motifs if filled[m] < MOTIF_FILLS and m not in near]
-        if not left:
-            return None  # nothing real to show: the scene on screen carries on; no card is made up (visuals v5)
-        m = max(left, key=lambda m: (len(set(_tokens(m)) & heard), -filled[m]))
-        return {"kind": "footage", "search": m, "place": ""}
+    def _motif(a: float, b: float, around: list[dict], heard: set, span: list[int]) -> dict | None:
+        """A drawing of one of the director's motifs, the one the narration names then if any, each at most MOTIF_FILLS
+        times and never one on screen just now; with none left, a drawing of the words said then, each once. Stock footage
+        of the motifs filled this until the owner turned the stitched-together films down (16 Nov 2026)."""
+        drawn = Counter(x.get("shows") for x in around if x.get("kind") == "drawing")
+        near = {x.get("shows") for x in around if x.get("kind") == "drawing" and max(0.0, x["start"] - b, a - x["end"]) < AWAY}
+        move = kinds.MOVES[int(a) % len(kinds.MOVES)]
+        left = [m for m in motifs if drawn[m] < MOTIF_FILLS and m not in near]
+        if left:
+            m = max(left, key=lambda m: (len(set(_tokens(m)) & heard), -drawn[m]))
+            return {"kind": "drawing", "shows": m, "move": move}
+        for i in span:
+            said = kinds._short(sentences[i]["text"], kinds.SHOWS)
+            if said and not drawn[said]:
+                return {"kind": "drawing", "shows": said, "move": move}
+        return None  # nothing left to show: the scene on screen carries on; no card is made up (visuals v5)
 
     return fill
 

@@ -9,17 +9,18 @@ import re
 from studio.production import icons
 from studio.production.shots import _backed, _fact_id
 
-KINDS = ("map", "portrait", "picture", "footage", "counter", "bars", "line", "versus", "timeline", "flow", "document", "icons", "title", "ranking")
-PLANNED = tuple(k for k in KINDS if k != "icons")  # what a new plan may ask for (visuals v4); old plans still draw icons
+KINDS = ("map", "portrait", "picture", "drawing", "footage", "counter", "bars", "line", "versus", "timeline", "flow", "document", "icons", "title", "ranking")
+PLANNED = tuple(k for k in KINDS if k not in ("icons", "footage"))  # what a new plan may ask for; old plans still draw icons and footage (stock left 16 Nov 2026)
 ACTIONS = ("sell", "buy", "lend", "borrow", "pay", "owe", "attack", "defend", "move", "compete", "agree")
 TITLE, NAME, NOTE, LABEL, UNIT, TEXT, DATE = 60, 30, 40, 20, 12, 50, 24
 QUESTION = 90  # characters of a chapter title or question
 NUMBER = 20  # characters of a number shown large: a 30-character one did not fit a counter at its smallest size
-DRAWN = tuple(k for k in KINDS if k not in ("map", "portrait", "picture", "footage"))  # scenes that draw their own words: nothing is laid over them
+DRAWN = tuple(k for k in KINDS if k not in ("map", "portrait", "picture", "drawing", "footage"))  # scenes that draw their own words: nothing is laid over them
 FRAMES = ("full", "inset", "split", "duo")  # how a photograph stands in the frame (visuals v4, 15 Nov 2026)
 MOVES = ("push", "pull", "left", "right", "rise")  # the camera on it, chosen for what the picture shows
 WINDOW = 60  # characters of a document shown either side of its marked words
 SEARCH = 60  # characters of a footage search: 2 to 6 plain words of what the clip shows
+SHOWS = 160  # characters of what a drawing shows: one concrete scene in plain words
 
 
 def number(text: str) -> tuple[float | None, str]:
@@ -133,6 +134,10 @@ def scene(raw, pack: list[dict], sentence: str, said: str, place: str, pictures:
     if not isinstance(raw, dict):
         return None
     kind = raw.get("kind")
+    if kind == "drawing":  # the channel's drawn style (16 Nov 2026): what the scene shows; assets draws it
+        shows = _short(raw.get("shows"), SHOWS)
+        move = raw.get("move") if raw.get("move") in MOVES else "push"
+        return {"kind": "drawing", "shows": shows, "move": move, "place": place} if shows else None
     if kind == "footage":  # real activity in motion (visuals v5); assets finds a clip a model judges on subject, or drops it
         search = _short(raw.get("search"), SEARCH)
         return {"kind": "footage", "search": search, "place": _short(raw.get("place"), NAME) or place} if search else None

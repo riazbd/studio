@@ -385,13 +385,17 @@ def test_never_a_document_within_fifteen_seconds_of_another():
 
 
 NEAR_DOC = [{"kind": "document", "start": 10, "end": 14}]  # a document too near for another: photos and documents used up
+DRAWN_ALL = [{"kind": "drawing", "shows": x["text"], "start": 900.0, "end": 904.0} for c in SCRIPT["chapters"] for x in c["sentences"]]  # every sentence drawn already
 
 
-def test_with_no_photo_or_unshown_source_left_nothing_is_made_up_to_fill_the_hold():
+def test_with_no_photo_or_unshown_source_left_a_hold_is_drawn_never_a_card_made_up():
     """Name cards ("Kenneth Rogoff") and number cards ("$25 GOLD COINS") made to fill a hold read as a slideshow of words
-    (the dollar's dry plan, 15 Nov 2026): with nothing real to show, the scene on screen carries on."""
+    (the dollar's dry plan, 15 Nov 2026). Since 16 Nov a hold is drawn from the words said then, each sentence once;
+    with every one drawn, the scene on screen carries on."""
     fill = scenes.filler(SCRIPT, PACK, WORDS, SECONDS, [])
-    assert all(fill(a, a + 1.5, NEAR_DOC) is None for a in [x * 0.5 for x in range(int(SECONDS * 2) - 2)])
+    got = [fill(a, a + 1.5, NEAR_DOC) for a in [x * 0.5 for x in range(int(SECONDS * 2) - 2)]]
+    assert all(g is None or g["kind"] == "drawing" for g in got) and any(got)
+    assert all(fill(a, a + 1.5, NEAR_DOC + DRAWN_ALL) is None for a in [x * 0.5 for x in range(int(SECONDS * 2) - 2)])
 
 
 def test_a_source_already_shown_in_the_film_is_never_offered_again():
@@ -602,19 +606,19 @@ def test_with_no_photograph_of_what_is_said_another_of_the_films_photographs_fil
 
 
 def test_a_photograph_shown_long_before_comes_back_rather_than_a_screen_frozen_for_a_minute():
-    shown = NEAR_DOC + [{"kind": "picture", "picture": "P2", "move": "push", "start": 60, "end": 64}]
+    shown = NEAR_DOC + DRAWN_ALL + [{"kind": "picture", "picture": "P2", "move": "push", "start": 60, "end": 64}]
     got = scenes.filler(SCRIPT, PACK, WORDS, SECONDS, [TOKYO])(0.0, 4.0, shown)
     assert got["kind"] == "picture" and got["picture"] == "P2" and got["move"] != "push"
 
 
 def test_never_a_photograph_that_was_on_screen_moments_before():
-    shown = NEAR_DOC + [{"kind": "picture", "picture": "P2", "start": 6, "end": 9}]
+    shown = NEAR_DOC + DRAWN_ALL + [{"kind": "picture", "picture": "P2", "start": 6, "end": 9}]
     assert scenes.filler(SCRIPT, PACK, WORDS, SECONDS, [TOKYO])(0.0, 4.0, shown) is None
 
 
 def test_a_photograph_returns_at_most_three_times_so_a_film_is_never_a_carousel_of_a_dozen_pictures():
     """Replayed with returns unbounded, the dollar's fourth plan showed one photograph eleven times (15 Nov 2026)."""
-    shown = NEAR_DOC + [{"kind": "picture", "picture": "P2", "start": 60.0 * k, "end": 60.0 * k + 4} for k in range(1, 1 + scenes.SHOWN_MOST)]
+    shown = NEAR_DOC + DRAWN_ALL + [{"kind": "picture", "picture": "P2", "start": 60.0 * k, "end": 60.0 * k + 4} for k in range(1, 1 + scenes.SHOWN_MOST)]
     assert scenes.filler(SCRIPT, PACK, WORDS, SECONDS, [TOKYO])(0.0, 4.0, shown) is None
 
 
@@ -626,19 +630,20 @@ def test_a_long_photograph_of_the_film_is_never_halved_into_a_run_of_itself():
     assert sum(1 for s in got if s.get("picture") == "P1") == 1
 
 
-def test_with_every_photograph_used_up_a_hold_is_cut_with_footage_of_the_directors_motif_heard_then():
+def test_with_every_photograph_used_up_a_hold_is_cut_with_a_drawing_of_the_directors_motif_heard_then():
     """The Panama Canal's plan held a document 47 s and the monarchs' one 28 s: fifteen and eleven photographs had each been
     shown their four times, and the filler had nothing left (16 Nov 2026). The director's motifs are the film's own
-    subjects; the footage is judged against its search before it is used (assets._try_clips)."""
+    subjects. Footage of them filled holds until the owner turned stock down again; now they are drawn (16 Nov 2026)."""
     used = NEAR_DOC + [{"kind": "picture", "picture": "P2", "start": 60.0 * k, "end": 60.0 * k + 4} for k in range(1, 1 + scenes.SHOWN_MOST)]
     fill = scenes.filler(SCRIPT, PACK, WORDS, SECONDS, [TOKYO], motifs=["Tokyo skyline at night", "Bank of England building"])
     got = fill(0.0, 4.0, used)
-    assert got["kind"] == "footage" and got["search"] in ("Tokyo skyline at night", "Bank of England building")
+    assert got["kind"] == "drawing" and got["shows"] in ("Tokyo skyline at night", "Bank of England building")
 
 
 def test_a_motif_fills_a_hold_at_most_three_times():
-    used = NEAR_DOC + [{"kind": "footage", "search": "Bank of England building", "start": 100.0 * k, "end": 100.0 * k + 4} for k in range(1, 1 + scenes.MOTIF_FILLS)]
-    assert scenes.filler(SCRIPT, PACK, WORDS, SECONDS, [], motifs=["Bank of England building"])(0.0, 4.0, used) is None
+    used = NEAR_DOC + [{"kind": "drawing", "shows": "Bank of England building", "start": 100.0 * k, "end": 100.0 * k + 4} for k in range(1, 1 + scenes.MOTIF_FILLS)]
+    got = scenes.filler(SCRIPT, PACK, WORDS, SECONDS, [], motifs=["Bank of England building"])(0.0, 4.0, used)
+    assert got is None or got["shows"] != "Bank of England building"
 
 
 def test_a_number_written_another_way_is_still_counted_once():

@@ -81,7 +81,7 @@ def test_footage_is_a_search_for_real_activity_and_the_old_kinds_are_gone():
     assert scene({"kind": "footage", "search": ""}) is None and scene({"kind": "footage", "search": "x" * 90}) is None
     assert scene({"kind": "archive", "entity": "Bank of England", "search": "Bank of England", "place": "London"}) is None
     assert scene({"kind": "photo", "search": "x"}) is None
-    assert "footage" in kinds.PLANNED and "footage" not in kinds.DRAWN
+    assert "footage" not in kinds.PLANNED and "footage" not in kinds.DRAWN  # old plans still draw it; new ones draw instead (16 Nov 2026)
 
 
 def test_a_map_and_a_portrait_keep_their_v2_shape():

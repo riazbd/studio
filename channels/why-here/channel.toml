@@ -18,6 +18,11 @@ models = ["gemini-3.8-flash-tts"]  # no lesser voice model as a fallback: the vo
 # common cause of the voice drifting (research, 9 Nov 2026). Measured on 9 Nov: 179 words a minute, inside the band.
 style = "warm documentary storyteller, calm unhurried pace"  # "brisk" sounded hurried to the owner (14 Nov 2026)
 
+[drawing]
+# The owner chose style 2, ink and watercolour, on 16 Nov 2026 from four drawn the same two scenes (scripts/style_sheets.py).
+# Unlabelled goods: the style sheet's packets and signs carried made-up letters.
+style = "hand-drawn ink line illustration with a loose watercolour wash, magazine cartoon style, cream paper texture, muted navy and amber washes, simple expressive faces, plain unlabelled packaging and blank signs"
+
 [publish]
 category = "27"  # Education
 auto = true  # the owner, 14 Nov 2026: "I do not want to publish either." A ready film goes public at the daily slot

@@ -1,3 +1,4 @@
+import pytest
 """A photograph is placed only on words it shows (16 Nov 2026): the canal's sample showed an old steamship for a modern
 gas tanker and a 1903 cartoon for workers' deaths. Each placed photograph is judged against the words said over it."""
 from conftest import TOPIC
@@ -144,15 +145,17 @@ def test_a_photograph_never_returns_before_it_has_been_away_long_enough(store, m
     assert got == [("P1", 0), ("P2", 12), ("P1", 8 + scenes.AWAY + 20)]
 
 
-def test_footage_fills_a_hold_only_while_stock_stays_rare(store, monkeypatch):
+def test_a_hold_is_filled_with_drawings_of_the_directors_motifs_never_stock(store, monkeypatch):
     """The dollar's plan, its holds filled with the director's motifs, was a quarter stock video (16 Nov 2026), the look
-    the owner turned down in the first film (9 Nov): footage fills only while the film's footage stays under STOCK."""
+    the owner turned down in the first film (9 Nov). The motifs are drawn in the channel's style instead."""
+    from pathlib import Path
     from studio.production import scenes
     from studio.providers import commons, wikipedia
     monkeypatch.setattr(commons, "find_all", lambda search, portrait=False: [])
     monkeypatch.setattr(wikipedia, "lead_images", lambda title: [])
-    fetched = []
-    monkeypatch.setattr(assets, "_footage", lambda shot, i, folder, used, others=(): fetched.append(shot["search"]) or shot.update(clip="c.mp4") or True)
+    monkeypatch.setattr(assets, "_footage", lambda *a, **k: pytest.fail("stock fetched"))
+    monkeypatch.setattr(assets, "_style", lambda store: "ink and watercolour")
+    monkeypatch.setattr(assets.drawing, "draw", lambda prompt, out, **k: Path(out).write_bytes(b"png") and 157)
     words = [{"word": w, "start": i * 1.0, "end": i * 1.0 + 0.9} for i, w in enumerate(["vault"] * 100)]
     shots = [{"kind": "document", "fact": "E1", "quote": "q", "source": "s", "start": 0, "end": 100, "overlays": []}]
     p, wd = _film(store, shots, words)
@@ -165,5 +168,5 @@ def test_footage_fills_a_hold_only_while_stock_stays_rare(store, monkeypatch):
     monkeypatch.setattr(scenes, "AWAY", 0.0)
     assets.run(store, p)
     got = jsonio.read(wd / "shots.json", {})["shots"]
-    stock = sum(s["end"] - s["start"] for s in got if s["kind"] == "footage")
-    assert 0 < stock <= assets.STOCK * 100 + 1e-6
+    assert not any(s["kind"] == "footage" for s in got)
+    assert sum(s["end"] - s["start"] for s in got if s["kind"] == "drawing") > 0
