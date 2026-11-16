@@ -161,3 +161,12 @@ def test_the_agency_page_shows_the_calendar_the_market_the_experiments_and_the_b
     assert "Japanese yen carry trade" in text and "Money systems" in text and "Currencies under pressure" in text
     assert "why is the dollar falling" in text and "৩০০" in text
     assert "অনুমোদন" in text and "budgeting apps" in text and "এখনো নয়" in text
+
+
+def test_a_film_on_youtube_only_is_linked_from_the_dashboard(store):
+    """No film on the server and none in Drive (the owner, 16 Nov 2026): the dashboard links its YouTube upload."""
+    from studio.dashboard import view
+    from conftest import TOPIC
+    p = store.create("a-film", TOPIC, "T")
+    store.mark(p, "upload", video_id="LONG1abc", at="2026-11-16T00:00:00+00:00", extras={})
+    assert "https://youtu.be/LONG1abc" in view._approval(store, p)

@@ -226,6 +226,9 @@ def _approval(store, p) -> str:
         player = f'<video controls preload="metadata"{poster} src="v/{key}/final.mp4"></video>'
     elif re.fullmatch(r"[A-Za-z0-9_-]{5,}", kept):  # the film went to the owner's Drive; it plays from there
         player = f'<iframe class="drive" src="https://drive.google.com/file/d/{kept}/preview" allow="autoplay; fullscreen" allowfullscreen></iframe>'
+    elif re.fullmatch(r"[A-Za-z0-9_-]{5,}", str((p.steps.get("upload") or {}).get("video_id") or "")):  # YouTube is its only home
+        vid = p.steps["upload"]["video_id"]
+        player = f'<div class="novideo"><a href="https://youtu.be/{vid}" target="_blank" rel="noopener">YouTube-এ দেখুন</a></div>'
     else:
         player = '<div class="novideo">ভিডিও ফাইল এই সার্ভারে নেই</div>'
     error = f'<p class="alert">{esc(p.note)}</p>' if p.note else ""

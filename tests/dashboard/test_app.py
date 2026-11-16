@@ -228,12 +228,13 @@ def test_two_channels_show_side_by_side_and_keep_their_videos_apart(site):
     assert _call(f"{url}/studio/v/other-channel/{v.id}/final.mp4")[0] == 200
 
 
-def test_a_waiting_video_with_no_file_says_so(site):
+def test_a_waiting_video_with_no_file_links_its_youtube_upload(site):
+    """No copy in Drive since 16 Nov 2026: a film that left the server is watched on YouTube."""
     store, url = site
     p = _ready(store)
     (store.workdir(p) / "final.mp4").unlink()
     text = _call(url + "/studio/")[1].decode()
-    assert "<video" not in text and "নেই" in text
+    assert "<video controls" not in text and "youtu.be/" in text
 
 
 def test_a_film_kept_in_drive_plays_from_drive_in_the_dashboard(site):
