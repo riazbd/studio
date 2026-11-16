@@ -2,7 +2,7 @@
 frame of their own, far enough back that the place reads; a standing wise host who answers, a guest who asks, and some
 episodes a person from history. Two host candidates, so the owner picks the face of the channel:
 
-    python scripts/episode_sheet.py <out dir>
+    python scripts/episode_sheet.py <out dir> [--kaggle]
 """
 import sys
 from pathlib import Path
@@ -29,14 +29,21 @@ FRAMES = {
 SEED = 1116
 
 
-def main(out: Path) -> None:
+def main(out: Path, on_kaggle: bool = False) -> None:
+    """on_kaggle: drawn on Kaggle's free GPU with the same model (scripts/kaggle_draw.py), when Cloudflare's free neurons
+    for the day are gone (the owner, 16 Nov 2026: Kaggle, not Modal)."""
     out.mkdir(parents=True, exist_ok=True)
     spent = 0
-    for name, who in FRAMES.items():
-        path = out / f"soft_{name.replace(' ', '_')}.png"
-        if not path.exists():
-            spent += drawing.draw(f"{SHOT}: {who}, {PLACE}. {STYLE}", path, width=W, height=H, seed=SEED)
-            print(name, "drawn", flush=True)
+    missing = {name: who for name, who in FRAMES.items() if not (out / f"soft_{name.replace(' ', '_')}.png").exists()}
+    if on_kaggle and missing:
+        import kaggle_draw
+        asks = [{"name": f"soft_{name.replace(' ', '_')}", "prompt": f"{SHOT}: {who}, {PLACE}. {STYLE}", "width": W, "height": H, "seed": SEED}
+                for name, who in missing.items()]
+        kaggle_draw.draw(asks, out)
+        missing = {}
+    for name, who in missing.items():
+        spent += drawing.draw(f"{SHOT}: {who}, {PLACE}. {STYLE}", out / f"soft_{name.replace(' ', '_')}.png", width=W, height=H, seed=SEED)
+        print(name, "drawn", flush=True)
     sheet(out)
     print("neurons", spent)
 
@@ -57,4 +64,4 @@ def sheet(out: Path) -> None:
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    main(Path(sys.argv[1]), on_kaggle="--kaggle" in sys.argv)
