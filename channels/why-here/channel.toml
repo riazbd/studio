@@ -25,7 +25,9 @@ style = "hand-drawn ink line illustration with a loose watercolour wash, magazin
 
 [publish]
 category = "27"  # Education
-auto = true  # the owner, 14 Nov 2026: "I do not want to publish either." A ready film goes public at the slot
+# Held on 17 Nov 2026 (the owner: "atkao"): the films made so far are still slideshows in the old look. Nothing goes
+# public by itself until the new look is built; ready films wait as private uploads. Was true since 14 Nov.
+auto = false
 days = ["mon", "wed", "fri"]  # three films a week (the owner, 16 Nov 2026), in place of one a day
 synthetic_media = false  # real data and photographs; YouTube asks for this label on realistic altered footage or people, not a narration voice
 
