@@ -4,7 +4,9 @@ name = "Mintmaark"
 youtube_id = "UCdfXWMa4en8joM-on1SIs5g"
 format = "explainer"
 language = "en"
-active = true  # back on 11 Nov 2026: the infographic line makes its own films; a fault is made again, never passed
+# Off for good on 18 Nov 2026 (the owner: "shob off rakhte bolsilam ... oi videogula die ami ki korbo?"): the
+# economics explainer line is abandoned for a survival-story channel. A deploy restarts the services; this keeps them idle.
+active = false
 google_client = "studio"
 niche = "economics and business explainers"  # fixed: the channel is built for it; the monthly test only watches
 audience = "curious adults who want to understand how companies, money and countries really work"
