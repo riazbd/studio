@@ -35,7 +35,12 @@ LOOKS = {
 }
 SEEDS = (31, 32, 33)
 NOT = "pop, pop vocals, r&b, lo-fi, drums, beat, percussion, upbeat, happy, rap, modern pop singer, electronic"
-SAMPLES = {f"{n}_{s}": (cap, AH, s, bpm, key) for n, (cap, bpm, key) in LOOKS.items() for s in SEEDS}
+# Round 3, 17 Nov 2026: the owner liked a_medieval_lament_31 ("3 bhalo laglo, etar moto aro banao"). More of the same
+# look in four keys, long enough for a whole reel, so one reel's music is not the next's.
+CHOSEN = LOOKS["a_medieval_lament"][0]
+SECONDS = 70
+SAMPLES = {f"lament_{key.split()[0]}_{s}": (CHOSEN, AH, s, bpm, key)
+           for key, bpm in (("C minor", 62), ("D minor", 60), ("A minor", 58), ("E minor", 64)) for s in (41, 42, 43)}
 
 GEN = r'''
 import inspect, json, sys
