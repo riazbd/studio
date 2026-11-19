@@ -111,6 +111,16 @@ try:
 finally:
     gem.MAX_5XX = old_max
 
+# 6b. a 5xx key gives up to the other key's daily reset instead of burning the step
+reset(KEYS[:2])
+old_max = gem.MAX_5XX
+gem.MAX_5XX = 0
+try:
+    fake_urlopen(http_error(429, DAILY), http_error(503, "{}"))
+    expect("5xx + daily -> QuotaWait", lambda: gem._call("m", {}), gem.QuotaWait)
+finally:
+    gem.MAX_5XX = old_max
+
 # 7. a spent time budget ends the call
 reset()
 gem.set_deadline(-1)

@@ -16,7 +16,7 @@ from .config import TEXT_MODEL, TTS_MODEL, VOICE, env
 
 URL = "https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent"
 LONG_WAIT = 20 * 60          # a rest longer than this ends the kernel's session instead of idling it
-MAX_5XX = 12                 # 5xx/network failures in one call before the model is called unavailable
+MAX_5XX = 4                  # 5xx/network failures in one call before giving up (or waiting for the daily reset)
 
 
 class QuotaWait(Exception):
@@ -74,6 +74,11 @@ def _classify_429(text):
     if re.search(r"per day|PerDay|RequestsPerDay", text, re.I):
         return "daily"
     return "minute"
+
+
+def _daily_ready(model, now):
+    """The earliest daily reset, if a key is resting that long."""
+    return min((t for (k, m), t in _rest.items() if m == model and t - now > LONG_WAIT), default=None)
 
 
 def pacific_midnight(now=None):
@@ -149,6 +154,9 @@ def _call(model, body, timeout=600):
             if e.code in (500, 502, 503, 504):
                 tries_5xx += 1
                 if tries_5xx > MAX_5XX:
+                    ready = _daily_ready(model, now)
+                    if ready:                            # the other key is only waiting for its daily reset
+                        raise QuotaWait(ready, model)
                     raise RuntimeError(f"Gemini {model} is unavailable (HTTP {e.code} after {MAX_5XX} tries): {text[:300]}")
                 wait = min(15 * tries_5xx, 180)
                 _rest[(k, model)] = now + wait
@@ -159,6 +167,9 @@ def _call(model, body, timeout=600):
         except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
             tries_5xx += 1
             if tries_5xx > MAX_5XX:
+                ready = _daily_ready(model, now)
+                if ready:
+                    raise QuotaWait(ready, model)
                 raise
             wait = min(15 * tries_5xx, 180)
             _rest[(k, model)] = now + wait
