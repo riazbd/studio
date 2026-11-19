@@ -1,0 +1,22 @@
+{
+ "voice": "Sulafat",
+ "persona": "You are a warm, gentle storyteller telling a quiet true-feeling story to one listener late at night. Never theatrical, never announcer-like: intimate, human, with natural breaths.",
+ "lines": [
+  {"text": "The rain started just after four.",
+   "how": "calm and unhurried, painting a picture, a soft breath before speaking", "pause": 0.9},
+  {"text": "Mira made two cups of tea. She did that sometimes, without thinking. Then she looked at the second cup for a long moment, and put it back.",
+   "how": "plain and gentle at first; on 'and put it back' slow down and soften, a small catch in the voice", "pause": 1.6},
+  {"text": "It had been her mother's cup. The blue one, with the chipped handle her mother always said she would fix, and never did.",
+   "how": "remembering fondly, a faint smile in the voice, slower, tender", "pause": 1.2},
+  {"text": "Her mother used to sit right here, by this window, and say that rain was just the sky remembering something.",
+   "how": "softer, almost a whisper, as if the memory might break if spoken too loudly", "pause": 1.4},
+  {"text": "Mira never asked what it was remembering. She thought there would be time.",
+   "how": "quiet ache; the last sentence slow, holding back tears, letting the words land", "pause": 2.0},
+  {"text": "The old cat climbed into her lap, warm and heavy, the way it used to climb into her mother's.",
+   "how": "a little lighter, comforted, the warmth returning to the voice", "pause": 1.0},
+  {"text": "And outside, the rain kept falling, soft and patient, as if it had all the time in the world.",
+   "how": "slow and soothing, like a lullaby", "pause": 1.3},
+  {"text": "Tonight, for the first time, Mira thought she knew what the sky was remembering.",
+   "how": "very gentle, a quiet hopeful smile, the final words almost whispered, ending in peace", "pause": 1.5}
+ ]
+}

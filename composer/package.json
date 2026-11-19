@@ -1,0 +1,19 @@
+{
+  "name": "cozy-composer",
+  "private": true,
+  "scripts": {
+    "render": "remotion render src/index.ts Story out/video.mp4 --props=props.json",
+    "studio": "remotion studio src/index.ts"
+  },
+  "dependencies": {
+    "@remotion/cli": "^4.0.545",
+    "@remotion/media-utils": "^4.0.545",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "remotion": "^4.0.545"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.0",
+    "typescript": "^7.0.2"
+  }
+}

@@ -1,0 +1,230 @@
+"""The last step of an episode, on a Kaggle CPU machine (no time limit worth worrying about, no GPU quota):
+  1. Gemini watches every finished shot for anything fake (the owner is told what it found);
+  2. the sound: narration + each shot's real recorded ambience (mixed by its physics) + music that steps back under
+     the voice, mastered to -14 LUFS;
+  3. Remotion renders the film (crossfades, title, captions on exact sentence timings);
+  4. the film goes to Drive and to YouTube (unlisted, with captions and thumbnail); bulky leftovers are cleared."""
+import glob
+import json
+import os
+import random
+import shutil
+import subprocess
+import sys
+
+import numpy as np
+
+from . import drive, gem, tg, youtube
+from .config import ROOT
+
+sys.path.insert(0, str(ROOT / "spike"))
+XF = 1.0
+FPS = 30
+
+
+def assets():
+    import tarfile, zipfile
+    for a in glob.glob("/kaggle/input/**/*.tar", recursive=True) + glob.glob("/kaggle/input/**/*.zip", recursive=True):
+        stem = os.path.basename(a).rsplit(".", 1)[0]
+        if stem not in ("sfx", "music") or os.path.isdir(f"/tmp/assets/{stem}"):
+            continue
+        arc = tarfile.open(a) if a.endswith(".tar") else zipfile.ZipFile(a)
+        names = arc.getnames() if a.endswith(".tar") else arc.namelist()
+        arc.extractall("/tmp/assets" if all(n.lstrip("./").startswith(stem) for n in names[:20]) else f"/tmp/assets/{stem}")
+    for c in glob.glob("/tmp/assets/**/manifest.json", recursive=True) + glob.glob("/kaggle/input/**/manifest.json", recursive=True):
+        d = os.path.dirname(c)
+        if os.path.isdir(os.path.join(os.path.dirname(d), "music")):
+            return d, os.path.join(os.path.dirname(d), "music")
+    return str(ROOT / "assets" / "sfx"), str(ROOT / "assets" / "music")
+
+
+def timeline(plan, vj, rdir):
+    shots, narrs, t = [], [], 0.0
+    for s in plan["scenes"]:
+        name = f"scene_{s['id']:03d}"
+        if not os.path.exists(os.path.join(rdir, f"{name}.mp4")) or name not in vj:
+            continue
+        v = vj[name]
+        shots.append({"name": name, "start": t, "dur": v["seconds"]})
+        narrs.append({"name": name, "startAt": t + v["lead"], "timing": v["timing"], "wav": v["wav"]})
+        t += v["seconds"] - XF
+    return shots, narrs, t + XF
+
+
+def fake_checks(ep, shots, log):
+    from . import vision
+    rep = ep.load_json("fake.json", {})
+    todo = [s for s in shots if s["name"] not in rep]
+    small = []
+    for s in todo:
+        src = os.path.join(ep.dir, "render", s["name"] + ".mp4")
+        out = os.path.join(ep.dir, "chk", s["name"] + ".mp4")
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        mid = max(0.0, s["dur"] / 2 - 3)
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{mid:.2f}", "-t", "6", "-i", src, "-vf", "scale=854:-2",
+                        "-c:v", "libx264", "-crf", "30", "-an", out], check=True)
+        small.append((s["name"], out))
+    for i in range(0, len(small), 5):
+        try:
+            r = vision.fake_check(small[i:i + 5])
+        except gem.QuotaWait:
+            log("fake check: allowance spent; the rest is skipped for this film")
+            break
+        except Exception as e:
+            log("fake check failed:", str(e)[:200]); continue
+        for n, _ in small[i:i + 5]:
+            rep[n] = r.get(n, {"faults": [], "pass": None})
+        ep.save_json("fake.json", rep)
+    return rep
+
+
+def captions(narrs):
+    caps = []
+    for n in narrs:
+        for ln in n["timing"]:
+            caps.append({"start": round(n["startAt"] + ln["start"], 2), "end": round(n["startAt"] + ln["end"], 2), "text": ln["text"]})
+    return caps
+
+
+def srt(caps, path):
+    def ts(t):
+        h, m, s = int(t // 3600), int(t % 3600 // 60), t % 60
+        return f"{h:02d}:{m:02d}:{int(s):02d},{int(round((s - int(s)) * 1000)):03d}"
+    with open(path, "w", encoding="utf-8") as f:
+        for i, c in enumerate(caps, 1):
+            f.write(f"{i}\n{ts(c['start'])} --> {ts(c['end'])}\n{c['text']}\n\n")
+
+
+def sound(ep, plan, shots, narrs, total, log):
+    import produce_final as pf
+    from audio_engine import Library
+    sfx, music = assets()
+    pf.XF, pf.MUSIC = XF, music
+    work = os.path.join(ep.dir, "final_work")
+    os.makedirs(work, exist_ok=True)
+    abs_narrs = [dict(n, wav=os.path.join(ep.dir, n["wav"])) for n in narrs]
+    from audio_engine import SR
+    pf.make_sound(ep.dir, work, os.path.join(ep.dir, "render"), Library(sfx), shots, abs_narrs, int(total * SR))
+    master = os.path.join(work, "master.wav")
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", os.path.join(work, "mix.wav"),
+                    "-af", "loudnorm=I=-14:TP=-1.5:LRA=11", "-ar", "48000", master], check=True)
+    track = random.Random(ep.name).choice(sorted(glob.glob(os.path.join(music, "sad" if glob.glob(os.path.join(music, "sad", "*.mp3")) else "calm", "*.mp3"))))
+    return master, os.path.basename(track)[:-4]
+
+
+def remotion(ep, plan, shots, total, master, caps, log):
+    comp = "/tmp/composer"
+    if not os.path.exists(comp):
+        shutil.copytree(str(ROOT / "composer"), comp, ignore=shutil.ignore_patterns("node_modules", "out", "public", "test"))
+    node = "/tmp/node/bin"
+    env = dict(os.environ, PATH=node + ":" + os.environ["PATH"])
+    if not os.path.exists(node + "/node"):
+        subprocess.run("mkdir -p /tmp/node && curl -sL https://nodejs.org/dist/v22.11.0/node-v22.11.0-linux-x64.tar.xz | tar xJ -C /tmp/node --strip-components=1",
+                       shell=True, check=True)
+        subprocess.run("apt-get update -qq && apt-get install -y -qq libnss3 libdbus-1-3 libatk1.0-0 libgbm-dev libasound2 libxrandr2 "
+                       "libxkbcommon-dev libxfixes3 libxcomposite1 libxdamage1 libatk-bridge2.0-0 libpango-1.0-0 libcairo2 libcups2 > /dev/null",
+                       shell=True, check=False)
+        subprocess.run(["npm", "ci", "--no-audit", "--no-fund", "--loglevel=error"], cwd=comp, env=env, check=True)
+        subprocess.run(["npx", "remotion", "browser", "ensure"], cwd=comp, env=env, check=False)
+    pub = os.path.join(comp, "public", ep.name)
+    os.makedirs(pub, exist_ok=True)
+    for s in shots:
+        dst = os.path.join(pub, s["name"] + ".mp4")
+        if not os.path.exists(dst):
+            os.link(os.path.join(ep.dir, "render", s["name"] + ".mp4"), dst) if hasattr(os, "link") else shutil.copy(os.path.join(ep.dir, "render", s["name"] + ".mp4"), dst)
+    shutil.copy(master, os.path.join(pub, "mix.wav"))
+    props = {"fps": FPS, "title": plan["title"], "crossfade": XF, "narration": None, "narrations": [], "music": None,
+             "shots": [{"src": f"{ep.name}/{s['name']}.mp4", "seconds": s["dur"]} for s in shots],
+             "mix": f"{ep.name}/mix.wav", "captions": caps}
+    pp = os.path.join(comp, "props_ep.json")
+    json.dump(props, open(pp, "w"))
+    out = os.path.join(ep.dir, "final.mp4")
+    log(f"Remotion: {len(shots)} shots, {total / 60:.1f} min")
+    subprocess.run(["npx", "remotion", "render", "src/index.ts", "Story", out, f"--props={pp}", f"--concurrency={os.cpu_count() or 4}",
+                    "--crf=19", "--audio-codec=aac", "--audio-bitrate=192k", "--log=error"], cwd=comp, env=env, check=True)
+    return out
+
+
+def ffmpeg_film(ep, plan, shots, narrs, total, master):
+    """Only if Remotion breaks: the same film with FFmpeg (the owner is told)."""
+    import produce_final as pf
+    work = os.path.join(ep.dir, "final_work")
+    pf.XF = XF
+    open(os.path.join(work, "captions.ass"), "w", encoding="utf-8").write(pf.captions(narrs, plan["title"], total))
+    shutil.copy(master, os.path.join(work, "mix.wav"))
+    pf.encode(ep.dir, work, os.path.join(ep.dir, "render"), shots, total)
+    return os.path.join(ep.dir, "final.mp4")
+
+
+def thumbnail(ep, plan, meta, out):
+    from PIL import Image, ImageDraw, ImageFilter, ImageFont
+    n = meta.get("thumbnail_scene") if isinstance(meta.get("thumbnail_scene"), int) else 1
+    p = os.path.join(ep.dir, "images", f"scene_{n:03d}.png")
+    if not os.path.exists(p):
+        p = sorted(glob.glob(os.path.join(ep.dir, "images", "*.png")))[0]
+    im = Image.open(p).convert("RGB")
+    w, h = im.size; th = int(w * 9 / 16)
+    im = im.crop((0, (h - th) // 2, w, (h - th) // 2 + th)) if th < h else im
+    im = im.resize((1280, 720), Image.LANCZOS)
+    text = (meta.get("thumbnail_text") or "").upper().strip()
+    if text:
+        d = ImageDraw.Draw(im)
+        fonts = glob.glob("/usr/share/fonts/**/DejaVuSerif-Bold.ttf", recursive=True) + glob.glob("/usr/share/fonts/**/*Bold*.ttf", recursive=True)
+        size = 96
+        font = ImageFont.truetype(fonts[0], size) if fonts else ImageFont.load_default()
+        while fonts and d.textlength(text, font=font) > 1180 and size > 40:
+            size -= 6; font = ImageFont.truetype(fonts[0], size)
+        tw = d.textlength(text, font=font)
+        x, y = (1280 - tw) / 2, 720 - size - 60
+        shadow = Image.new("L", im.size, 0)
+        ImageDraw.Draw(shadow).text((x, y), text, font=font, fill=255)
+        shadow = shadow.filter(ImageFilter.GaussianBlur(10))
+        im.paste(Image.new("RGB", im.size, (0, 0, 0)), (0, 0), shadow.point(lambda v: int(v * 0.85)))
+        d.text((x, y), text, font=font, fill=(250, 244, 230))
+    im.save(out, "JPEG", quality=92)
+    return out
+
+
+def run(ep, args, log):
+    ep.pull("plan.json", "meta.json", "voice.json", "voice__", "images__", "render__", "fake.json", "youtube.json")
+    plan, meta, vj = ep.load_json("plan.json"), ep.load_json("meta.json", {}), ep.load_json("voice.json")
+    shots, narrs, total = timeline(plan, vj, os.path.join(ep.dir, "render"))
+    missing = len(plan["scenes"]) - len(shots)
+    if missing:
+        raise RuntimeError(f"{missing} scenes have no rendered shot or narration")
+    yt = ep.load_json("youtube.json")
+    fake = fake_checks(ep, shots, log)
+    bad = sorted(n for n, v in fake.items() if v.get("pass") is False)
+    if not yt:
+        master, track = sound(ep, plan, shots, narrs, total, log)
+        caps = captions(narrs)
+        try:
+            film = remotion(ep, plan, shots, total, master, caps, log)
+            how = "Remotion"
+        except Exception as e:
+            log("Remotion failed:", str(e)[:300])
+            tg.send(f"⚠️ {ep.name}: Remotion রেন্ডার ব্যর্থ হয়েছে ({str(e)[:150]}). এই পর্ব FFmpeg দিয়ে বানানো হচ্ছে।")
+            film, how = ffmpeg_film(ep, plan, shots, narrs, total, master), "FFmpeg"
+        srt(caps, ep.path("captions.srt"))
+        thumbnail(ep, plan, meta, ep.path("thumbnail.jpg"))
+        shutil.copy(film, ep.path("final.mp4")) if os.path.abspath(film) != os.path.abspath(ep.path("final.mp4")) else None
+        title = plan["title"]
+        drive_id = drive.put(ep.path("final.mp4"), ep.fid, f"{title}.mp4")
+        ep.push("captions.srt", "thumbnail.jpg")
+        desc = (meta.get("description", "") + "\n\nNarrated by an AI voice. Illustrations and animation are AI-assisted."
+                f"\nMusic: {track} (YouTube Audio Library). Nature sounds: Freesound.org (CC0).")
+        vid = youtube.upload(ep.path("final.mp4"), title, desc, meta.get("tags", []), privacy="unlisted")
+        youtube.captions(vid, ep.path("captions.srt"))
+        youtube.thumbnail(vid, ep.path("thumbnail.jpg"))
+        yt = {"id": vid, "url": f"https://youtu.be/{vid}", "drive": drive.link(drive_id), "assembled_with": how,
+              "minutes": round(total / 60, 1)}
+        ep.save_json("youtube.json", yt)
+    # the film and its record stay on Drive; candidate pictures and raw shots are cleared to keep Drive from filling
+    for name, f in drive.ls(ep.fid).items():
+        if name.startswith(("cands__", "render__")) and name.endswith((".png", ".mp4")):
+            try:
+                drive._req("DELETE", f"{drive.API}/{f['id']}")
+            except Exception:
+                pass
+    yt["fake_flagged"] = bad
+    return yt

@@ -1,0 +1,20 @@
+[Unit]
+Description=Studio producer: starts the Kaggle jobs of each episode (code only, no media on this disk)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=story
+WorkingDirectory=/opt/studio
+ExecStart=/opt/studio/venv/bin/python -m pipeline.orchestrate
+Restart=always
+RestartSec=60
+Nice=19
+IOSchedulingClass=idle
+CPUQuota=20%
+MemoryMax=400M
+Environment=PYTHONUNBUFFERED=1
+Environment=TMPDIR=/tmp
+
+[Install]
+WantedBy=multi-user.target

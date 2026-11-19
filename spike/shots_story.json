@@ -1,0 +1,396 @@
+{
+ "a_window": {
+  "image": "interior2_s1.png",
+  "intent": {
+   "weather": "rain",
+   "time": "afternoon",
+   "season": "autumn",
+   "climate": "temperate"
+  },
+  "desc": {
+   "setting": "indoor",
+   "camera_behind_glass": true,
+   "time_of_day": "afternoon",
+   "sun_elevation_deg": 25,
+   "sun_azimuth": "unknown",
+   "moon": {
+    "visible": false,
+    "phase": "unknown"
+   },
+   "place_type": "wooden cottage room",
+   "climate": "temperate",
+   "season": "autumn",
+   "season_evidence": "misty grey garden",
+   "weather_visible": "overcast",
+   "painted_precipitation": false,
+   "wind": {
+    "direction": "none",
+    "strength": 0
+   },
+   "sun_or_moon": {
+    "visible": false
+   },
+   "light_sources": [
+    {
+     "kind": "electric",
+     "x": 0.215,
+     "y": 0.42,
+     "label": "table lamp"
+    }
+   ],
+   "regions": [
+    {
+     "label": "window glass",
+     "material": "glass",
+     "box": [
+      0.33,
+      0.07,
+      0.81,
+      0.67
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": false,
+     "can_move": false
+    },
+    {
+     "label": "garden",
+     "material": "leaves",
+     "box": [
+      0.33,
+      0.1,
+      0.81,
+      0.67
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": false,
+     "can_move": true
+    },
+    {
+     "label": "tea cup",
+     "material": "steam_source",
+     "box": [
+      0.3,
+      0.665,
+      0.355,
+      0.72
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": false,
+     "can_move": false
+    },
+    {
+     "label": "cat",
+     "material": "fur",
+     "box": [
+      0.61,
+      0.58,
+      0.79,
+      0.73
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": false,
+     "can_move": false
+    },
+    {
+     "label": "desk",
+     "material": "rigid",
+     "box": [
+      0,
+      0.7,
+      0.4,
+      1
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": false,
+     "can_move": false
+    }
+   ],
+   "rigid_must_not_move": [
+    "cat",
+    "lamp",
+    "books",
+    "plant",
+    "desk"
+   ]
+  },
+  "seconds": 32
+ },
+ "b_memory": {
+  "image": "sunshower2_s1.png",
+  "intent": {
+   "weather": "rain",
+   "sun_elev": 35,
+   "season": "summer",
+   "climate": "temperate"
+  },
+  "desc": {
+   "setting": "outdoor",
+   "camera_behind_glass": false,
+   "time_of_day": "day",
+   "weather_visible": "cloudy",
+   "painted_precipitation": false,
+   "wind": {
+    "direction": "none",
+    "strength": 0
+   },
+   "sun_or_moon": {
+    "visible": false,
+    "x": 0.1,
+    "y": 0.0
+   },
+   "light_sources": [],
+   "regions": [
+    {
+     "label": "sky_and_clouds",
+     "material": "cloud",
+     "box": [
+      0.0,
+      0.0,
+      1.0,
+      0.45
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": false,
+     "can_move": true
+    },
+    {
+     "label": "puddles",
+     "material": "water_still",
+     "box": [
+      0.24,
+      0.53,
+      0.72,
+      0.95
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": true,
+     "can_move": true
+    },
+    {
+     "label": "rice_field_left",
+     "material": "grass",
+     "box": [
+      0.0,
+      0.46,
+      0.47,
+      0.99
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": true,
+     "can_move": true
+    },
+    {
+     "label": "rice_field_right",
+     "material": "grass",
+     "box": [
+      0.53,
+      0.5,
+      1.0,
+      0.99
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": true,
+     "can_move": true
+    },
+    {
+     "label": "trees",
+     "material": "leaves",
+     "box": [
+      0.55,
+      0.08,
+      0.98,
+      0.48
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": true,
+     "can_move": true
+    },
+    {
+     "label": "person_umbrella",
+     "material": "fabric",
+     "box": [
+      0.45,
+      0.44,
+      0.55,
+      0.52
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": true,
+     "can_move": true
+    },
+    {
+     "label": "person_dress",
+     "material": "fabric",
+     "box": [
+      0.47,
+      0.51,
+      0.52,
+      0.67
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": false,
+     "can_move": true
+    },
+    {
+     "label": "person_hair",
+     "material": "hair",
+     "box": [
+      0.48,
+      0.51,
+      0.52,
+      0.57
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": false,
+     "can_move": true
+    },
+    {
+     "label": "houses",
+     "material": "rigid",
+     "box": [
+      0.66,
+      0.31,
+      0.98,
+      0.51
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": true,
+     "can_move": false
+    }
+   ],
+   "rigid_must_not_move": [
+    "houses",
+    "dirt_path",
+    "distant_hills"
+   ],
+   "plausible_effects": [
+    "cloud drift",
+    "subtle water ripples",
+    "light grass sway",
+    "sunray shimmer"
+   ],
+   "implausible_effects": [
+    "heavy rain drops",
+    "fast flowing water",
+    "smoke or steam"
+   ]
+  },
+  "seconds": 22
+ },
+ "c_cat": {
+  "image": "interior2_s1.png",
+  "intent": {
+   "weather": "rain",
+   "time": "afternoon",
+   "season": "autumn",
+   "climate": "temperate"
+  },
+  "desc": {
+   "setting": "indoor",
+   "camera_behind_glass": true,
+   "time_of_day": "afternoon",
+   "sun_elevation_deg": 25,
+   "sun_azimuth": "unknown",
+   "moon": {
+    "visible": false,
+    "phase": "unknown"
+   },
+   "place_type": "wooden cottage room",
+   "climate": "temperate",
+   "season": "autumn",
+   "season_evidence": "misty grey garden",
+   "weather_visible": "overcast",
+   "painted_precipitation": false,
+   "wind": {
+    "direction": "none",
+    "strength": 0
+   },
+   "sun_or_moon": {
+    "visible": false
+   },
+   "light_sources": [
+    {
+     "kind": "electric",
+     "x": 0.215,
+     "y": 0.42,
+     "label": "table lamp"
+    }
+   ],
+   "regions": [
+    {
+     "label": "window glass",
+     "material": "glass",
+     "box": [
+      0.33,
+      0.07,
+      0.81,
+      0.67
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": false,
+     "can_move": false
+    },
+    {
+     "label": "garden",
+     "material": "leaves",
+     "box": [
+      0.33,
+      0.1,
+      0.81,
+      0.67
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": false,
+     "can_move": true
+    },
+    {
+     "label": "tea cup",
+     "material": "steam_source",
+     "box": [
+      0.3,
+      0.665,
+      0.355,
+      0.72
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": false,
+     "can_move": false
+    },
+    {
+     "label": "cat",
+     "material": "fur",
+     "box": [
+      0.61,
+      0.58,
+      0.79,
+      0.73
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": false,
+     "can_move": false
+    },
+    {
+     "label": "desk",
+     "material": "rigid",
+     "box": [
+      0,
+      0.7,
+      0.4,
+      1
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": false,
+     "can_move": false
+    }
+   ],
+   "rigid_must_not_move": [
+    "cat",
+    "lamp",
+    "books",
+    "plant",
+    "desk"
+   ]
+  },
+  "seconds": 28
+ }
+}

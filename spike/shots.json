@@ -1,0 +1,1043 @@
+{
+ "storm": {
+  "image": "storm3_s1.png",
+  "intent": {
+   "weather": "storm",
+   "time": "dusk",
+   "season": "autumn",
+   "climate": "temperate"
+  },
+  "desc": {
+   "setting": "outdoor",
+   "camera_behind_glass": false,
+   "time_of_day": "dusk",
+   "sun_elevation_deg": -3,
+   "sun_azimuth": "unknown",
+   "moon": {
+    "visible": false,
+    "phase": "unknown"
+   },
+   "place_type": "coastal headland cottage",
+   "climate": "temperate",
+   "season": "autumn",
+   "season_evidence": "dark windswept sky, dry seed-headed grasses",
+   "weather_visible": "overcast",
+   "painted_precipitation": false,
+   "wind": {
+    "direction": "right",
+    "strength": 2
+   },
+   "sun_or_moon": {
+    "visible": false
+   },
+   "light_sources": [
+    {
+     "kind": "window",
+     "x": 0.645,
+     "y": 0.58,
+     "label": "lit cottage window"
+    },
+    {
+     "kind": "window",
+     "x": 0.805,
+     "y": 0.58,
+     "label": "side window"
+    }
+   ],
+   "regions": [
+    {
+     "label": "sky",
+     "material": "sky",
+     "box": [
+      0,
+      0,
+      1,
+      0.6
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": false,
+     "can_move": false
+    },
+    {
+     "label": "sea",
+     "material": "sea",
+     "box": [
+      0,
+      0.6,
+      0.52,
+      0.82
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": false,
+     "can_move": true
+    },
+    {
+     "label": "grass",
+     "material": "grass",
+     "box": [
+      0,
+      0.68,
+      1,
+      1
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": false,
+     "can_move": true
+    },
+    {
+     "label": "tree",
+     "material": "leaves",
+     "box": [
+      0.81,
+      0.3,
+      1,
+      0.6
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": false,
+     "can_move": true
+    },
+    {
+     "label": "cottage",
+     "material": "rigid",
+     "box": [
+      0.49,
+      0.31,
+      0.85,
+      0.7
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": false,
+     "can_move": false
+    },
+    {
+     "label": "chimney",
+     "material": "smoke_source",
+     "box": [
+      0.728,
+      0.32,
+      0.762,
+      0.42
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": false,
+     "can_move": false
+    }
+   ],
+   "rigid_must_not_move": [
+    "cottage",
+    "tree trunk",
+    "porch"
+   ]
+  },
+  "seconds": 10
+ },
+ "snow": {
+  "image": "snow3_s1.png",
+  "intent": {
+   "weather": "clear",
+   "time": "evening",
+   "season": "winter",
+   "climate": "temperate"
+  },
+  "desc": {
+   "setting": "outdoor",
+   "camera_behind_glass": false,
+   "time_of_day": "evening",
+   "sun_elevation_deg": -8,
+   "sun_azimuth": "unknown",
+   "moon": {
+    "visible": false,
+    "phase": "unknown"
+   },
+   "place_type": "mountain village",
+   "climate": "temperate",
+   "season": "winter",
+   "season_evidence": "deep snow on roofs and ground, icicles",
+   "weather_visible": "clear",
+   "painted_precipitation": false,
+   "wind": {
+    "direction": "none",
+    "strength": 0
+   },
+   "sun_or_moon": {
+    "visible": false
+   },
+   "light_sources": [
+    {
+     "kind": "window",
+     "x": 0.2,
+     "y": 0.62,
+     "label": "house windows left"
+    },
+    {
+     "kind": "window",
+     "x": 0.83,
+     "y": 0.6,
+     "label": "house windows right"
+    }
+   ],
+   "regions": [
+    {
+     "label": "sky",
+     "material": "sky",
+     "box": [
+      0,
+      0,
+      1,
+      0.33
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": false,
+     "can_move": false
+    },
+    {
+     "label": "pines",
+     "material": "leaves",
+     "box": [
+      0,
+      0,
+      1,
+      0.45
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": false,
+     "can_move": true
+    },
+    {
+     "label": "houses",
+     "material": "rigid",
+     "box": [
+      0,
+      0.15,
+      1,
+      0.8
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": false,
+     "can_move": false
+    },
+    {
+     "label": "girl scarf",
+     "material": "fabric",
+     "box": [
+      0.49,
+      0.65,
+      0.535,
+      0.75
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": false,
+     "can_move": true
+    },
+    {
+     "label": "girl coat",
+     "material": "fabric",
+     "box": [
+      0.47,
+      0.68,
+      0.535,
+      0.85
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": false,
+     "can_move": true
+    },
+    {
+     "label": "chimney",
+     "material": "smoke_source",
+     "box": [
+      0.355,
+      0.415,
+      0.38,
+      0.44
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": false,
+     "can_move": false
+    }
+   ],
+   "rigid_must_not_move": [
+    "girl",
+    "houses",
+    "path stones"
+   ]
+  },
+  "seconds": 10
+ },
+ "night": {
+  "image": "night_fireflies_s1.png",
+  "intent": {
+   "weather": "clear",
+   "time": "night",
+   "season": "summer",
+   "climate": "temperate"
+  },
+  "desc": {
+   "setting": "outdoor",
+   "camera_behind_glass": false,
+   "time_of_day": "deep_night",
+   "sun_elevation_deg": -60,
+   "sun_azimuth": "unknown",
+   "moon": {
+    "visible": true,
+    "phase": "full"
+   },
+   "season": "boshonto",
+   "climate": "temperate",
+   "season_evidence": "Lush green grass with small blooming flowers and fully leafed tree canopy.",
+   "weather_visible": "clear",
+   "painted_precipitation": false,
+   "wind": {
+    "direction": "none",
+    "strength": 0
+   },
+   "sun_or_moon": {
+    "visible": true,
+    "x": 0.66,
+    "y": 0.23
+   },
+   "light_sources": [
+    {
+     "kind": "flame",
+     "x": 0.51,
+     "y": 0.84,
+     "label": "paper lantern glow"
+    },
+    {
+     "kind": "window",
+     "x": 0.8,
+     "y": 0.63,
+     "label": "lit house windows"
+    }
+   ],
+   "regions": [
+    {
+     "label": "night sky",
+     "material": "sky",
+     "box": [
+      0.0,
+      0.0,
+      1.0,
+      0.55
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": false,
+     "can_move": false
+    },
+    {
+     "label": "tree canopy",
+     "material": "leaves",
+     "box": [
+      0.0,
+      0.0,
+      0.65,
+      0.35
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": false,
+     "can_move": true
+    },
+    {
+     "label": "tree trunk",
+     "material": "tree_trunk",
+     "box": [
+      0.0,
+      0.0,
+      0.35,
+      0.75
+     ],
+     "open_to_sky_above": false,
+     "upward_facing_surface": false,
+     "can_move": false
+    },
+    {
+     "label": "grassy hill",
+     "material": "grass",
+     "box": [
+      0.0,
+      0.5,
+      1.0,
+      1.0
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": true,
+     "can_move": true
+    },
+    {
+     "label": "girl hair",
+     "material": "hair",
+     "box": [
+      0.28,
+      0.47,
+      0.37,
+      0.66
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": false,
+     "can_move": true
+    },
+    {
+     "label": "girl dress",
+     "material": "fabric",
+     "box": [
+      0.29,
+      0.61,
+      0.44,
+      0.88
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": true,
+     "can_move": true
+    },
+    {
+     "label": "lantern",
+     "material": "rigid",
+     "box": [
+      0.48,
+      0.78,
+      0.53,
+      0.89
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": true,
+     "can_move": false
+    },
+    {
+     "label": "river water",
+     "material": "water_still",
+     "box": [
+      0.45,
+      0.66,
+      1.0,
+      0.95
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": true,
+     "can_move": true
+    },
+    {
+     "label": "village houses",
+     "material": "rigid",
+     "box": [
+      0.45,
+      0.53,
+      0.9,
+      0.68
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": true,
+     "can_move": false
+    }
+   ],
+   "rigid_must_not_move": [
+    "girl pose",
+    "village houses",
+    "lantern body",
+    "distant hills",
+    "tree trunk"
+   ],
+   "plausible_effects": [
+    "gentle water reflections ripple",
+    "lantern warm light pulse",
+    "slight swaying leaves and grass blades",
+    "subtle star twinkling"
+   ],
+   "implausible_effects": [
+    "heavy rainfall",
+    "daylight sunbeams",
+    "strong wind swaying tree trunk",
+    "smoke plumes"
+   ]
+  },
+  "seconds": 10
+ },
+ "autumn": {
+  "image": "autumn_s1.png",
+  "intent": {
+   "weather": "clear",
+   "time": "sunset",
+   "season": "autumn",
+   "climate": "temperate"
+  },
+  "desc": {
+   "setting": "outdoor",
+   "camera_behind_glass": false,
+   "time_of_day": "sunset",
+   "sun_elevation_deg": 2,
+   "sun_azimuth": "in_front",
+   "moon": {
+    "visible": false,
+    "phase": "unknown"
+   },
+   "place_type": "temperate hill overlook",
+   "climate": "temperate",
+   "season": "temperate autumn",
+   "season_evidence": "orange and red maple leaves on tree and ground",
+   "weather_visible": "clear",
+   "painted_precipitation": false,
+   "wind": {
+    "direction": "none",
+    "strength": 0
+   },
+   "sun_or_moon": {
+    "visible": true,
+    "x": 0.47,
+    "y": 0.43
+   },
+   "light_sources": [],
+   "regions": [
+    {
+     "label": "sky",
+     "material": "sky",
+     "box": [
+      0.0,
+      0.0,
+      1.0,
+      0.45
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": false,
+     "can_move": false
+    },
+    {
+     "label": "tree canopy",
+     "material": "leaves",
+     "box": [
+      0.0,
+      0.0,
+      0.76,
+      0.38
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": false,
+     "can_move": true
+    },
+    {
+     "label": "tree trunk",
+     "material": "tree_trunk",
+     "box": [
+      0.12,
+      0.0,
+      0.45,
+      0.8
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": false,
+     "can_move": false
+    },
+    {
+     "label": "person hair",
+     "material": "hair",
+     "box": [
+      0.39,
+      0.48,
+      0.45,
+      0.58
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": false,
+     "can_move": true
+    },
+    {
+     "label": "bench",
+     "material": "rigid",
+     "box": [
+      0.27,
+      0.6,
+      0.47,
+      0.85
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": true,
+     "can_move": false
+    },
+    {
+     "label": "grassy hill",
+     "material": "grass",
+     "box": [
+      0.0,
+      0.67,
+      1.0,
+      1.0
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": true,
+     "can_move": true
+    },
+    {
+     "label": "lake",
+     "material": "water_still",
+     "box": [
+      0.45,
+      0.5,
+      0.65,
+      0.6
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": true,
+     "can_move": true
+    }
+   ],
+   "rigid_must_not_move": [
+    "person",
+    "bench",
+    "tree trunk",
+    "mountains"
+   ],
+   "plausible_effects": [
+    "gentle leaf sway",
+    "falling leaves",
+    "water shimmer"
+   ],
+   "implausible_effects": [
+    "rain",
+    "snow",
+    "heavy wind"
+   ]
+  },
+  "seconds": 10
+ },
+ "interior": {
+  "image": "interior2_s1.png",
+  "intent": {
+   "weather": "rain",
+   "time": "afternoon",
+   "season": "autumn",
+   "climate": "temperate"
+  },
+  "desc": {
+   "setting": "indoor",
+   "camera_behind_glass": true,
+   "time_of_day": "afternoon",
+   "sun_elevation_deg": 25,
+   "sun_azimuth": "unknown",
+   "moon": {
+    "visible": false,
+    "phase": "unknown"
+   },
+   "place_type": "wooden cottage room",
+   "climate": "temperate",
+   "season": "autumn",
+   "season_evidence": "misty grey garden",
+   "weather_visible": "overcast",
+   "painted_precipitation": false,
+   "wind": {
+    "direction": "none",
+    "strength": 0
+   },
+   "sun_or_moon": {
+    "visible": false
+   },
+   "light_sources": [
+    {
+     "kind": "electric",
+     "x": 0.215,
+     "y": 0.42,
+     "label": "table lamp"
+    }
+   ],
+   "regions": [
+    {
+     "label": "window glass",
+     "material": "glass",
+     "box": [
+      0.33,
+      0.07,
+      0.81,
+      0.67
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": false,
+     "can_move": false
+    },
+    {
+     "label": "garden",
+     "material": "leaves",
+     "box": [
+      0.33,
+      0.1,
+      0.81,
+      0.67
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": false,
+     "can_move": true
+    },
+    {
+     "label": "tea cup",
+     "material": "steam_source",
+     "box": [
+      0.3,
+      0.665,
+      0.355,
+      0.72
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": false,
+     "can_move": false
+    },
+    {
+     "label": "cat",
+     "material": "fur",
+     "box": [
+      0.61,
+      0.58,
+      0.79,
+      0.73
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": false,
+     "can_move": false
+    },
+    {
+     "label": "desk",
+     "material": "rigid",
+     "box": [
+      0,
+      0.7,
+      0.4,
+      1
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": false,
+     "can_move": false
+    }
+   ],
+   "rigid_must_not_move": [
+    "cat",
+    "lamp",
+    "books",
+    "plant",
+    "desk"
+   ]
+  },
+  "seconds": 10
+ },
+ "snowfall": {
+  "image": "snowfall_s2.png",
+  "intent": {
+   "weather": "snow",
+   "time": "afternoon",
+   "season": "winter",
+   "climate": "temperate"
+  },
+  "desc": {
+   "setting": "outdoor",
+   "camera_behind_glass": false,
+   "time_of_day": "dusk",
+   "sun_elevation_deg": -5,
+   "sun_azimuth": "in_front",
+   "moon": {
+    "visible": false,
+    "phase": "unknown"
+   },
+   "place_type": "snowy village street",
+   "climate": "temperate",
+   "season": "temperate winter",
+   "season_evidence": "Deep snow covering roofs, fences, ground, and pine trees.",
+   "weather_visible": "overcast",
+   "painted_precipitation": false,
+   "wind": {
+    "direction": "none",
+    "strength": 0
+   },
+   "sun_or_moon": {
+    "visible": false,
+    "x": 0.5,
+    "y": 0.3
+   },
+   "light_sources": [
+    {
+     "kind": "window",
+     "x": 0.12,
+     "y": 0.7,
+     "label": "ground floor window left"
+    },
+    {
+     "kind": "window",
+     "x": 0.25,
+     "y": 0.65,
+     "label": "house window left"
+    },
+    {
+     "kind": "window",
+     "x": 0.25,
+     "y": 0.45,
+     "label": "upper window left"
+    },
+    {
+     "kind": "window",
+     "x": 0.76,
+     "y": 0.66,
+     "label": "house window right"
+    },
+    {
+     "kind": "window",
+     "x": 0.94,
+     "y": 0.65,
+     "label": "storefront window right"
+    }
+   ],
+   "regions": [
+    {
+     "label": "sky and background fog",
+     "material": "sky",
+     "box": [
+      0.2,
+      0.0,
+      0.8,
+      0.5
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": false,
+     "can_move": false
+    },
+    {
+     "label": "pine trees left",
+     "material": "leaves",
+     "box": [
+      0.0,
+      0.0,
+      0.4,
+      0.55
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": true,
+     "can_move": true
+    },
+    {
+     "label": "pine trees right",
+     "material": "leaves",
+     "box": [
+      0.6,
+      0.0,
+      1.0,
+      0.55
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": true,
+     "can_move": true
+    },
+    {
+     "label": "walking person",
+     "material": "fabric",
+     "box": [
+      0.47,
+      0.62,
+      0.54,
+      0.92
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": false,
+     "can_move": true
+    },
+    {
+     "label": "person hair",
+     "material": "hair",
+     "box": [
+      0.49,
+      0.62,
+      0.52,
+      0.68
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": false,
+     "can_move": true
+    },
+    {
+     "label": "snowy road surface",
+     "material": "rigid",
+     "box": [
+      0.0,
+      0.68,
+      1.0,
+      1.0
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": true,
+     "can_move": false
+    }
+   ],
+   "rigid_must_not_move": [
+    "buildings",
+    "fences",
+    "street lamps",
+    "window frames"
+   ],
+   "plausible_effects": [
+    "gentle falling snow",
+    "soft window glow pulse",
+    "faint breath vapor from person"
+   ],
+   "implausible_effects": [
+    "bright sunlight rays",
+    "fast flowing water",
+    "heavy swaying trees"
+   ]
+  },
+  "seconds": 10
+ },
+ "sunshower": {
+  "image": "sunshower2_s1.png",
+  "intent": {
+   "weather": "rain",
+   "sun_elev": 35,
+   "season": "summer",
+   "climate": "temperate"
+  },
+  "desc": {
+   "setting": "outdoor",
+   "camera_behind_glass": false,
+   "time_of_day": "day",
+   "weather_visible": "cloudy",
+   "painted_precipitation": false,
+   "wind": {
+    "direction": "none",
+    "strength": 0
+   },
+   "sun_or_moon": {
+    "visible": false,
+    "x": 0.1,
+    "y": 0.0
+   },
+   "light_sources": [],
+   "regions": [
+    {
+     "label": "sky_and_clouds",
+     "material": "cloud",
+     "box": [
+      0.0,
+      0.0,
+      1.0,
+      0.45
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": false,
+     "can_move": true
+    },
+    {
+     "label": "puddles",
+     "material": "water_still",
+     "box": [
+      0.24,
+      0.53,
+      0.72,
+      0.95
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": true,
+     "can_move": true
+    },
+    {
+     "label": "rice_field_left",
+     "material": "grass",
+     "box": [
+      0.0,
+      0.46,
+      0.47,
+      0.99
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": true,
+     "can_move": true
+    },
+    {
+     "label": "rice_field_right",
+     "material": "grass",
+     "box": [
+      0.53,
+      0.5,
+      1.0,
+      0.99
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": true,
+     "can_move": true
+    },
+    {
+     "label": "trees",
+     "material": "leaves",
+     "box": [
+      0.55,
+      0.08,
+      0.98,
+      0.48
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": true,
+     "can_move": true
+    },
+    {
+     "label": "person_umbrella",
+     "material": "fabric",
+     "box": [
+      0.45,
+      0.44,
+      0.55,
+      0.52
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": true,
+     "can_move": true
+    },
+    {
+     "label": "person_dress",
+     "material": "fabric",
+     "box": [
+      0.47,
+      0.51,
+      0.52,
+      0.67
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": false,
+     "can_move": true
+    },
+    {
+     "label": "person_hair",
+     "material": "hair",
+     "box": [
+      0.48,
+      0.51,
+      0.52,
+      0.57
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": false,
+     "can_move": true
+    },
+    {
+     "label": "houses",
+     "material": "rigid",
+     "box": [
+      0.66,
+      0.31,
+      0.98,
+      0.51
+     ],
+     "open_to_sky_above": true,
+     "upward_facing_surface": true,
+     "can_move": false
+    }
+   ],
+   "rigid_must_not_move": [
+    "houses",
+    "dirt_path",
+    "distant_hills"
+   ],
+   "plausible_effects": [
+    "cloud drift",
+    "subtle water ripples",
+    "light grass sway",
+    "sunray shimmer"
+   ],
+   "implausible_effects": [
+    "heavy rain drops",
+    "fast flowing water",
+    "smoke or steam"
+   ]
+  },
+  "seconds": 10
+ }
+}

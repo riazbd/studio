@@ -1,26 +1,33 @@
-# made by machines, or secret: nothing here is ever committed
+# secrets: never committed
 .env
 .env.*
-!.env.example
-data/
 secrets/
-client_secret*.json
-token*.json
-deploy/.known_hosts
-
-# media belongs in data/
+spike/kaggle_secrets/
+# everything a machine makes lives on Drive, not here
+series/
+test-results/
+output/
+assets/sfx/
+assets/music/
+assets/*.log
+spike/out/
+spike/models/
+spike/old_*/
+spike/kaggle_*/
+!spike/kaggle_fx/
+spike/kaggle_fx/*
+!spike/kaggle_fx/fx.py
+composer/out/
+composer/public/
+composer/test/
+composer/props*.json
+node_modules/
+__pycache__/
 *.mp4
 *.wav
-*.flac
-*.tif
-*.npy
-*.npz
-
-# tools
-__pycache__/
-.pytest_cache/
-.superpowers/
-.venv/
-build/
-*.egg-info/
-channels/*/music/
+*.mp3
+*.png
+*.jpg
+*.pth
+*.safetensors
+*.log
