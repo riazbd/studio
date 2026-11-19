@@ -197,7 +197,10 @@ def build(step, ep, args, out_dir):
 
 def kaggle(*a, capture=True):
     e = env()
-    envv = dict(os.environ, KAGGLE_USERNAME=e["KAGGLE_USERNAME"], KAGGLE_API_TOKEN=e["KAGGLE_API_TOKEN"])
+    import tempfile
+    cfg = os.path.join(tempfile.gettempdir(), "studio_kaggle_cfg")
+    os.makedirs(cfg, exist_ok=True)
+    envv = dict(os.environ, KAGGLE_USERNAME=e["KAGGLE_USERNAME"], KAGGLE_API_TOKEN=e["KAGGLE_API_TOKEN"], KAGGLE_CONFIG_DIR=cfg)
     return subprocess.run([sys.executable, "-m", "kaggle.cli", *a], env=envv, capture_output=capture, text=True, timeout=600)
 
 
