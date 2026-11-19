@@ -14,6 +14,11 @@ from . import drive, gem, tg
 
 WORK = "/tmp/studio"
 
+# A step that cannot finish inside its budget leaves cleanly: the orchestrator starts it again later. The GPU steps get
+# most of Kaggle's 12 hours; the CPU steps are short unless Gemini is stuck, and then waiting longer only wastes a day.
+BUDGET = {"write": 45 * 60, "voice": 3 * 3600, "images": 8 * 3600, "vision": 45 * 60,
+          "engine": 10 * 3600, "final": 4 * 3600}
+
 
 class Ep:
     def __init__(self, ep):
@@ -142,6 +147,7 @@ STEPS = {"write": step_write, "voice": step_voice, "vision": step_vision, "final
 def run(step, ep_name, args=None, fn=None):
     args = args or {}
     ep = Ep(ep_name)
+    gem.set_deadline(BUDGET.get(step, 3600))
     ep.status(step, "running")
     try:
         out = (fn or STEPS[step])(ep, args) or {}
@@ -150,6 +156,9 @@ def run(step, ep_name, args=None, fn=None):
     except gem.QuotaWait as q:
         ep.status(step, "quota", ready_at=q.ready_at, msg=str(q))
         log("QUOTA", q)
+    except gem.StepTimeout as t:
+        ep.status(step, "error", msg=str(t))
+        log("TIMEOUT", t)
     except Exception as e:
         tb = traceback.format_exc()
         print(tb, flush=True)

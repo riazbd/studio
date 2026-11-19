@@ -1,0 +1,116 @@
+"""Offline checks for the orchestrator's state machine: no Drive, no Kaggle, no Telegram.
+
+Run: python tests/test_orchestrator.py
+"""
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from pipeline import orchestrate as o
+
+
+def fresh():
+    return {"n": 1, "current": "ep001", "eps": {"ep001": {
+        "started": 0, "bd_date": "2026-11-20",
+        "steps": {s: {"state": "pending", "tries": 0, "args": {}} for s in o.ORDER}}}}
+
+
+pushed, sent = [], []
+root, work = "root", "work"
+
+
+def wire(status=None, kstatus="running"):
+    o.drive.folder = lambda ep, root: "fid"
+    o.read_status = lambda fid, step: (status or {}).get(step)
+    o.kernels.status = lambda step: kstatus
+    o.kernels.push = lambda step, ep, args, work: pushed.append(step)
+    o.tg.send = lambda msg: sent.append(msg)
+    pushed.clear()
+    sent.clear()
+
+
+# 1. a pending write is pushed; an old failure's words are cleared
+st = fresh()
+S = st["eps"]["ep001"]["steps"]["write"]
+S.update(retry_at=1, msg="old failure")
+wire()
+assert o.advance(root, st, work) is True
+assert pushed == ["write"] and S["state"] == "pushed" and "pushed_at" in S
+assert "retry_at" not in S and "msg" not in S
+print("PASS pending write pushed, stale failure cleared")
+
+# 2. a running kernel is left alone
+st = fresh()
+S = st["eps"]["ep001"]["steps"]["write"]
+S.update(state="pushed", pushed_at=time.time())
+wire(status={"write": {"state": "running", "time": time.time()}})
+assert o.advance(root, st, work) is False
+assert pushed == []
+print("PASS running kernel left alone")
+
+# 3. a quota wait parks the step; when the time comes it is pushed again
+st = fresh()
+S = st["eps"]["ep001"]["steps"]["write"]
+S.update(state="pushed", pushed_at=time.time())
+wire(status={"write": {"state": "quota", "time": time.time(), "ready_at": time.time() + 3600}})
+assert o.advance(root, st, work) is True
+assert S["state"] == "quota" and pushed == []
+S["ready_at"] = time.time() - 1
+assert o.advance(root, st, work) is True
+assert S["state"] == "pushed" and pushed == ["write"]
+print("PASS quota parks, then pushes after the reset")
+
+# 4. a kernel error becomes a retry, then a push
+st = fresh()
+S = st["eps"]["ep001"]["steps"]["write"]
+S.update(state="pushed", pushed_at=time.time())
+wire(status={"write": {"state": "error", "time": time.time(), "msg": "boom"}})
+assert o.advance(root, st, work) is True
+assert S["state"] == "retry" and S["tries"] == 1 and S["retry_at"] > time.time()
+S["retry_at"] = time.time() - 1
+assert o.advance(root, st, work) is True
+assert S["state"] == "pushed" and pushed == ["write"]
+print("PASS error -> retry -> push")
+
+# 5. a cancelled Kaggle job is treated as an error even without a status file
+st = fresh()
+S = st["eps"]["ep001"]["steps"]["write"]
+S.update(state="pushed", pushed_at=time.time())
+wire(status={}, kstatus="cancel")
+assert o.advance(root, st, work) is True
+assert S["state"] == "retry" and "cancel" in S["msg"]
+print("PASS cancelled kernel -> retry")
+
+# 6. a kernel that outlives 11 hours is treated as dead before Kaggle's 12-hour kill
+st = fresh()
+S = st["eps"]["ep001"]["steps"]["write"]
+S.update(state="pushed", pushed_at=time.time() - 11.1 * 3600)
+wire(status={}, kstatus="running")
+assert o.advance(root, st, work) is True
+assert S["state"] == "retry" and "without a result" in S["msg"]
+print("PASS 11-hour watchdog")
+
+# 7. a finished final step marks the episode done
+st = fresh()
+E = st["eps"]["ep001"]
+for s in o.ORDER:
+    E["steps"][s]["state"] = "done"
+wire()
+assert o.advance(root, st, work) is True
+assert E["done"] is not None
+print("PASS final done -> episode done")
+
+# 8. a vision rejection sends images back for another round
+st = fresh()
+E = st["eps"]["ep001"]
+for s in o.ORDER:
+    E["steps"][s]["state"] = "done"
+E["steps"]["vision"].update(state="pushed", pushed_at=time.time())
+wire(status={"vision": {"state": "done", "time": time.time(), "redo": ["scene_003"], "flagged": []}})
+assert o.advance(root, st, work) is True
+assert E["steps"]["images"]["state"] == "pending" and E["steps"]["images"]["args"]["round"] == 1
+assert E["steps"]["vision"]["state"] == "pending" and E["steps"]["vision"]["args"]["round"] == 1
+print("PASS vision redo -> images round 2")
+
+print("\nALL ORCHESTRATOR TESTS PASSED")

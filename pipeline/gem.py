@@ -1,7 +1,8 @@
-"""Gemini, best model only, every key in turn. A key that hits a per-minute limit rests for the delay Google gives; a
-key out of its daily allowance rests until midnight Pacific. When every key is out for the day, QuotaWait is raised
-with the time the allowance comes back: the step saves its progress and the orchestrator starts it again then.
-Limits are per Google project, so two keys of one project simply both rest."""
+"""Gemini, best model only, every key in turn. The owner keeps several keys (one per Google project) to stretch the
+free allowance: a key that hits a per-minute limit rests for the delay Google gives; a key out of its daily allowance
+rests until midnight Pacific; a key with no quota in its region, or one Google refuses, is dropped for the session.
+When no key can answer within the step's time budget, QuotaWait/StepTimeout is raised: the step saves its progress and
+the orchestrator starts it again later. Limits are per Google project, so two keys of one project simply both rest."""
 import base64
 import io
 import json
@@ -15,6 +16,7 @@ from .config import TEXT_MODEL, TTS_MODEL, VOICE, env
 
 URL = "https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent"
 LONG_WAIT = 20 * 60          # a rest longer than this ends the kernel's session instead of idling it
+MAX_5XX = 12                 # 5xx/network failures in one call before the model is called unavailable
 
 
 class QuotaWait(Exception):
@@ -25,6 +27,53 @@ class QuotaWait(Exception):
 
 class Refused(Exception):
     """The model answered with nothing usable (safety block, empty answer)."""
+
+
+class StepTimeout(Exception):
+    """The step used its whole time budget; the kernel stops and the orchestrator retries it."""
+
+
+_deadline = None
+
+
+def set_deadline(seconds):
+    """Give this step a wall-clock budget; a stuck model can no longer hold a kernel for hours."""
+    global _deadline
+    _deadline = time.time() + seconds if seconds else None
+
+
+def log(*a):
+    print("gem", time.strftime("%H:%M:%S"), *a, flush=True)
+
+
+_labels = {}
+
+
+def _ensure_labels():
+    """Number the keys once, before any rotation, so the logs always name the same key."""
+    if not _labels:
+        for i, key in enumerate(env()["GEMINI_KEYS"], 1):
+            _labels[key] = i
+
+
+def _key_no(k):
+    return _labels.get(k, "?")
+
+
+def _rotate(k):
+    ks = env()["GEMINI_KEYS"]
+    if k in ks:
+        ks.append(ks.pop(ks.index(k)))
+
+
+def _classify_429(text):
+    """What a 429 means for this key: 'zero' (no quota in this region), 'daily' (out until midnight Pacific)
+    or 'minute' (a short rest)."""
+    if re.search(r'"quota_limit_value"\s*:\s*"0(?:\.0+)?"', text):
+        return "zero"
+    if re.search(r"per day|PerDay|RequestsPerDay", text, re.I):
+        return "daily"
+    return "minute"
 
 
 def pacific_midnight(now=None):
@@ -51,43 +100,72 @@ def _keys():
 
 
 def _call(model, body, timeout=600):
+    _ensure_labels()
     tries_5xx = 0
     while True:
         now = time.time()
-        free = [k for k in _keys() if _rest.get((k, model), 0) <= now]
+        if _deadline and now > _deadline:
+            raise StepTimeout(f"{model}: the step's time budget is spent")
+        keys = _keys()
+        if not keys:
+            raise RuntimeError("no working Gemini key: every key was refused or has no quota")
+        free = [k for k in keys if _rest.get((k, model), 0) <= now]
         if not free:
-            if not _keys():
-                raise RuntimeError("no working Gemini key")
-            ready = min(_rest.get((k, model), 0) for k in _keys())
+            ready = min(_rest.get((k, model), 0) for k in keys)
             if ready - now > LONG_WAIT:
                 raise QuotaWait(ready, model)
-            time.sleep(max(1.0, ready - now))
+            nap = max(1.0, ready - now)
+            if _deadline:
+                nap = min(nap, max(1.0, _deadline - now))       # wake at the budget, not after it
+            time.sleep(nap)
             continue
         k = free[0]
+        call_timeout = max(10, min(timeout, int(_deadline - now))) if _deadline else timeout
         req = urllib.request.Request(URL.format(m=model), data=json.dumps(body).encode(),
                                      headers={"x-goog-api-key": k, "Content-Type": "application/json"})
         try:
-            r = json.load(urllib.request.urlopen(req, timeout=timeout))
+            r = json.load(urllib.request.urlopen(req, timeout=call_timeout))
         except urllib.error.HTTPError as e:
             text = e.read().decode("utf-8", "replace")
             if e.code == 429:
-                m = re.search(r'"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"', text)
-                daily = re.search(r"PerDay|per day|RequestsPerDay", text, re.I)
-                _rest[(k, model)] = pacific_midnight() if daily else now + (float(m.group(1)) + 1 if m else 60)
-                # the key goes to the back of the line
-                ks = env()["GEMINI_KEYS"]; ks.append(ks.pop(ks.index(k)))
+                kind = _classify_429(text)
+                if kind == "zero":                       # this project has no quota in its region at all
+                    _dead.add(k)
+                    log(f"{model}: key {_key_no(k)} has no quota in its region; dropped")
+                elif kind == "daily":                    # out until midnight Pacific, not a per-minute wait
+                    _rest[(k, model)] = pacific_midnight()
+                    log(f"{model}: key {_key_no(k)} is out for the day; rests until the Pacific midnight")
+                else:
+                    m = re.search(r'"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"', text)
+                    wait = float(m.group(1)) + 1 if m else 60
+                    _rest[(k, model)] = now + wait
+                    log(f"{model}: key {_key_no(k)} is rate-limited; rests {wait:.0f}s")
+                _rotate(k)
                 continue
-            if e.code in (401, 403) and "PERMISSION_DENIED" in text or "API_KEY_INVALID" in text:
+            if e.code in (401, 403) and ("PERMISSION_DENIED" in text or "API_KEY_INVALID" in text):
                 _dead.add(k)
+                log(f"{model}: key {_key_no(k)} is refused ({e.code}); dropped")
                 continue
-            if e.code in (500, 502, 503, 504) and tries_5xx < 8:
-                tries_5xx += 1; time.sleep(15 * tries_5xx); continue
+            if e.code in (500, 502, 503, 504):
+                tries_5xx += 1
+                if tries_5xx > MAX_5XX:
+                    raise RuntimeError(f"Gemini {model} is unavailable (HTTP {e.code} after {MAX_5XX} tries): {text[:300]}")
+                wait = min(15 * tries_5xx, 180)
+                _rest[(k, model)] = now + wait
+                _rotate(k)
+                log(f"{model}: key {_key_no(k)} got {e.code}; rests {wait}s ({tries_5xx}/{MAX_5XX})")
+                continue
             raise RuntimeError(f"Gemini {model} HTTP {e.code}: {text[:300]}")
         except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
-            if tries_5xx < 8:
-                tries_5xx += 1; time.sleep(15 * tries_5xx); continue
-            raise
-        ks = env()["GEMINI_KEYS"]; ks.append(ks.pop(ks.index(k)))       # spread the load over every project
+            tries_5xx += 1
+            if tries_5xx > MAX_5XX:
+                raise
+            wait = min(15 * tries_5xx, 180)
+            _rest[(k, model)] = now + wait
+            _rotate(k)
+            log(f"{model}: key {_key_no(k)} network error ({type(e).__name__}); rests {wait}s ({tries_5xx}/{MAX_5XX})")
+            continue
+        _rotate(k)                                      # spread the load over every project
         cands = r.get("candidates") or []
         if not cands or not cands[0].get("content", {}).get("parts"):
             raise Refused(json.dumps(r)[:300])
