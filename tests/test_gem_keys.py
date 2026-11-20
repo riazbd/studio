@@ -134,4 +134,46 @@ assert parts[0]["text"] == "second"
 assert gem._rest[(KEYS[0], "m")] > time.time()
 print("PASS minute limit rotates to the next key")
 
+# 9. text-only work goes to Groq; pictures still go to Gemini
+import numpy as np
+
+reset()
+store = {"GEMINI_KEYS": list(KEYS), "GROQ_API_KEY": "g"}
+gem.env = lambda: store
+seen = {}
+gem._groq = lambda messages, **kw: (seen.update(messages=messages, kw=kw) or '{"ok": true}')
+assert gem.text("write", system="sys", json_mode=True) == {"ok": True}
+assert seen["messages"][0] == {"role": "system", "content": "sys"} and seen["kw"]["json_mode"] is True
+print("PASS text-only goes to Groq")
+
+gem._jpeg = lambda img: {"inline_data": {"mime_type": "image/jpeg", "data": ""}}
+used = []
+gem._call = lambda model, body: (used.append(model) or [{"text": "seen"}])
+assert gem.text("look", images=["fake.png"]) == "seen"
+assert used == [gem.VISION_MODEL]
+print("PASS pictures go to Gemini vision")
+
+gem._groq = lambda messages, **kw: (_ for _ in ()).throw(RuntimeError("no allowance"))
+used.clear()
+assert gem.text("write") == "seen" and used == [gem.VISION_MODEL]
+print("PASS Groq trouble falls back to Gemini for text")
+
+# 10. Kokoro speaks the passage only, never the spoken direction
+class FakeOut:
+    def __init__(self, audio):
+        self.output = type("Out", (), {"audio": audio})()
+
+
+class FakePipe:
+    def __call__(self, text, voice=None, speed=1):
+        seen["tts"] = (text, voice)
+        return iter([FakeOut(np.full(24000, 0.1, np.float32))])
+
+
+gem._KOKORO = FakePipe()
+a = gem.tts("the passage", direction="SHOUT THIS")
+assert seen["tts"] == ("the passage", gem.KOKORO_VOICE), seen["tts"]
+assert len(a) == 24000 and a.dtype == np.float32
+print("PASS Kokoro speaks the passage, not the direction")
+
 print("\nALL GEM TESTS PASSED")

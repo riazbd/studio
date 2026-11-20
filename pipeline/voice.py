@@ -78,7 +78,7 @@ def take(text, feel, log=print):
     direction = DIRECTION.format(feel=feel)
     want = [w for w in text.split() if _norm(w)]
     for attempt in range(4):
-        a = _trim(gem.tts(direction + "\n\n" + text))
+        a = _trim(gem.tts(text, direction=direction))
         leaks, got = check(a, text, direction, SR)
         if leaks:
             a = cut(a, leaks, SR)

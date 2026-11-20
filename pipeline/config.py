@@ -7,12 +7,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# Only the best model each job can use on these keys. There is no weaker fallback: when the allowance is spent, the
-# pipeline waits for the next one (Google's free allowances reset at midnight Pacific = 14:00 Bangladesh time).
+# Text is written by Groq's free gpt-oss-120b, the narration is spoken by Kokoro-82M on the kernel's CPU (no key, no
+# quota), and only the scene judge uses Gemini. Two Gemini keys cover the 64 picture calls of a day.
 # (Pro models have no free allowance on these keys: limit 0, checked 20 Nov 2026.)
-TEXT_MODEL = os.environ.get("STUDIO_TEXT_MODEL", "gemini-3.8-flash")
-TTS_MODEL = os.environ.get("STUDIO_TTS_MODEL", "gemini-3.8-flash-tts")
-VOICE = "Sulafat"
+VISION_MODEL = os.environ.get("STUDIO_VISION_MODEL", "gemini-3.8-flash")
+KOKORO_VOICE = os.environ.get("STUDIO_KOKORO_VOICE", "af_heart")
+GROQ_MODEL = os.environ.get("STUDIO_GROQ_MODEL", "openai/gpt-oss-120b")
 KAGGLE_USER = "mdnuruddinriaz"
 
 
@@ -56,4 +56,4 @@ def env():
 def secrets_bundle():
     """What a Kaggle kernel needs, as one JSON (uploaded to the private cozy-secrets dataset)."""
     e = env()
-    return {k: e[k] for k in ("GEMINI_KEYS", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "HF_TOKEN", "drive", "youtube") if e.get(k)}
+    return {k: e[k] for k in ("GEMINI_KEYS", "GROQ_API_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "HF_TOKEN", "drive", "youtube") if e.get(k)}

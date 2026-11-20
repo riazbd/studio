@@ -1,8 +1,10 @@
-"""Gemini, best model only, every key in turn. The owner keeps several keys (one per Google project) to stretch the
-free allowance: a key that hits a per-minute limit rests for the delay Google gives; a key out of its daily allowance
-rests until midnight Pacific; a key with no quota in its region, or one Google refuses, is dropped for the session.
-When no key can answer within the step's time budget, QuotaWait/StepTimeout is raised: the step saves its progress and
-the orchestrator starts it again later. Limits are per Google project, so two keys of one project simply both rest."""
+"""The studio's models. Text is Groq (free), the narrator is Kokoro (local, no key), and pictures are judged by Gemini.
+
+Gemini keeps two keys (one per Google project) only for vision: a key that hits a per-minute limit rests for the delay
+Google gives; a key out of its daily allowance rests until midnight Pacific; a key with no quota in its region, or one
+Google refuses, is dropped for the session. When no key can answer within the step's time budget, QuotaWait/StepTimeout
+is raised: the step saves its progress and the orchestrator starts it again later. Limits are per Google project, so
+two keys of one project simply both rest."""
 import base64
 import io
 import json
@@ -12,9 +14,10 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
-from .config import TEXT_MODEL, TTS_MODEL, VOICE, env
+from .config import GROQ_MODEL, KOKORO_VOICE, VISION_MODEL, env
 
 URL = "https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent"
+GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 LONG_WAIT = 20 * 60          # a rest longer than this ends the kernel's session instead of idling it
 MAX_5XX = 4                  # 5xx/network failures in one call before giving up (or waiting for the daily reset)
 
@@ -183,6 +186,73 @@ def _call(model, body, timeout=600):
         return cands[0]["content"]["parts"]
 
 
+def _groq(messages, temperature=0.9, max_tokens=16000, json_mode=False, timeout=600):
+    """Groq's free chat API: the story writer and editor. Raises QuotaWait when the daily allowance is spent."""
+    key = env().get("GROQ_API_KEY")
+    if not key:
+        raise RuntimeError("GROQ_API_KEY is missing")
+    tries_5xx = 0
+    blind_waits = 0
+    while True:
+        now = time.time()
+        if _deadline and now > _deadline:
+            raise StepTimeout(f"{GROQ_MODEL}: the step's time budget is spent")
+        body = {"model": GROQ_MODEL, "messages": messages, "temperature": temperature, "max_tokens": max_tokens}
+        if json_mode:
+            body["response_format"] = {"type": "json_object"}
+        call_timeout = max(10, min(timeout, int(_deadline - now))) if _deadline else timeout
+        req = urllib.request.Request(GROQ_URL, data=json.dumps(body).encode(), headers={
+            "Authorization": "Bearer " + key, "Content-Type": "application/json", "User-Agent": "studio/1.0"})
+        try:
+            r = json.load(urllib.request.urlopen(req, timeout=call_timeout))
+        except urllib.error.HTTPError as e:
+            text = e.read().decode("utf-8", "replace")
+            if e.code == 429:
+                try:
+                    wait = float(e.headers.get("retry-after")) + 1
+                    blind_waits = 0
+                except (TypeError, ValueError):
+                    blind_waits += 1                 # no reset time given: assume the daily allowance after three tries
+                    if blind_waits > 3:
+                        raise QuotaWait(now + LONG_WAIT + 1, GROQ_MODEL)
+                    wait = 30.0
+                if wait > LONG_WAIT:                 # the daily allowance is spent; Gemini can cover the few text calls
+                    raise QuotaWait(now + wait, GROQ_MODEL)
+                if _deadline:
+                    wait = min(wait, max(1.0, _deadline - now))
+                log(f"Groq is rate-limited; rests {wait:.0f}s")
+                time.sleep(wait)
+                continue
+            if e.code in (401, 403):
+                raise RuntimeError(f"Groq refused the key (HTTP {e.code}): {text[:200]}")
+            if e.code in (500, 502, 503, 504, 529):
+                tries_5xx += 1
+                if tries_5xx > MAX_5XX:
+                    raise RuntimeError(f"Groq is unavailable (HTTP {e.code} after {MAX_5XX} tries): {text[:200]}")
+                wait = min(15 * tries_5xx, 180)
+                if _deadline:
+                    wait = min(wait, max(1.0, _deadline - now))
+                log(f"Groq got {e.code}; rests {wait}s ({tries_5xx}/{MAX_5XX})")
+                time.sleep(wait)
+                continue
+            raise RuntimeError(f"Groq HTTP {e.code}: {text[:300]}")
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+            tries_5xx += 1
+            if tries_5xx > MAX_5XX:
+                raise RuntimeError(f"Groq network error after {MAX_5XX} tries: {type(e).__name__}")
+            wait = min(15 * tries_5xx, 180)
+            if _deadline:
+                wait = min(wait, max(1.0, _deadline - now))
+            log(f"Groq network error ({type(e).__name__}); rests {wait}s ({tries_5xx}/{MAX_5XX})")
+            time.sleep(wait)
+            continue
+        choice = (r.get("choices") or [{}])[0]
+        out = (choice.get("message") or {}).get("content") or ""
+        if not out.strip():
+            raise Refused(json.dumps(r)[:300])
+        return out
+
+
 def _jpeg(path_or_img, max_side=1536):
     from PIL import Image
     im = Image.open(path_or_img).convert("RGB") if isinstance(path_or_img, str) else path_or_img.convert("RGB")
@@ -204,6 +274,22 @@ def _json(text):
 
 
 def text(prompt, system=None, temperature=0.9, max_tokens=16000, json_mode=False, images=(), video=None):
+    """Text-only work goes to Groq; anything with pictures or video goes to Gemini (vision). If Groq is spent or
+    refuses, the few text calls of a step fall back to Gemini rather than stopping production."""
+    if not (images or video):
+        messages = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": prompt}]
+        try:
+            for attempt in range(3):
+                out = _groq(messages, temperature=temperature, max_tokens=max_tokens, json_mode=json_mode)
+                if not json_mode:
+                    return out.strip()
+                try:
+                    return _json(out)
+                except Exception:
+                    if attempt == 2:
+                        raise
+        except (QuotaWait, RuntimeError, Refused, ValueError) as e:
+            log(f"text: Groq did not answer ({type(e).__name__}); asking Gemini instead")
     parts = [_jpeg(i) for i in images]
     if video:
         parts.append({"inline_data": {"mime_type": "video/mp4", "data": base64.b64encode(open(video, "rb").read()).decode()}})
@@ -215,7 +301,7 @@ def text(prompt, system=None, temperature=0.9, max_tokens=16000, json_mode=False
     if system:
         body["systemInstruction"] = {"parts": [{"text": system}]}
     for attempt in range(3):
-        out = "".join(p.get("text", "") for p in _call(TEXT_MODEL, body) if not p.get("thought"))
+        out = "".join(p.get("text", "") for p in _call(VISION_MODEL, body) if not p.get("thought"))
         if not json_mode:
             return out.strip()
         try:
@@ -226,12 +312,30 @@ def text(prompt, system=None, temperature=0.9, max_tokens=16000, json_mode=False
     return None
 
 
-def tts(prompt, voice=VOICE):
-    """-> mono float32 at 24 kHz."""
+_KOKORO = None
+
+
+def _kokoro():
+    """The local narrator, loaded once per kernel: 82M parameters on the CPU, no key and no quota."""
+    global _KOKORO
+    if _KOKORO is None:
+        from kokoro import KPipeline
+        _KOKORO = KPipeline(lang_code="a")
+    return _KOKORO
+
+
+def tts(text, direction=None, voice=None):
+    """-> mono float32 at 24 kHz. Kokoro speaks only the passage; `direction` is for models that follow directions."""
     import numpy as np
-    body = {"contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {"responseModalities": ["AUDIO"],
-                                 "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}}}}
-    parts = _call(TTS_MODEL, body)
-    pcm = base64.b64decode(next(p for p in parts if "inlineData" in p)["inlineData"]["data"])
-    return np.frombuffer(pcm, "<i2").astype(np.float32) / 32768
+    parts, last = [], None
+    for r in _kokoro()(text, voice=voice or KOKORO_VOICE, speed=1.0):
+        a = r.output.audio
+        a = a.detach().cpu().numpy() if hasattr(a, "detach") else np.asarray(a)
+        pieces = getattr(r, "text_index", None)        # a new passage (scene) gets a short silence before it
+        if last is not None and pieces != last:
+            parts.append(np.zeros(int(0.25 * 24000), np.float32))
+        parts.append(a.astype(np.float32))
+        last = pieces
+    if not parts:
+        raise Refused("Kokoro returned no audio")
+    return np.concatenate(parts)

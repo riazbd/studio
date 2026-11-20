@@ -40,7 +40,7 @@ if subprocess.run("which ffmpeg", shell=True, capture_output=True).returncode:
     subprocess.run("apt-get update -qq && apt-get install -y -qq ffmpeg > /dev/null", shell=True)
 '''
 
-CPU_INSTALL = {"voice": "faster-whisper", "final": "", "write": "", "vision": "", "shorts": ""}
+CPU_INSTALL = {"voice": "faster-whisper kokoro", "final": "", "write": "", "vision": "", "shorts": ""}
 
 
 def _module(name):
