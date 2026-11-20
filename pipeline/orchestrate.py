@@ -227,9 +227,13 @@ def status_page(st):
         for ep, E in sorted(st["eps"].items(), reverse=True)[:14]:
             steps = " · ".join(f"{s}:{E['steps'][s]['state']}" for s in ORDER)
             rows.append(f"<tr><td>{ep}</td><td>{E.get('title') or ''}</td><td>{steps}</td></tr>")
+        q = st.get("shorts") or []
+        done = sum(1 for e in q if e.get("state") == "done")
+        nxt = min((e["at"] for e in q if e.get("state") == "pending"), default=None)
+        shorts_line = f"<p>Shorts: {done} uploaded" + (f"; next {datetime.fromtimestamp(nxt, BD):%d %b %H:%M}" if nxt else "") + "</p>"
         html = ("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><title>Studio status</title>"
                 "<style>body{font:15px system-ui;margin:24px;background:#faf8f4;color:#222}td{padding:6px 10px;border-bottom:1px solid #ddd}</style>"
-                f"<h1>Studio</h1><p>Updated {bd_now():%d %b %H:%M} (Bangladesh)</p><table>{''.join(rows)}</table>")
+                f"<h1>Studio</h1><p>Updated {bd_now():%d %b %H:%M} (Bangladesh)</p><table>{''.join(rows)}</table>{shorts_line}")
         open("/var/www/story-factory/status.html", "w", encoding="utf-8").write(html)
     except Exception:
         pass
