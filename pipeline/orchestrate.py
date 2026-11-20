@@ -100,7 +100,7 @@ def shorts_tick(root, st, work):
                 short_failed(running, str(s.get("msg"))[:300])
             return True
         k = kernels.status("shorts")
-        if k in ("error", "cancel") or (k == "complete" and now - running["pushed_at"] > 300) \
+        if k in ("error", "cancel") or (k == "complete" and now - running["pushed_at"] > 900) \
                 or now - running["pushed_at"] > 3600:
             short_failed(running, f"Kaggle job ended ({k}) without a result")
             return True
