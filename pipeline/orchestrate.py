@@ -58,22 +58,27 @@ def read_status(fid, step):
     return drive.get_json(fid, f"status_{step}.json")
 
 
-def next_bd(hour, after):
-    t = datetime.fromtimestamp(after, BD).replace(hour=hour, minute=0, second=0, microsecond=0)
-    if t.timestamp() <= after:
-        t += timedelta(days=1)
-    return t.timestamp()
-
-
 def schedule_shorts(st, ep, n, after=None):
-    """Queue n Shorts at the next of the four daily times, one slot after another."""
+    """Queue n Shorts as one daily set: the first day whose four times are all still ahead and free.
+    A day never carries more than four Shorts, even when the previous episode's set slipped to it."""
     q = st.setdefault("shorts", [])
-    after = after or time.time() + 1800
+    after = after or time.time()
+    used = set()
+    for e in q:
+        if e.get("state") != "failed":
+            t = datetime.fromtimestamp(e["at"], BD)
+            used.add((t.date(), t.hour))
+    day = datetime.fromtimestamp(after, BD).date()
+    hours = SHORT_HOURS[:n]
+    while True:
+        slots = [datetime(day.year, day.month, day.day, h, tzinfo=BD) for h in hours]
+        if all(s.timestamp() > after and (day, s.hour) not in used for s in slots):
+            break
+        day += timedelta(days=1)
     made = []
-    for i in range(n):
-        at = next_bd(SHORT_HOURS[i % len(SHORT_HOURS)], after)
-        after = at + 60                     # a later slot can never be scheduled before an earlier one
-        made.append({"ep": ep, "slot": i + 1, "at": at, "state": "pending", "tries": 0})
+    for i, s in enumerate(slots):
+        made.append({"ep": ep, "slot": i + 1, "at": s.timestamp(), "state": "pending", "tries": 0})
+        used.add((day, s.hour))
     q.extend(made)
     st["shorts"] = q[-200:]                 # old entries are history; state.json must stay small
     return made

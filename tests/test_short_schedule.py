@@ -2,6 +2,7 @@
 
 Run: python tests/test_short_schedule.py
 """
+from collections import Counter
 import sys
 import time
 from datetime import datetime
@@ -30,6 +31,24 @@ hours = [datetime.fromtimestamp(e["at"], o.BD).hour for e in made]
 assert hours == [10, 14, 18, 22], hours
 assert all(e["state"] == "pending" for e in made)
 print("PASS four Shorts queued at 10, 14, 18, 22 BD")
+
+# a film finished before 10:00 still uses today's four slots
+st3 = {"shorts": []}
+early = datetime(2026, 11, 21, 9, 40, tzinfo=o.BD).timestamp()
+c = o.schedule_shorts(st3, "ep001", 4, after=early)
+assert datetime.fromtimestamp(c[0]["at"], o.BD).date().isoformat() == "2026-11-21"
+print("PASS a film finished before 10:00 uses today's four slots")
+
+# a late set does not share its day with the next episode's set
+st2 = {"shorts": []}
+late = datetime(2026, 11, 21, 10, 30, tzinfo=o.BD).timestamp()
+a = o.schedule_shorts(st2, "ep001", 4, after=late)
+b = o.schedule_shorts(st2, "ep002", 4, after=datetime(2026, 11, 22, 4, 0, tzinfo=o.BD).timestamp())
+per_day = Counter(datetime.fromtimestamp(e["at"], o.BD).date().isoformat() for e in st2["shorts"])
+assert max(per_day.values()) == 4, per_day
+assert datetime.fromtimestamp(a[0]["at"], o.BD).date().isoformat() == "2026-11-22"
+assert datetime.fromtimestamp(b[0]["at"], o.BD).date().isoformat() == "2026-11-23"
+print("PASS two episodes keep four Shorts per day")
 
 # not due yet: nothing starts
 assert o.shorts_tick("root", st, "work") is False and pushed == []

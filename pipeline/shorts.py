@@ -51,6 +51,14 @@ def _cut(film, start, seconds, out):
                    check=True)
 
 
+def _tags(meta):
+    """The story's tags plus the Shorts tags, as a list even if Gemini answered with one string."""
+    tags = meta.get("tags") or []
+    if isinstance(tags, str):
+        tags = [t.strip() for t in tags.split(",") if t.strip()]
+    return list(dict.fromkeys(list(tags) + TAGS))[:30]
+
+
 def make(ep, plan, meta, shots, film, url, log):
     """Cut the four Shorts and leave their titles and descriptions in shorts.json (already made ones are kept)."""
     have = ep.load_json("shorts.json")
@@ -62,6 +70,7 @@ def make(ep, plan, meta, shots, film, url, log):
     if total < SHORT_SECONDS + 2:
         raise RuntimeError(f"the film is only {total:.0f}s; too short for a Short")
     scenes = {f"scene_{s['id']:03d}": s for s in plan.get("scenes", [])}
+    tags = _tags(meta)
     items = []
     for i in range(4):
         start, seconds = _pick(shots, total, i)
@@ -80,7 +89,7 @@ def make(ep, plan, meta, shots, film, url, log):
         items.append({"slot": i + 1, "file": name, "start": start, "seconds": round(got, 2),
                       "title": f"{hook} #shorts"[:100],
                       "description": desc[:4900],
-                      "tags": list(dict.fromkeys((meta.get("tags") or []) + TAGS))[:30]})
+                      "tags": tags})
         ep.push(name)
         log(f"short {i + 1}: {start:.1f}s + {got:.0f}s -> {items[-1]['title']}")
     data = {"film": os.path.basename(film), "total": round(total, 2), "items": items}
@@ -104,7 +113,7 @@ def upload(ep, args, log):
     ep.pull(item["file"])
     log(f"uploading short {slot}: {item['title']}")
     vid = youtube.upload(ep.path(item["file"]), item["title"], item["description"], item["tags"], privacy="unlisted")
-    rec = {"id": vid, "url": f"https://youtu.be/{vid}", "title": item["title"], "time": time.time()}
+    rec = {"id": vid, "url": f"https://youtu.be/{vid}", "title": item["title"], "uploaded_at": time.time()}
     done[str(slot)] = rec
     ep.save_json("shorts_uploaded.json", done)
     log(f"short {slot} uploaded: {rec['url']}")

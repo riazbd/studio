@@ -77,6 +77,10 @@ assert os.path.exists(os.path.join(ep.dir, "shorts.json"))
 assert {i["slot"] for i in data["items"]} == {1, 2, 3, 4}
 print("PASS four 1080x1920 clips, titles, descriptions, shorts.json")
 
+assert shorts._tags({"tags": "a, b"})[:2] == ["a", "b"]
+assert shorts._tags({"tags": ["x"]})[0] == "x"
+print("PASS tags accept a list or a string")
+
 # a second make is a no-op
 again = shorts.make(ep, plan, meta, shots, film, "https://youtu.be/long", lambda *a: None)
 assert again == data

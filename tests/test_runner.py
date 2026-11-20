@@ -28,6 +28,7 @@ def fake_ep(name):
     return ep
 
 
+RealEp = runner.Ep
 runner.Ep = fake_ep
 
 # a step that finishes
@@ -65,5 +66,18 @@ def check(ep, args):
 runner.run("engine", "ep001", fn=check)
 assert gem._deadline is not None
 print("PASS deadline set")
+
+# a result's own "time" must not override the status file's timestamp (Shorts carry an upload time)
+captured = {}
+real_put = runner.drive.put_json
+runner.drive.put_json = lambda fid, name, obj: captured.update(obj)
+try:
+    ep = RealEp.__new__(RealEp)
+    ep.fid = "fid"
+    ep.status("shorts", "done", time=1.0, url="u")
+finally:
+    runner.drive.put_json = real_put
+assert captured["time"] > 1000 and captured["url"] == "u"
+print("PASS status time wins over a result's time")
 
 print("\nALL RUNNER TESTS PASSED")

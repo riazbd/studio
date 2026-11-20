@@ -186,7 +186,8 @@ def thumbnail(ep, plan, meta, out):
 
 
 def run(ep, args, log):
-    ep.pull("plan.json", "meta.json", "voice.json", "voice__", "images__", "render__", "fake.json", "youtube.json")
+    ep.pull("plan.json", "meta.json", "voice.json", "voice__", "images__", "render__", "fake.json", "youtube.json",
+            "shorts.json", "short_")
     plan, meta, vj = ep.load_json("plan.json"), ep.load_json("meta.json", {}), ep.load_json("voice.json")
     shots, narrs, total = timeline(plan, vj, os.path.join(ep.dir, "render"))
     missing = len(plan["scenes"]) - len(shots)

@@ -77,8 +77,8 @@ def _classify_429(text):
 
 
 def _daily_ready(model, now):
-    """The earliest daily reset, if a key is resting that long."""
-    return min((t for (k, m), t in _rest.items() if m == model and t - now > LONG_WAIT), default=None)
+    """The earliest daily reset, if a live key is resting that long."""
+    return min((t for (k, m), t in _rest.items() if k not in _dead and m == model and t - now > LONG_WAIT), default=None)
 
 
 def pacific_midnight(now=None):

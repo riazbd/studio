@@ -49,7 +49,8 @@ class Ep:
         return json.load(open(p, encoding="utf-8")) if os.path.exists(p) else default
 
     def status(self, step, state, **kw):
-        drive.put_json(self.fid, f"status_{step}.json", {"state": state, "time": time.time(), **kw})
+        # the status' own clock must always win: a step's result may carry a "time" of its own
+        drive.put_json(self.fid, f"status_{step}.json", {"state": state, **kw, "time": time.time()})
 
 
 def log(*a):
