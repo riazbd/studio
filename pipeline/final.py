@@ -14,7 +14,7 @@ import sys
 
 import numpy as np
 
-from . import drive, gem, tg, youtube
+from . import drive, gem, shorts, tg, youtube
 from .config import ROOT
 
 sys.path.insert(0, str(ROOT / "spike"))
@@ -218,6 +218,21 @@ def run(ep, args, log):
         youtube.thumbnail(vid, ep.path("thumbnail.jpg"))
         yt = {"id": vid, "url": f"https://youtu.be/{vid}", "drive": drive.link(drive_id), "assembled_with": how,
               "minutes": round(total / 60, 1)}
+        ep.save_json("youtube.json", yt)
+    # four vertical Shorts cut from the film; the orchestrator uploads them one by one at their times
+    film = ep.path("final.mp4")
+    if not os.path.exists(film) and yt.get("drive"):
+        f = drive.ls(ep.fid).get(f"{plan['title']}.mp4")
+        if f:
+            drive.get(f["id"], film)
+    if os.path.exists(film):
+        try:
+            sh = shorts.make(ep, plan, meta, shots, film, yt.get("url"), log)
+            yt["shorts"] = len(sh.get("items", []))
+        except Exception as e:
+            log("shorts failed:", str(e)[:300])
+            yt["shorts"] = 0
+            tg.send(f"⚠️ {ep.name}: Shorts কাটা যায়নি ({str(e)[:150]}).")
         ep.save_json("youtube.json", yt)
     # the film and its record stay on Drive; candidate pictures and raw shots are cleared to keep Drive from filling
     for name, f in drive.ls(ep.fid).items():

@@ -17,7 +17,7 @@ WORK = "/tmp/studio"
 # A step that cannot finish inside its budget leaves cleanly: the orchestrator starts it again later. The GPU steps get
 # most of Kaggle's 12 hours; the CPU steps are short unless Gemini is stuck, and then waiting longer only wastes a day.
 BUDGET = {"write": 45 * 60, "voice": 3 * 3600, "images": 8 * 3600, "vision": 45 * 60,
-          "engine": 10 * 3600, "final": 4 * 3600}
+          "engine": 10 * 3600, "final": 4 * 3600, "shorts": 45 * 60}
 
 
 class Ep:
@@ -141,7 +141,13 @@ def step_final(ep, args):
     return final.run(ep, args, log)
 
 
-STEPS = {"write": step_write, "voice": step_voice, "vision": step_vision, "final": step_final}
+# ------------------------------------------------------------------ shorts (one vertical clip per run, unlisted)
+def step_shorts(ep, args):
+    from . import shorts
+    return shorts.upload(ep, args, log)
+
+
+STEPS = {"write": step_write, "voice": step_voice, "vision": step_vision, "final": step_final, "shorts": step_shorts}
 
 
 def run(step, ep_name, args=None, fn=None):

@@ -17,6 +17,7 @@ BD = timezone(timedelta(hours=6))
 START_HOUR = 14                 # Bangladesh time; the free allowance resets at 14:00
 POLL = 180
 MAX_TRIES = 3
+SHORT_HOURS = (10, 14, 18, 22)  # the four Shorts go out at these Bangladesh times, one at a time
 ORDER = ["write", "voice", "images", "vision", "engine", "final"]
 DEPS = {"write": [], "voice": ["write"], "images": ["write"], "vision": ["images"], "engine": ["vision", "voice"], "final": ["engine"]}
 NAMES = {"write": "গল্প লেখা", "voice": "কণ্ঠ", "images": "ছবি আঁকা", "vision": "ছবি বাছাই", "engine": "অ্যানিমেশন", "final": "শব্দ, Remotion আর আপলোড"}
@@ -55,6 +56,77 @@ def should_start(st):
 
 def read_status(fid, step):
     return drive.get_json(fid, f"status_{step}.json")
+
+
+def next_bd(hour, after):
+    t = datetime.fromtimestamp(after, BD).replace(hour=hour, minute=0, second=0, microsecond=0)
+    if t.timestamp() <= after:
+        t += timedelta(days=1)
+    return t.timestamp()
+
+
+def schedule_shorts(st, ep, n, after=None):
+    """Queue n Shorts at the next of the four daily times, one slot after another."""
+    q = st.setdefault("shorts", [])
+    after = after or time.time() + 1800
+    made = []
+    for i in range(n):
+        at = next_bd(SHORT_HOURS[i % len(SHORT_HOURS)], after)
+        after = at + 60                     # a later slot can never be scheduled before an earlier one
+        made.append({"ep": ep, "slot": i + 1, "at": at, "state": "pending", "tries": 0})
+    q.extend(made)
+    st["shorts"] = q[-200:]                 # old entries are history; state.json must stay small
+    return made
+
+
+def shorts_tick(root, st, work):
+    """Upload one Short at a time: start its kernel when its time comes, hear the result, retry a failure."""
+    q = st.get("shorts") or []
+    now = time.time()
+    running = next((e for e in q if e["state"] == "pushed"), None)
+    if running:
+        fid = drive.folder(running["ep"], root)
+        s = drive.get_json(fid, "status_shorts.json")
+        try:
+            same_slot = int(s.get("slot", 0)) == running["slot"] if s else False
+        except (TypeError, ValueError):
+            same_slot = False
+        fresh = bool(s) and s.get("time", 0) >= running["pushed_at"] - 60 and s.get("state") != "running" and same_slot
+        if fresh:
+            if s["state"] == "done":
+                running.update(state="done", url=s.get("url"))
+                tg.send(f"📱 {running['ep']}: Short {running['slot']}/4 আপলোড হলো (unlisted): {s.get('url')}")
+            else:
+                short_failed(running, str(s.get("msg"))[:300])
+            return True
+        k = kernels.status("shorts")
+        if k in ("error", "cancel") or (k == "complete" and now - running["pushed_at"] > 300) \
+                or now - running["pushed_at"] > 3600:
+            short_failed(running, f"Kaggle job ended ({k}) without a result")
+            return True
+        return False
+    due = sorted((e for e in q if e["state"] == "pending" and e.get("at", 0) <= now), key=lambda e: e["at"])
+    if not due:
+        return False
+    e = due[0]
+    try:
+        kernels.push("shorts", e["ep"], {"slot": e["slot"]}, work)
+        e.update(state="pushed", pushed_at=now)
+        print(e["ep"], "short", e["slot"], "pushed", flush=True)
+    except Exception as ex:
+        short_failed(e, f"push failed: {str(ex)[:250]}")
+    return True
+
+
+def short_failed(e, msg):
+    e["tries"] = e.get("tries", 0) + 1
+    e["msg"] = msg
+    e["state"] = "failed" if e["tries"] >= 3 else "pending"
+    e["at"] = time.time() + 1800
+    if e["state"] == "failed":
+        tg.send(f"❌ {e['ep']}: Short {e['slot']}/4 তিনবার ব্যর্থ, বাদ দেওয়া হলো।\n{msg[:300]}")
+    else:
+        tg.send(f"⚠️ {e['ep']}: Short {e['slot']}/4 ব্যর্থ ({msg[:200]}). ৩০ মিনিট পরে আবার চেষ্টা হবে।")
 
 
 def advance(root, st, work):
@@ -97,6 +169,10 @@ def advance(root, st, work):
         if s["state"] == "done":
             S["state"] = "done"; S["out"] = {k: v for k, v in s.items() if k not in ("state", "time", "tb")}
             note(ep, step, S["out"], E)
+            if step == "final" and int(S["out"].get("shorts") or 0):
+                made = schedule_shorts(st, ep, int(S["out"]["shorts"]))
+                when = ", ".join(datetime.fromtimestamp(e["at"], BD).strftime("%d %b %H:%M") for e in made)
+                tg.send(f"📱 {ep}: {len(made)}টা Short তৈরি। এক এক করে unlisted আপলোড হবে: {when} (বাংলাদেশ সময়)।")
             if step == "vision" and S["out"].get("redo"):
                 rnd = int(E["steps"]["images"].get("args", {}).get("round", 0)) + 1
                 E["steps"]["images"].update(state="pending", args={"round": rnd, "scenes": S["out"]["redo"]})
@@ -167,6 +243,7 @@ def once(work):
         new_episode(st); changed = True
     if st.get("current") and st["eps"][st["current"]].get("done") is None:
         changed |= advance(root, st, work)
+    changed |= shorts_tick(root, st, work)
     if changed:
         save_state(root, st)
     status_page(st)

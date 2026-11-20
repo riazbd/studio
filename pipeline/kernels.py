@@ -12,7 +12,7 @@ import zipfile
 from .config import KAGGLE_USER, ROOT, env
 
 SLUGS = {"write": "cozy-write", "voice": "cozy-voice", "images": "cozy-episode-images", "vision": "cozy-vision",
-         "engine": "cozy-engine", "final": "cozy-final"}
+         "engine": "cozy-engine", "final": "cozy-final", "shorts": "cozy-shorts"}
 GPU = {"images", "engine"}
 SPIKE = ["env.py", "scene_understand.py", "fake_check.py", "voice_check.py", "audio_engine.py", "produce_final.py",
          "lightmodel.py", "seasonmodel.py", "derive.py", "world.py", "rain2.py", "engine_fx.py", "glass.py", "beams.py", "engine_main.py"]
@@ -40,7 +40,7 @@ if subprocess.run("which ffmpeg", shell=True, capture_output=True).returncode:
     subprocess.run("apt-get update -qq && apt-get install -y -qq ffmpeg > /dev/null", shell=True)
 '''
 
-CPU_INSTALL = {"voice": "faster-whisper", "final": "", "write": "", "vision": ""}
+CPU_INSTALL = {"voice": "faster-whisper", "final": "", "write": "", "vision": "", "shorts": ""}
 
 
 def _module(name):
