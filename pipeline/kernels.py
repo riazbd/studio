@@ -13,7 +13,7 @@ from .config import KAGGLE_USER, ROOT, env
 
 SLUGS = {"write": "cozy-write", "voice": "cozy-voice", "images": "cozy-episode-images", "vision": "cozy-vision",
          "engine": "cozy-engine", "final": "cozy-final", "shorts": "cozy-shorts"}
-GPU = {"images", "engine"}
+GPU = {"images", "vision", "engine"}
 SPIKE = ["env.py", "scene_understand.py", "fake_check.py", "voice_check.py", "audio_engine.py", "produce_final.py",
          "lightmodel.py", "seasonmodel.py", "derive.py", "world.py", "rain2.py", "engine_fx.py", "glass.py", "beams.py", "engine_main.py"]
 
@@ -123,6 +123,16 @@ def body(ep, args):
 run("images", EP, ARGS, fn=body)
 '''
 
+VISION = r'''
+import os
+os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"
+subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-U", "transformers", "bitsandbytes"], check=False)
+from pipeline.config import env as _env
+os.environ["HF_TOKEN"] = _env().get("HF_TOKEN", "")
+from pipeline.runner import run
+run("vision", EP, ARGS)
+'''
+
 ENGINE_MAIN = r'''
 import re as _re
 from pipeline import drive as _drive
@@ -167,6 +177,8 @@ def script(step, ep, args):
     pre = f"STEP = {step!r}\nEP = {ep!r}\nARGS = {json.dumps(args)}\nCODE_ZIP = {code_zip()!r}\n" + BOOT
     if step == "images":
         return pre + IMAGES
+    if step == "vision":
+        return pre + VISION
     if step == "engine":
         fx = open(ROOT / "spike" / "kaggle_fx" / "fx.py", encoding="utf-8").read()
         header = fx[:fx.index("# ---------------------------------------------------------------- effects")]

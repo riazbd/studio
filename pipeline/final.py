@@ -65,13 +65,7 @@ def fake_checks(ep, shots, log):
                         "-c:v", "libx264", "-crf", "30", "-an", out], check=True)
         small.append((s["name"], out))
     for i in range(0, len(small), 5):
-        try:
-            r = vision.fake_check(small[i:i + 5])
-        except gem.QuotaWait:
-            log("fake check: allowance spent; the rest is skipped for this film")
-            break
-        except Exception as e:
-            log("fake check failed:", str(e)[:200]); continue
+        r = vision.fake_check(small[i:i + 5])
         for n, _ in small[i:i + 5]:
             rep[n] = r.get(n, {"faults": [], "pass": None})
         ep.save_json("fake.json", rep)
