@@ -15,7 +15,7 @@ SLUGS = {"write": "cozy-write", "voice": "cozy-voice", "images": "cozy-episode-i
          "engine": "cozy-engine", "final": "cozy-final", "shorts": "cozy-shorts"}
 GPU = {"images", "vision", "engine"}
 SPIKE = ["env.py", "scene_understand.py", "fake_check.py", "voice_check.py", "audio_engine.py", "produce_final.py",
-         "lightmodel.py", "seasonmodel.py", "derive.py", "world.py", "rain2.py", "engine_fx.py", "glass.py", "beams.py", "engine_main.py"]
+         "lightmodel.py", "seasonmodel.py", "derive.py", "world.py", "rain2.py", "engine_fx.py", "glass.py", "beams.py", "engine_main.py", "vlm_local.py"]
 
 
 def code_zip():
