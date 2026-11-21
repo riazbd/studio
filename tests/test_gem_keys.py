@@ -101,25 +101,31 @@ assert parts[0]["text"] == "ok"
 assert gem.env()["GEMINI_KEYS"][-1] == KEYS[0]
 print("PASS healthy key answers and rotates")
 
-# 6. 5xx is capped instead of holding the kernel forever
+# 6. a 5xx key cools down instead of holding the kernel forever
 reset(KEYS[:1])
-old_max = gem.MAX_5XX
-gem.MAX_5XX = 0
+old_max, old_cd = gem.MAX_5XX, gem.COOLDOWN
+gem.MAX_5XX, gem.COOLDOWN = 0, 1
+gem.set_deadline(1)
+before = time.time()
 try:
     fake_urlopen(http_error(503, "{}"))
-    expect("5xx capped -> RuntimeError", lambda: gem._call("m", {}), RuntimeError, "unavailable")
+    expect("5xx capped -> cooldown -> StepTimeout", lambda: gem._call("m", {}), gem.StepTimeout)
+    assert time.time() - before < 5
 finally:
-    gem.MAX_5XX = old_max
+    gem.MAX_5XX, gem.COOLDOWN = old_max, old_cd
 
-# 6b. a 5xx key gives up to the other key's daily reset instead of burning the step
+# 6b. a 5xx key cools down and tries again; it does not sit until the other key's midnight
 reset(KEYS[:2])
-old_max = gem.MAX_5XX
-gem.MAX_5XX = 0
+old_max, old_cd = gem.MAX_5XX, gem.COOLDOWN
+gem.MAX_5XX, gem.COOLDOWN = 0, 1
+gem.set_deadline(1)
+before = time.time()
 try:
     fake_urlopen(http_error(429, DAILY), http_error(503, "{}"))
-    expect("5xx + daily -> QuotaWait", lambda: gem._call("m", {}), gem.QuotaWait)
+    expect("5xx + daily -> short cooldown, then the budget", lambda: gem._call("m", {}), gem.StepTimeout)
+    assert time.time() - before < 5
 finally:
-    gem.MAX_5XX = old_max
+    gem.MAX_5XX, gem.COOLDOWN = old_max, old_cd
 
 # 7. a spent time budget ends the call
 reset()

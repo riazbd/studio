@@ -40,7 +40,7 @@ if subprocess.run("which ffmpeg", shell=True, capture_output=True).returncode:
     subprocess.run("apt-get update -qq && apt-get install -y -qq ffmpeg > /dev/null", shell=True)
 '''
 
-CPU_INSTALL = {"voice": "faster-whisper kokoro", "final": "", "write": "", "vision": "", "shorts": ""}
+CPU_INSTALL = {"voice": "faster-whisper kokoro==0.9.4", "final": "", "write": "", "vision": "", "shorts": ""}
 
 
 def _module(name):
@@ -174,7 +174,13 @@ def script(step, ep, args):
                                              "glass.py", "beams.py", "engine_main.py"))
         return pre + header + mods + ENGINE_MAIN
     pip = CPU_INSTALL.get(step, "")
-    inst = f"subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', *{pip.split()!r}], check=False)\n" if pip else ""
+    inst = ""
+    if pip:
+        # Kaggle's Python is new; an old pip tries to build packages that already have wheels. Refresh pip first,
+        # then show why an install failed instead of dying later with "module not found".
+        inst = ("subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', '-U', 'pip', 'setuptools', 'wheel'], check=False)\n"
+                f"_r = subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', *{pip.split()!r}], capture_output=True, text=True)\n"
+                "_r.returncode and print('pip install failed:', (_r.stdout or '')[-2000:], (_r.stderr or '')[-4000:], flush=True)\n")
     return pre + inst + "from pipeline.runner import run\nrun(STEP, EP, ARGS)\n"
 
 
@@ -200,8 +206,10 @@ def kaggle(*a, capture=True):
     import tempfile
     cfg = os.path.join(tempfile.gettempdir(), "studio_kaggle_cfg")
     os.makedirs(cfg, exist_ok=True)
-    envv = dict(os.environ, KAGGLE_USERNAME=e["KAGGLE_USERNAME"], KAGGLE_API_TOKEN=e["KAGGLE_API_TOKEN"], KAGGLE_CONFIG_DIR=cfg)
-    return subprocess.run([sys.executable, "-m", "kaggle.cli", *a], env=envv, capture_output=capture, text=True, timeout=600)
+    envv = dict(os.environ, KAGGLE_USERNAME=e["KAGGLE_USERNAME"], KAGGLE_API_TOKEN=e["KAGGLE_API_TOKEN"],
+                KAGGLE_CONFIG_DIR=cfg, PYTHONIOENCODING="utf-8")
+    return subprocess.run([sys.executable, "-m", "kaggle.cli", *a], env=envv, capture_output=capture, text=True,
+                          encoding="utf-8", errors="replace", timeout=600)
 
 
 def push(step, ep, args, work):

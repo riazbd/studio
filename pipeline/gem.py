@@ -19,7 +19,8 @@ from .config import GROQ_MODEL, KOKORO_VOICE, VISION_MODEL, env
 URL = "https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent"
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 LONG_WAIT = 20 * 60          # a rest longer than this ends the kernel's session instead of idling it
-MAX_5XX = 4                  # 5xx/network failures in one call before giving up (or waiting for the daily reset)
+MAX_5XX = 4                  # 5xx/network failures in one call before a cooldown
+COOLDOWN = 120               # how long a key that keeps failing 5xx rests before the same step tries it again
 
 
 class QuotaWait(Exception):
@@ -82,6 +83,29 @@ def _classify_429(text):
 def _daily_ready(model, now):
     """The earliest daily reset, if a live key is resting that long."""
     return min((t for (k, m), t in _rest.items() if k not in _dead and m == model and t - now > LONG_WAIT), default=None)
+
+
+def _short_rest(model, now):
+    """The soonest short rest (a 5xx or per-minute limit), if any live key will be back before long."""
+    return min((t for (k, m), t in _rest.items() if k not in _dead and m == model and now < t <= now + LONG_WAIT),
+               default=None)
+
+
+def _cool_or_give_up(model, now, error):
+    """After the 5xx retries: if a key is only cooling down, wait for it; if the only other key is daily-resting,
+    wait until that reset; otherwise the model is really down."""
+    soon = _short_rest(model, now)
+    if soon:
+        wait = min(max(1.0, soon - now), COOLDOWN)
+        if _deadline:
+            wait = min(wait, max(1.0, _deadline - now))
+        log(f"{model}: cooling down {wait:.0f}s before the next try")
+        time.sleep(wait)
+        return True
+    ready = _daily_ready(model, now)
+    if ready:
+        raise QuotaWait(ready, model)
+    raise error
 
 
 def pacific_midnight(now=None):
@@ -157,10 +181,11 @@ def _call(model, body, timeout=600):
             if e.code in (500, 502, 503, 504):
                 tries_5xx += 1
                 if tries_5xx > MAX_5XX:
-                    ready = _daily_ready(model, now)
-                    if ready:                            # the other key is only waiting for its daily reset
-                        raise QuotaWait(ready, model)
-                    raise RuntimeError(f"Gemini {model} is unavailable (HTTP {e.code} after {MAX_5XX} tries): {text[:300]}")
+                    _rest[(k, model)] = now + COOLDOWN  # its own cooldown, so the others' daily reset is not the only wait
+                    _cool_or_give_up(model, now, RuntimeError(
+                        f"Gemini {model} is unavailable (HTTP {e.code} after {MAX_5XX} tries): {text[:300]}"))
+                    tries_5xx = 0
+                    continue
                 wait = min(15 * tries_5xx, 180)
                 _rest[(k, model)] = now + wait
                 _rotate(k)
@@ -170,10 +195,10 @@ def _call(model, body, timeout=600):
         except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
             tries_5xx += 1
             if tries_5xx > MAX_5XX:
-                ready = _daily_ready(model, now)
-                if ready:
-                    raise QuotaWait(ready, model)
-                raise
+                _rest[(k, model)] = now + COOLDOWN
+                _cool_or_give_up(model, now, e)
+                tries_5xx = 0
+                continue
             wait = min(15 * tries_5xx, 180)
             _rest[(k, model)] = now + wait
             _rotate(k)
