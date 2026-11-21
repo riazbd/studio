@@ -8,7 +8,9 @@ two keys of one project simply both rest."""
 import base64
 import io
 import json
+import os
 import re
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -338,29 +340,37 @@ def text(prompt, system=None, temperature=0.9, max_tokens=16000, json_mode=False
 
 
 _KOKORO = None
+KOKORO_FILES = ("kokoro-v1.0.onnx", "voices-v1.0.bin")
+KOKORO_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/"
+
+
+def _kokoro_paths():
+    """The ONNX narrator's two files, downloaded once per kernel (Kaggle keeps nothing between runs)."""
+    base = os.environ.get("STUDIO_KOKORO_DIR") or os.path.join(tempfile.gettempdir(), "kokoro-onnx")
+    os.makedirs(base, exist_ok=True)
+    for name in KOKORO_FILES:
+        p = os.path.join(base, name)
+        if os.path.exists(p) and os.path.getsize(p) > 1_000_000:
+            continue
+        log(f"Kokoro: downloading {name}")
+        urllib.request.urlretrieve(KOKORO_URL + name, p + ".part")
+        os.replace(p + ".part", p)
+    return os.path.join(base, KOKORO_FILES[0]), os.path.join(base, KOKORO_FILES[1])
 
 
 def _kokoro():
-    """The local narrator, loaded once per kernel: 82M parameters on the CPU, no key and no quota."""
+    """Kokoro-82M on ONNX Runtime: 82M parameters on the CPU, no key, no quota, no torch."""
     global _KOKORO
     if _KOKORO is None:
-        from kokoro import KPipeline
-        _KOKORO = KPipeline(lang_code="a")
+        from kokoro_onnx import Kokoro
+        _KOKORO = Kokoro(*_kokoro_paths())
     return _KOKORO
 
 
 def tts(text, direction=None, voice=None):
     """-> mono float32 at 24 kHz. Kokoro speaks only the passage; `direction` is for models that follow directions."""
     import numpy as np
-    parts, last = [], None
-    for r in _kokoro()(text, voice=voice or KOKORO_VOICE, speed=1.0):
-        a = r.output.audio
-        a = a.detach().cpu().numpy() if hasattr(a, "detach") else np.asarray(a)
-        pieces = getattr(r, "text_index", None)        # a new passage (scene) gets a short silence before it
-        if last is not None and pieces != last:
-            parts.append(np.zeros(int(0.25 * 24000), np.float32))
-        parts.append(a.astype(np.float32))
-        last = pieces
-    if not parts:
-        raise Refused("Kokoro returned no audio")
-    return np.concatenate(parts)
+    a, sr = _kokoro().create(text, voice=voice or KOKORO_VOICE, speed=1.0, lang="en-us")
+    if sr != 24000:
+        raise RuntimeError(f"Kokoro returned {sr} Hz, the film needs 24000 Hz")
+    return np.asarray(a, dtype=np.float32)

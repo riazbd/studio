@@ -165,18 +165,13 @@ assert gem.text("write") == "seen" and used == [gem.VISION_MODEL]
 print("PASS Groq trouble falls back to Gemini for text")
 
 # 10. Kokoro speaks the passage only, never the spoken direction
-class FakeOut:
-    def __init__(self, audio):
-        self.output = type("Out", (), {"audio": audio})()
-
-
-class FakePipe:
-    def __call__(self, text, voice=None, speed=1):
+class FakeKokoro:
+    def create(self, text, voice=None, speed=1, lang="en-us"):
         seen["tts"] = (text, voice)
-        return iter([FakeOut(np.full(24000, 0.1, np.float32))])
+        return np.full(24000, 0.1, np.float32), 24000
 
 
-gem._KOKORO = FakePipe()
+gem._KOKORO = FakeKokoro()
 a = gem.tts("the passage", direction="SHOUT THIS")
 assert seen["tts"] == ("the passage", gem.KOKORO_VOICE), seen["tts"]
 assert len(a) == 24000 and a.dtype == np.float32

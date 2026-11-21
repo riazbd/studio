@@ -26,6 +26,7 @@ def fake_status(fid, name, default=None):
 
 st = {"n": 1, "current": None, "eps": {}}
 after = datetime(2026, 11, 21, 1, 0, tzinfo=o.BD).timestamp()
+o.time.time = lambda: after                    # a fixed clock: the test must not age out of its own schedule
 made = o.schedule_shorts(st, "ep001", 4, after=after)
 hours = [datetime.fromtimestamp(e["at"], o.BD).hour for e in made]
 assert hours == [10, 14, 18, 22], hours
