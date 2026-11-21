@@ -72,5 +72,5 @@ def fake_check(clips):
     body_prompt = prompt
     # gem.text takes one video; for several, call the low level with all parts
     cfg = {"temperature": 0.2, "maxOutputTokens": 8000, "responseMimeType": "application/json"}
-    out = gem._call(gem.TEXT_MODEL, {"contents": [{"role": "user", "parts": parts + [{"text": body_prompt}]}], "generationConfig": cfg})
+    out = gem._call(gem.VISION_MODEL, {"contents": [{"role": "user", "parts": parts + [{"text": body_prompt}]}], "generationConfig": cfg})
     return gem._json("".join(p.get("text", "") for p in out if not p.get("thought")))

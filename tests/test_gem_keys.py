@@ -159,6 +159,9 @@ assert gem.text("look", images=["fake.png"]) == "seen"
 assert used == [gem.VISION_MODEL]
 print("PASS pictures go to Gemini vision")
 
+assert gem.VISION_MODEL == "gemini-3.8-flash"
+print("PASS vision model constant is Gemini")
+
 gem._groq = lambda messages, **kw: (_ for _ in ()).throw(RuntimeError("no allowance"))
 used.clear()
 assert gem.text("write") == "seen" and used == [gem.VISION_MODEL]
