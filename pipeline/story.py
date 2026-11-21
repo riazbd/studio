@@ -85,6 +85,16 @@ STORY:
 EDITOR'S NOTES:
 {notes}"""
 
+EXPAND = RULES + """
+
+The story below is too short for the channel's 20-minute narration. Expand it to {words} words without changing the
+plot, the beats or the ending. Keep every strong line and deepen the scenes that already exist: let a key moment
+breathe, add the character's physical actions, concrete detail of the place, short dialogue, and the thoughts behind a
+choice. Do not pad with weather, mood or repetition, and do not add new turns. Title on the first line, narration only.
+
+STORY:
+{story}"""
+
 SCENES = """You direct an illustrated, slowly animated narrated film. Each scene is ONE hand-painted still picture shown while
 the narrator reads the scene's text; a physics engine later adds the motion (wind, rain, snow, water, clouds, light).
 
@@ -132,6 +142,11 @@ def write(c, words="2600-2900"):
     draft = gem.text(DRAFT.format(concept=brief, words=words), temperature=0.95, max_tokens=30000)
     notes = gem.text(EDITOR.format(draft=draft), temperature=0.4, max_tokens=8000)
     final = gem.text(REWRITE.format(draft=draft, notes=notes, words=words), temperature=0.8, max_tokens=30000)
+    m = re.match(r"\d+", words)
+    floor = int(int(m.group(0)) * 0.9) if m else 2300
+    if len(final.split()) < floor:
+        print(f"story: {len(final.split())} words is short of {floor}; expanding", flush=True)
+        final = gem.text(EXPAND.format(story=final, words=words), temperature=0.85, max_tokens=30000)
     return draft, notes, final
 
 
