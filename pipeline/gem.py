@@ -300,23 +300,7 @@ def _json(text):
         raise
 
 
-def text(prompt, system=None, temperature=0.9, max_tokens=16000, json_mode=False, images=(), video=None):
-    """Text-only work goes to Groq; anything with pictures or video goes to Gemini (vision). If Groq is spent or
-    refuses, the few text calls of a step fall back to Gemini rather than stopping production."""
-    if not (images or video):
-        messages = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": prompt}]
-        try:
-            for attempt in range(3):
-                out = _groq(messages, temperature=temperature, max_tokens=max_tokens, json_mode=json_mode)
-                if not json_mode:
-                    return out.strip()
-                try:
-                    return _json(out)
-                except Exception:
-                    if attempt == 2:
-                        raise
-        except (QuotaWait, RuntimeError, Refused, ValueError) as e:
-            log(f"text: Groq did not answer ({type(e).__name__}); asking Gemini instead")
+def _gemini_text(prompt, system, temperature, max_tokens, json_mode, images, video):
     parts = [_jpeg(i) for i in images]
     if video:
         parts.append({"inline_data": {"mime_type": "video/mp4", "data": base64.b64encode(open(video, "rb").read()).decode()}})
@@ -337,6 +321,33 @@ def text(prompt, system=None, temperature=0.9, max_tokens=16000, json_mode=False
             if attempt == 2:
                 raise
     return None
+
+
+def _groq_text(prompt, system, temperature, max_tokens, json_mode):
+    messages = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": prompt}]
+    for attempt in range(3):
+        out = _groq(messages, temperature=temperature, max_tokens=max_tokens, json_mode=json_mode)
+        if not json_mode:
+            return out.strip()
+        try:
+            return _json(out)
+        except Exception:
+            if attempt == 2:
+                raise
+
+
+def text(prompt, system=None, temperature=0.9, max_tokens=16000, json_mode=False, images=(), video=None):
+    """Gemini writes and sees. Text-only work falls back to Groq only when Gemini cannot answer today (allowance
+    spent, no working key, or a refusal), so the story never waits a whole day; anything with pictures stays Gemini."""
+    if images or video:
+        return _gemini_text(prompt, system, temperature, max_tokens, json_mode, images, video)
+    try:
+        return _gemini_text(prompt, system, temperature, max_tokens, json_mode, (), None)
+    except (QuotaWait, Refused, RuntimeError) as e:
+        if not env().get("GROQ_API_KEY"):
+            raise
+        log(f"text: Gemini did not answer ({type(e).__name__}: {str(e)[:120]}); Groq writes this one")
+    return _groq_text(prompt, system, temperature, max_tokens, json_mode)
 
 
 _KOKORO = None

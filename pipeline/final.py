@@ -1,9 +1,8 @@
 """The last step of an episode, on a Kaggle CPU machine (no time limit worth worrying about, no GPU quota):
-  1. Gemini watches every finished shot for anything fake (the owner is told what it found);
-  2. the sound: narration + each shot's real recorded ambience (mixed by its physics) + music that steps back under
+  1. the sound: narration + each shot's real recorded ambience (mixed by its physics) + music that steps back under
      the voice, mastered to -14 LUFS;
-  3. Remotion renders the film (crossfades, title, captions on exact sentence timings);
-  4. the film goes to Drive and to YouTube (unlisted, with captions and thumbnail); bulky leftovers are cleared."""
+  2. Remotion renders the film (crossfades, title, captions on exact sentence timings);
+  3. the film goes to Drive and to YouTube (unlisted, with captions and thumbnail); bulky leftovers are cleared."""
 import glob
 import json
 import os
@@ -49,40 +48,6 @@ def timeline(plan, vj, rdir):
         narrs.append({"name": name, "startAt": t + v["lead"], "timing": v["timing"], "wav": v["wav"]})
         t += v["seconds"] - XF
     return shots, narrs, t + XF
-
-
-def fake_checks(ep, shots, log):
-    """Advisory only: it must never stop a film. The checker is a GPU model and this step runs on a CPU kernel, so
-    without a GPU it is skipped."""
-    rep = ep.load_json("fake.json", {})
-    try:
-        import torch
-        if not torch.cuda.is_available():
-            log("fake check: no GPU on this kernel; skipped")
-            return rep
-        from . import vision
-    except Exception as e:
-        log("fake check unavailable:", str(e)[:200])
-        return rep
-    todo = [s for s in shots if s["name"] not in rep]
-    small = []
-    for s in todo:
-        src = os.path.join(ep.dir, "render", s["name"] + ".mp4")
-        out = os.path.join(ep.dir, "chk", s["name"] + ".mp4")
-        os.makedirs(os.path.dirname(out), exist_ok=True)
-        mid = max(0.0, s["dur"] / 2 - 3)
-        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{mid:.2f}", "-t", "6", "-i", src, "-vf", "scale=854:-2",
-                        "-c:v", "libx264", "-crf", "30", "-an", out], check=True)
-        small.append((s["name"], out))
-    for i in range(0, len(small), 5):
-        try:
-            r = vision.fake_check(small[i:i + 5])
-        except Exception as e:
-            log("fake check failed:", str(e)[:200]); continue
-        for n, _ in small[i:i + 5]:
-            rep[n] = r.get(n, {"faults": [], "pass": None})
-        ep.save_json("fake.json", rep)
-    return rep
 
 
 def captions(narrs):
@@ -193,7 +158,7 @@ def thumbnail(ep, plan, meta, out):
 
 
 def run(ep, args, log):
-    ep.pull("plan.json", "meta.json", "voice.json", "voice__", "images__", "render__", "fake.json", "youtube.json",
+    ep.pull("plan.json", "meta.json", "voice.json", "voice__", "images__", "render__", "youtube.json",
             "shorts.json", "short_")
     plan, meta, vj = ep.load_json("plan.json"), ep.load_json("meta.json", {}), ep.load_json("voice.json")
     shots, narrs, total = timeline(plan, vj, os.path.join(ep.dir, "render"))
@@ -201,8 +166,6 @@ def run(ep, args, log):
     if missing:
         raise RuntimeError(f"{missing} scenes have no rendered shot or narration")
     yt = ep.load_json("youtube.json")
-    fake = fake_checks(ep, shots, log)
-    bad = sorted(n for n, v in fake.items() if v.get("pass") is False)
     if not yt:
         master, track = sound(ep, plan, shots, narrs, total, log)
         caps = captions(narrs)
@@ -249,5 +212,4 @@ def run(ep, args, log):
                 drive._req("DELETE", f"{drive.API}/{f['id']}")
             except Exception:
                 pass
-    yt["fake_flagged"] = bad
     return yt

@@ -10,13 +10,13 @@ calm, hand-painted pictures that a physics engine brings to life (wind, rain, sn
 | write | Kaggle CPU | six pitches, the strongest outlined, drafted, edited for retention, rewritten; scene plan; YouTube packaging |
 | voice | Kaggle CPU | Kokoro-82M (`af_heart`, local, no key) by passage; every take is transcribed and checked (no missing words, natural pace) |
 | images | Kaggle T4 | FLUX.2 klein 9B: character portraits, then candidates per scene conditioned on them |
-| vision | Kaggle CPU | Gemini chooses each scene's picture (no painted weather, text, broken anatomy, wrong faces) and reads its physics |
+| vision | Kaggle CPU | Gemini (four scenes a call) chooses each scene's picture (no painted weather, text, broken anatomy, wrong faces) and reads its physics |
 | engine | Kaggle T4 | the physical engine animates every picture and records what the sound needs |
-| final | Kaggle CPU | fake-motion check, real-recording ambience + narration + music mastered to -14 LUFS, Remotion render, Drive, YouTube (unlisted), Telegram |
+| final | Kaggle CPU | real-recording ambience + narration + music mastered to -14 LUFS, Remotion render, Drive, YouTube (unlisted), Telegram |
 
-The story is written by Groq (`openai/gpt-oss-120b`, free), the narration is spoken by Kokoro on the kernel's CPU
-(no key, no quota), and Gemini is kept for what needs eyes: judging pictures and checking finished shots. If Groq's
-daily allowance is spent, the few text calls of a step fall back to Gemini rather than stopping production. The VPS
+The story is written by Gemini (Groq's free `openai/gpt-oss-120b` only when Gemini cannot answer that day), the
+narration is spoken by Kokoro on the kernel's CPU (no key, no quota), and Gemini judges the pictures four scenes per
+call, so an episode fits in the day's allowance and the GPU hours go only to painting and animation. The VPS
 runs only `pipeline/orchestrate.py`, which starts the Kaggle jobs. Every file an episode makes lives in the owner's
 Google Drive (`Studio/<episode>/`), including the production state.
 

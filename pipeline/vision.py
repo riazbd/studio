@@ -1,49 +1,46 @@
-"""The studio's eyes (Qwen2.5-VL-7B on the Kaggle GPU). For each scene, one question sees every candidate picture (and
-the cast's reference portraits) and chooses: no painted weather, text, broken anatomy, wrong-looking characters or
-walking poses. A second, separate question reads the chosen picture's physics for the engine. Two small answers are
-far more reliable from a 7B model than one huge one, and a scene whose answer still cannot be read never stops the
-step: it gets the least bad picture (flagged) and an empty description, which the engine treats as a still scene."""
+"""The studio's eyes: Gemini, four scenes per call so an episode's ~36 scenes take ~9 calls of the day's allowance and
+no GPU time. Gemini sees every candidate picture of each scene (and the cast's reference portraits), rejects painted
+weather, text, broken anatomy, wrong-looking characters and walking poses, chooses the best, and reads the chosen
+picture's physics for the engine. A scene whose answer is missing or unreadable is asked again on its own; if that
+still fails it gets the least bad picture (flagged) and an empty description, which the engine treats as a still
+scene. Only a spent allowance (QuotaWait) stops the step, and then it resumes from judged.json."""
 import os
-import subprocess
 import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "spike"))
-from vlm_local import ask_local  # noqa: E402
-from scene_understand import SCHEMA_PROMPT  # noqa: E402
-from fake_check import FAKE_PROMPT  # noqa: E402
+from . import gem
+from .config import VISION_MODEL
 
-JUDGE = """You are the art director of an illustrated story film.
-The intended picture: "{want}"
-{cast}
-The first {n} images are CANDIDATES 0..{last} for this scene{refs}.
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "spike"))
+from scene_understand import SCHEMA_PROMPT  # noqa: E402
+
+BATCH = 4
+
+RULES = """You are the art director and physics supervisor of an illustrated story film. Below are several SCENES. Each
+scene has an intended picture and CANDIDATE images, labelled "<scene> candidate <i>". Reference portraits of the cast,
+if any, are labelled by name. Judge each scene on its own.
 
 For each candidate check these faults:
-- painted falling rain/snow/lightning (the engine adds weather)
-- text, letters, signs or logos
-- a paper border or frame
+- painted falling rain/snow/lightning (must be absent: the engine adds weather)
+- text, letters, signs or logos; a paper border or frame
 - broken anatomy (extra/missing fingers or limbs, malformed or merged faces or bodies)
 - a person caught mid-walk, run or jump (a still picture cannot move)
-- painted steam or smoke wisps
-Also score: characters match their reference portraits and fixed looks (hair, face, clothes) 1-10; matches the
-intended picture 1-10; beauty and composition 1-10.
-Choose the best candidate with none of the faults, or -1 if every candidate has a fault. Name the least bad one too.
+- painted steam or smoke wisps (the engine animates those; painted ones freeze)
+Score: characters match their reference portraits and fixed looks (hair colour and cut, face, clothes) 1-10; matches
+the intended picture 1-10; beauty and composition 1-10.
+Choose the best candidate with none of the faults (or -1 if every candidate has a fault) and name the least bad one.
+For the chosen candidate (or, if -1, the least bad one) write "desc" for the physics engine with the schema below.
+All boxes and points are fractions 0..1 of the picture's width and height.
 
-Answer with this JSON only, nothing else:
-{"candidates": [{"i": 0, "faults": [], "likeness_1_10": 7, "match_1_10": 7, "beauty_1_10": 7}], "chosen": 0, "least_bad": 0}"""
+Answer JSON only, one key per scene name:
+{"scene_001": {"candidates": [{"i": 0, "faults": ["..."], "likeness_1_10": 7, "match_1_10": 7, "beauty_1_10": 7}],
+               "chosen": 0, "least_bad": 0, "desc": {...the physics schema...}}, ...}
+
+THE PHYSICS SCHEMA (for "desc"):
+"""
 
 
 def log(*a):
     print("vision", *a, flush=True)
-
-
-def _ask(images, prompt, tokens):
-    """Greedy first; if the answer cannot be read, two sampled tries. None when all three fail."""
-    for i, sample in enumerate((False, True, True)):
-        try:
-            return ask_local(images, prompt, max_new_tokens=tokens, sample=sample)
-        except Exception as e:
-            log(f"answer {i + 1}/3 unreadable: {str(e)[:150]}")
-    return None
 
 
 def _norm_boxes(d):
@@ -62,40 +59,59 @@ def _index(v, n):
     return v if isinstance(v, int) and not isinstance(v, bool) and -1 <= v < n else None
 
 
-def judge_scene(scene, cands, cast, refs):
-    """cands: candidate image paths; refs: {name: portrait path}. Never raises for an unreadable answer."""
+def _ask(items, cast, refs):
+    """items: [(name, scene, cands)] -> raw {name: verdict} from one Gemini call."""
     looks = {c["name"]: c["look"] for c in cast or []}
-    who = [n for n in (scene.get("characters") or []) if n in looks]
-    cast_txt = ("Characters in this picture and their fixed looks: " + "; ".join(f"{n}: {looks[n]}" for n in who)) if who else "No named character needs to appear."
-    ref_names = [n for n in who if n in refs]
-    refs_txt = (f"; the images after them are reference portraits of {', '.join(ref_names)} (in that order)") if ref_names else ""
-    prompt = (JUDGE.replace("{want}", scene.get("image", "")[:900]).replace("{cast}", cast_txt)
-              .replace("{n}", str(len(cands))).replace("{last}", str(len(cands) - 1)).replace("{refs}", refs_txt))
-    r = _ask(list(cands) + [refs[n] for n in ref_names], prompt, 900) or {}
-    chosen = _index(r.get("chosen"), len(cands))
+    who = sorted({n for _, s, _ in items for n in (s.get("characters") or []) if n in looks and n in refs})
+    parts = [{"text": RULES + SCHEMA_PROMPT}]
+    for n in who:
+        parts += [{"text": f"Reference portrait of {n}:"}, gem._jpeg(refs[n], 768)]
+    for name, s, cands in items:
+        chars = [n for n in (s.get("characters") or []) if n in looks]
+        cast_txt = "; ".join(f"{n}: {looks[n]}" for n in chars) or "no named character needs to appear"
+        parts.append({"text": f"\n=== SCENE {name} ===\nIntended picture: {s.get('image', '')[:900]}\n"
+                              f"Characters and their fixed looks: {cast_txt}\n{len(cands)} candidates follow."})
+        for i, c in enumerate(cands):
+            parts += [{"text": f"{name} candidate {i}:"}, gem._jpeg(c, 1280)]
+    parts.append({"text": "Now answer the JSON for scenes: " + ", ".join(n for n, _, _ in items)})
+    body = {"contents": [{"role": "user", "parts": parts}],
+            "generationConfig": {"temperature": 0.2, "maxOutputTokens": 32000, "responseMimeType": "application/json"}}
+    out = gem._call(VISION_MODEL, body)
+    r = gem._json("".join(p.get("text", "") for p in out if not p.get("thought")))
+    return r if isinstance(r, dict) else {}
+
+
+def _clean(r, cands):
+    if not isinstance(r, dict) or _index(r.get("chosen"), len(cands)) is None:
+        return None
     least = _index(r.get("least_bad"), len(cands))
-    if chosen is None:                     # no readable verdict: take the least bad (or the first), flagged
-        r["unread"] = True
-        chosen = -1
-    if least is None or least < 0:
-        least = 0
-    r["chosen"], r["least_bad"] = chosen, least
-    pick = cands[chosen if chosen >= 0 else least]
-    desc = _ask([pick], SCHEMA_PROMPT, 2500)
-    if desc is None:
-        log("physics description unreadable; the scene stays still")
-    r["desc"] = _norm_boxes(desc or {})
+    r["least_bad"] = least if least is not None and least >= 0 else 0
+    r["desc"] = _norm_boxes(r.get("desc") if isinstance(r.get("desc"), dict) else {})
     return r
 
 
-def fake_check(clips):
-    """clips: list of (name, small mp4) -> {name: verdict}. Advisory: one frame per clip, the GPU only."""
-    verdicts = {}
-    for name, mp4 in clips:
-        tmp = mp4.replace(".mp4", "_frame.jpg")
-        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", "2", "-i", mp4,
-                        "-vf", "scale=854:480", "-frames:v", "1", "-q:v", "2", tmp], check=True)
-        r = _ask([tmp], FAKE_PROMPT, 800) or {}
-        verdicts[name] = {"faults": r.get("faults") or [], "realism_1_10": r.get("realism_1_10") or 0,
-                          "pass": r.get("pass") if isinstance(r.get("pass"), bool) else None}
-    return verdicts
+def judge_batch(items, cast, refs):
+    """items: [(name, scene, cands)] -> ({name: verdict with chosen/least_bad/desc}, stop). Never fails on a bad
+    answer. `stop` is a QuotaWait/StepTimeout met partway: the verdicts already read are still returned so the step
+    can save them before it stops."""
+    got = {}
+    try:
+        raw = _ask(items, cast, refs)
+    except (gem.QuotaWait, gem.StepTimeout) as e:
+        return got, e
+    except Exception as e:
+        log("batch answer unusable:", str(e)[:200]); raw = {}
+    for name, s, cands in items:
+        r = _clean(raw.get(name), cands)
+        if r is None and len(items) > 1:                       # ask this scene again on its own
+            try:
+                r = _clean(_ask([(name, s, cands)], cast, refs).get(name), cands)
+            except (gem.QuotaWait, gem.StepTimeout) as e:
+                return got, e
+            except Exception as e:
+                log(name, "single answer unusable:", str(e)[:200])
+        if r is None:
+            log(name, "no readable verdict; least bad picture taken, scene stays still")
+            r = {"chosen": -1, "least_bad": 0, "desc": {}, "unread": True}
+        got[name] = r
+    return got, None

@@ -16,7 +16,7 @@ WORK = "/tmp/studio"
 
 # A step that cannot finish inside its budget leaves cleanly: the orchestrator starts it again later. The GPU steps get
 # most of Kaggle's 12 hours; the CPU steps are short unless Gemini is stuck, and then waiting longer only wastes a day.
-BUDGET = {"write": 45 * 60, "voice": 3 * 3600, "images": 8 * 3600, "vision": 45 * 60,
+BUDGET = {"write": 45 * 60, "voice": 3 * 3600, "images": 8 * 3600, "vision": 90 * 60,
           "engine": 10 * 3600, "final": 4 * 3600, "shorts": 45 * 60}
 
 
@@ -105,7 +105,7 @@ def step_vision(ep, args):
     judged = ep.load_json("judged.json", {})
     rnd = int(args.get("round", 0))
     refs = {os.path.basename(p)[:-4]: p for p in glob.glob(os.path.join(ep.dir, "refs", "*.png"))}
-    redo = []
+    redo, todo = [], []
     for s in plan["scenes"]:
         name = f"scene_{s['id']:03d}"
         if judged.get(name, {}).get("final"):
@@ -114,24 +114,31 @@ def step_vision(ep, args):
         if not cands:
             redo.append(name); continue
         tried = judged.get(name, {}).get("tried", [])
-        new = [c for c in cands if os.path.basename(c) not in tried]
-        pool = new or cands
-        r = vision.judge_scene(s, pool, plan.get("cast", []), refs)
-        ch = r.get("chosen", -1)
-        ch = ch if isinstance(ch, int) and 0 <= ch < len(pool) else -1
-        rec = {"tried": tried + [os.path.basename(c) for c in pool], "verdict": r.get("candidates"), "round": rnd}
-        if ch < 0 and rnd < 2 and not r.get("unread"):      # an unreadable verdict is not a reason to repaint
-            redo.append(name)
-            rec["final"] = False
-        else:
-            pick = ch if ch >= 0 else (r.get("least_bad") if isinstance(r.get("least_bad"), int) and 0 <= r["least_bad"] < len(pool) else 0)
-            shutil.copy(pool[pick], ep.path(f"images/{name}.png"))
-            json.dump(r.get("desc") or {}, open(ep.path(f"desc/{name}.json"), "w"), indent=1)
-            ep.push(f"images/{name}.png", f"desc/{name}.json")
-            rec.update(final=True, file=os.path.basename(pool[pick]), clean=ch >= 0)
-        judged[name] = rec
+        pool = [c for c in cands if os.path.basename(c) not in tried] or cands
+        todo.append((name, s, pool, tried))
+    for i in range(0, len(todo), vision.BATCH):
+        part = todo[i:i + vision.BATCH]
+        got, stop = vision.judge_batch([(n, s, pool) for n, s, pool, _ in part], plan.get("cast", []), refs)
+        for name, s, pool, tried in part:
+            r = got.get(name)
+            if r is None:
+                continue
+            ch = r.get("chosen", -1)
+            rec = {"tried": tried + [os.path.basename(c) for c in pool], "verdict": r.get("candidates"), "round": rnd}
+            if ch < 0 and rnd < 2 and not r.get("unread"):      # an unreadable verdict is not a reason to repaint
+                redo.append(name)
+                rec["final"] = False
+            else:
+                pick = ch if ch >= 0 else r.get("least_bad", 0)
+                shutil.copy(pool[pick], ep.path(f"images/{name}.png"))
+                json.dump(r.get("desc") or {}, open(ep.path(f"desc/{name}.json"), "w"), indent=1)
+                ep.push(f"images/{name}.png", f"desc/{name}.json")
+                rec.update(final=True, file=os.path.basename(pool[pick]), clean=ch >= 0)
+            judged[name] = rec
+            log(name, "chosen" if rec.get("final") else "all rejected", rec.get("file", ""))
         ep.save_json("judged.json", judged)
-        log(name, "chosen" if rec.get("final") else "all rejected", rec.get("file", ""))
+        if stop:
+            raise stop
     flagged = [n for n, v in judged.items() if v.get("final") and not v.get("clean")]
     return {"redo": redo, "flagged": flagged}
 
