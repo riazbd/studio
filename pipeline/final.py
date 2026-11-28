@@ -52,8 +52,18 @@ def timeline(plan, vj, rdir):
 
 
 def fake_checks(ep, shots, log):
-    from . import vision
+    """Advisory only: it must never stop a film. The checker is a GPU model and this step runs on a CPU kernel, so
+    without a GPU it is skipped."""
     rep = ep.load_json("fake.json", {})
+    try:
+        import torch
+        if not torch.cuda.is_available():
+            log("fake check: no GPU on this kernel; skipped")
+            return rep
+        from . import vision
+    except Exception as e:
+        log("fake check unavailable:", str(e)[:200])
+        return rep
     todo = [s for s in shots if s["name"] not in rep]
     small = []
     for s in todo:
@@ -65,7 +75,10 @@ def fake_checks(ep, shots, log):
                         "-c:v", "libx264", "-crf", "30", "-an", out], check=True)
         small.append((s["name"], out))
     for i in range(0, len(small), 5):
-        r = vision.fake_check(small[i:i + 5])
+        try:
+            r = vision.fake_check(small[i:i + 5])
+        except Exception as e:
+            log("fake check failed:", str(e)[:200]); continue
         for n, _ in small[i:i + 5]:
             rep[n] = r.get(n, {"faults": [], "pass": None})
         ep.save_json("fake.json", rep)

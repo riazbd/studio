@@ -120,7 +120,7 @@ def step_vision(ep, args):
         ch = r.get("chosen", -1)
         ch = ch if isinstance(ch, int) and 0 <= ch < len(pool) else -1
         rec = {"tried": tried + [os.path.basename(c) for c in pool], "verdict": r.get("candidates"), "round": rnd}
-        if ch < 0 and rnd < 2:
+        if ch < 0 and rnd < 2 and not r.get("unread"):      # an unreadable verdict is not a reason to repaint
             redo.append(name)
             rec["final"] = False
         else:

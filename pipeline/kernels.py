@@ -126,9 +126,6 @@ run("images", EP, ARGS, fn=body)
 VISION = r'''
 import os, sys
 os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"
-print("sys.path:", sys.path)
-print("spike dir exists:", os.path.exists("/tmp/code/spike"))
-print("vlm_local exists:", os.path.exists("/tmp/code/spike/vlm_local.py"))
 subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-U", "transformers", "bitsandbytes"], check=False)
 from pipeline.config import env as _env
 os.environ["HF_TOKEN"] = _env().get("HF_TOKEN", "")

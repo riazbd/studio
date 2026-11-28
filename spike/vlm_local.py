@@ -23,14 +23,15 @@ def unload():
     _VLM.clear(); gc.collect(); torch.cuda.empty_cache()
 
 
-def ask_local(images, prompt, max_new_tokens=1500):
+def ask_local(images, prompt, max_new_tokens=1500, sample=False):
     from PIL import Image
     m, p = _load()
     ims = [Image.open(i).convert("RGB") if isinstance(i, str) else i for i in (images if isinstance(images, (list, tuple)) else [images])]
     content = [{"type": "image"} for _ in ims] + [{"type": "text", "text": prompt}]
     text = p.apply_chat_template([{"role": "user", "content": content}], tokenize=False, add_generation_prompt=True)
     inp = p(text=[text], images=ims, return_tensors="pt").to(m.device)
-    out = m.generate(**inp, max_new_tokens=max_new_tokens, do_sample=False)
+    gen = dict(do_sample=True, temperature=0.5, top_p=0.9) if sample else dict(do_sample=False)
+    out = m.generate(**inp, max_new_tokens=max_new_tokens, **gen)
     ans = p.batch_decode(out[:, inp["input_ids"].shape[1]:], skip_special_tokens=True)[0]
     j = re.search(r"\{.*\}", ans, re.S)
     if not j:
