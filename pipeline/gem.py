@@ -135,7 +135,7 @@ def _keys():
 
 def _call(model, body, timeout=600):
     _ensure_labels()
-    tries_5xx = 0
+    tries_5xx = cooled = 0
     while True:
         now = time.time()
         if _deadline and now > _deadline:
@@ -184,9 +184,11 @@ def _call(model, body, timeout=600):
                 tries_5xx += 1
                 if tries_5xx > MAX_5XX:
                     _rest[(k, model)] = now + COOLDOWN  # its own cooldown, so the others' daily reset is not the only wait
-                    _cool_or_give_up(model, now, RuntimeError(
-                        f"Gemini {model} is unavailable (HTTP {e.code} after {MAX_5XX} tries): {text[:300]}"))
-                    tries_5xx = 0
+                    err = RuntimeError(f"Gemini {model} is unavailable (HTTP {e.code} after {MAX_5XX} tries): {text[:300]}")
+                    if cooled:                          # a second round of failures: Gemini is down, the backups answer
+                        raise err
+                    _cool_or_give_up(model, now, err)
+                    tries_5xx, cooled = 0, 1
                     continue
                 wait = min(15 * tries_5xx, 180)
                 _rest[(k, model)] = now + wait
@@ -198,8 +200,10 @@ def _call(model, body, timeout=600):
             tries_5xx += 1
             if tries_5xx > MAX_5XX:
                 _rest[(k, model)] = now + COOLDOWN
+                if cooled:
+                    raise RuntimeError(f"Gemini {model} is unreachable: {type(e).__name__}: {e}")
                 _cool_or_give_up(model, now, e)
-                tries_5xx = 0
+                tries_5xx, cooled = 0, 1
                 continue
             wait = min(15 * tries_5xx, 180)
             _rest[(k, model)] = now + wait
