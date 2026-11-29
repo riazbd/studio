@@ -59,7 +59,7 @@ def _index(v, n):
     return v if isinstance(v, int) and not isinstance(v, bool) and -1 <= v < n else None
 
 
-def _ask(items, cast, refs, backup=False):
+def _ask(items, cast, refs, backup=None):
     """items: [(name, scene, cands)] -> raw {name: verdict} from one call (Gemini, or NVIDIA's free vision model)."""
     looks = {c["name"]: c["look"] for c in cast or []}
     who = sorted({n for _, s, _ in items for n in (s.get("characters") or []) if n in looks and n in refs})
@@ -75,8 +75,8 @@ def _ask(items, cast, refs, backup=False):
             parts += [{"text": f"{name} candidate {i}:"}, gem._jpeg(c, 1280)]
     parts.append({"text": "Now answer the JSON for scenes: " + ", ".join(n for n, _, _ in items)})
     if backup:
-        out = gem._chat("nvidia-vl", [{"role": "user", "content": gem.to_openai(parts)}], temperature=0.2,
-                        max_tokens=12000, timeout=300)
+        out = gem._chat(backup, [{"role": "user", "content": gem.to_openai(parts, flat=backup == "mistral")}],
+                        temperature=0.2, max_tokens=12000, timeout=300)
         r = gem._json(out)
     else:
         body = {"contents": [{"role": "user", "parts": parts}],
@@ -101,7 +101,9 @@ _gemini_out = False          # Gemini's allowance is spent for this run: the res
 def _one(name, s, cands, cast, refs):
     """One scene on its own: Gemini unless it is spent, then NVIDIA. None if neither gives a readable verdict."""
     global _gemini_out
-    for backup in ((True,) if _gemini_out else (False, True)):
+    order = [b for b in (None, "nvidia-vl", "mistral") if not (b is None and _gemini_out)
+             and (b is None or gem.env().get(gem.PROVIDERS[b][1]))]
+    for backup in order:
         try:
             r = _clean(_ask([(name, s, cands)], cast, refs, backup=backup).get(name), cands)
             if r is not None:
@@ -112,7 +114,7 @@ def _one(name, s, cands, cast, refs):
             _gemini_out = True
             log("Gemini is spent for today; NVIDIA's vision model takes over")
         except Exception as e:
-            log(name, "backup" if backup else "Gemini", "answer unusable:", str(e)[:200])
+            log(name, backup or "Gemini", "answer unusable:", str(e)[:200])
     return None
 
 

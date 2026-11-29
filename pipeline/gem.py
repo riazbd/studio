@@ -16,7 +16,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
-from .config import GROQ_MODEL, KOKORO_VOICE, NVIDIA_TEXT_MODEL, NVIDIA_VISION_MODEL, VISION_MODEL, env
+from .config import GROQ_MODEL, KOKORO_VOICE, TTS_MODEL, TTS_VOICE, MISTRAL_MODEL, NVIDIA_TEXT_MODEL, NVIDIA_VISION_MODEL, VISION_MODEL, env
 
 URL = "https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent"
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
@@ -214,10 +214,12 @@ def _call(model, body, timeout=600):
 
 
 NVIDIA_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
+MISTRAL_URL = "https://api.mistral.ai/v1/chat/completions"
 PROVIDERS = {   # OpenAI-style free chat APIs: (url, env key, model)
     "groq": (GROQ_URL, "GROQ_API_KEY", GROQ_MODEL),
     "nvidia": (NVIDIA_URL, "NVIDIA_API_KEY", NVIDIA_TEXT_MODEL),
     "nvidia-vl": (NVIDIA_URL, "NVIDIA_API_KEY", NVIDIA_VISION_MODEL),
+    "mistral": (MISTRAL_URL, "MISTRAL_API_KEY", MISTRAL_MODEL),
 }
 
 
@@ -293,15 +295,16 @@ def _groq(messages, temperature=0.9, max_tokens=16000, json_mode=False, timeout=
     return _chat("groq", messages, temperature, max_tokens, json_mode, timeout)
 
 
-def to_openai(parts):
-    """Gemini parts ({"text"} / {"inline_data"}) -> OpenAI-style message content."""
+def to_openai(parts, flat=False):
+    """Gemini parts ({"text"} / {"inline_data"}) -> OpenAI-style message content (flat: Mistral's image_url string)."""
     out = []
     for p in parts:
         if "text" in p:
             out.append({"type": "text", "text": p["text"]})
         elif "inline_data" in p:
             d = p["inline_data"]
-            out.append({"type": "image_url", "image_url": {"url": f"data:{d['mime_type']};base64,{d['data']}"}})
+            url = f"data:{d['mime_type']};base64,{d['data']}"
+            out.append({"type": "image_url", "image_url": url if flat else {"url": url}})
     return out
 
 
@@ -367,7 +370,7 @@ def text(prompt, system=None, temperature=0.9, max_tokens=16000, json_mode=False
     if images or video:
         return _gemini_text(prompt, system, temperature, max_tokens, json_mode, images, video)
     errors = []
-    for provider in ("gemini", "nvidia", "groq"):
+    for provider in ("gemini", "nvidia", "mistral", "groq"):
         if provider != "gemini" and not env().get(PROVIDERS[provider][1]):
             continue
         try:
@@ -409,9 +412,17 @@ def _kokoro():
     return _KOKORO
 
 
-def tts(text, direction=None, voice=None):
-    """-> mono float32 at 24 kHz. Kokoro speaks only the passage; `direction` is for models that follow directions."""
+def tts(text, direction=None, voice=None, engine="kokoro"):
+    """-> mono float32 at 24 kHz. engine "gemini": Gemini's narrator reads the passage as plain text (no direction is
+    sent, so there is nothing it could read aloud); "kokoro": the local narrator, no key, no quota."""
     import numpy as np
+    if engine == "gemini":
+        body = {"contents": [{"parts": [{"text": text}]}],
+                "generationConfig": {"responseModalities": ["AUDIO"],
+                                     "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice or TTS_VOICE}}}}}
+        parts = _call(TTS_MODEL, body, timeout=400)
+        pcm = base64.b64decode(next(p for p in parts if "inlineData" in p)["inlineData"]["data"])
+        return np.frombuffer(pcm, "<i2").astype(np.float32) / 32768
     a, sr = _kokoro().create(text, voice=voice or KOKORO_VOICE, speed=1.0, lang="en-us")
     if sr != 24000:
         raise RuntimeError(f"Kokoro returned {sr} Hz, the film needs 24000 Hz")

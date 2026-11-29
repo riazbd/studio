@@ -85,6 +85,19 @@ STORY:
 EDITOR'S NOTES:
 {notes}"""
 
+PICK = """You choose which of two drafts of the same story goes to production on a narrated-fiction YouTube channel. Judge as a
+listener hearing it read aloud: which one would you NOT stop listening to? Weigh, in order: the first 30 seconds (does a
+question grab you?), how often something new is revealed, whether the characters feel like real people, the ending's
+payoff, and freshness of the prose (no clichés). Ignore length.
+
+DRAFT A:
+{a}
+
+DRAFT B:
+{b}
+
+Answer JSON only: {{"better": "A" or "B", "why": "one sentence"}}"""
+
 EXPAND = RULES + """
 
 The story below is too short for the channel's 20-minute narration. Expand it to {words} words without changing the
@@ -139,8 +152,18 @@ def concept(history):
 
 def write(c, words="2600-2900"):
     brief = json.dumps({k: c.get(k) for k in ("title", "logline", "question", "reveal", "beats", "cast", "world")}, ensure_ascii=False)
-    draft = gem.text(DRAFT.format(concept=brief, words=words), temperature=0.95, max_tokens=30000)
-    notes = gem.text(EDITOR.format(draft=draft), temperature=0.4, max_tokens=8000)
+    # two independent drafts; a cold reader keeps the one a listener would not stop
+    drafts = [gem.text(DRAFT.format(concept=brief, words=words), temperature=0.95, max_tokens=30000) for _ in range(2)]
+    try:
+        v = gem.text(PICK.format(a=drafts[0], b=drafts[1]), temperature=0.2, max_tokens=4000, json_mode=True)
+        k = 1 if str((v or {}).get("better", "A")).strip().upper().startswith("B") else 0
+        print(f"story: draft {'AB'[k]} kept: {str((v or {}).get('why', ''))[:200]}", flush=True)
+    except (gem.QuotaWait, gem.StepTimeout):
+        raise
+    except Exception as e:
+        print("story: the pick failed, draft A kept:", str(e)[:150], flush=True); k = 0
+    draft = drafts[k]
+    notes =gem.text(EDITOR.format(draft=draft), temperature=0.4, max_tokens=8000)
     final = gem.text(REWRITE.format(draft=draft, notes=notes, words=words), temperature=0.8, max_tokens=30000)
     m = re.match(r"\d+", words)
     floor = int(int(m.group(0)) * 0.9) if m else 2300

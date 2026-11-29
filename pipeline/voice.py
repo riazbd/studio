@@ -70,7 +70,7 @@ def _align(heard, script_words):
     return m
 
 
-def take(text, feel, log=print):
+def take(text, feel, log=print, engine="kokoro"):
     """One clean, well-paced reading of text -> (audio, heard words)."""
     import sys
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "spike"))
@@ -78,7 +78,7 @@ def take(text, feel, log=print):
     direction = DIRECTION.format(feel=feel)
     want = [w for w in text.split() if _norm(w)]
     for attempt in range(4):
-        a = _trim(gem.tts(text, direction=direction))
+        a = _trim(gem.tts(text, direction=direction, engine=engine))
         leaks, got = check(a, text, direction, SR)
         if leaks:
             a = cut(a, leaks, SR)
@@ -157,11 +157,29 @@ def split_take(a, heard, group):
     return clips
 
 
+def _engine(vj, log):
+    """One narrator for the whole episode. Gemini's voice is the better actor; Kokoro is used for the whole episode
+    when Gemini's voice cannot start it. Once chosen, an episode keeps its narrator (a spent allowance midway waits)."""
+    used = {v.get("engine", "kokoro") for v in vj.values()}
+    if used:
+        return used.pop()
+    try:
+        gem.tts("Hello.", engine="gemini")
+        return "gemini"
+    except gem.StepTimeout:
+        raise
+    except Exception as e:
+        log(f"Gemini's narrator is not available ({type(e).__name__}: {str(e)[:120]}); Kokoro reads this episode")
+        return "kokoro"
+
+
 def narrate(plan, work, save=None, log=print):
     """-> voice.json. work: the episode folder; save(rel_paths) is called after each passage (Drive)."""
     vj_path = os.path.join(work, "voice.json")
     vj = json.load(open(vj_path)) if os.path.exists(vj_path) else {}
-    groups = passages(plan["scenes"])
+    engine = _engine(vj, log)
+    log("narrator:", engine)
+    groups = passages(plan["scenes"], 450 if engine == "gemini" else 260)   # Gemini keeps a long take steady
     for gi, group in enumerate(groups):
         names = [f"scene_{s['id']:03d}" for s in group]
         if all(n in vj and os.path.exists(os.path.join(work, vj[n]["wav"])) for n in names):
@@ -169,14 +187,15 @@ def narrate(plan, work, save=None, log=print):
         feel = "; ".join(dict.fromkeys(s["delivery"] for s in group))
         text = "\n\n".join(s["text"] for s in group)
         log(f"passage {gi + 1}/{len(groups)} ({len(text.split())} words): {feel[:80]}")
-        a, heard = take(text, feel, log)
+        a, heard = take(text, feel, log, engine)
         a = a / max(1e-6, np.abs(a).max()) * 0.9
         rels = []
         for name, (clip, timing) in zip(names, split_take(a, heard, group)):
             rel = f"voice/{name}.wav"
             write_wav(os.path.join(work, rel), clip)
             dur = len(clip) / SR
-            vj[name] = {"wav": rel, "seconds": round(max(MIN_SHOT, LEAD + dur + TAIL), 2), "lead": LEAD, "timing": timing}
+            vj[name] = {"wav": rel, "seconds": round(max(MIN_SHOT, LEAD + dur + TAIL), 2), "lead": LEAD,
+                        "timing": timing, "engine": engine}
             rels.append(rel)
         json.dump(vj, open(vj_path, "w"), indent=1)
         if save:
