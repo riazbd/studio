@@ -38,6 +38,9 @@ CONCEPT = RULES + """
 
 PAST EPISODES (do not repeat their premise, twist, setting or names):
 {history}
+Where numbers follow an episode (views; how much of the film viewers watched on average), they are this audience's
+verdict: lean toward the kind of hook, wound and twist that kept them watching longest and away from what lost them,
+without ever copying a past story.
 
 1. Pitch SIX very different stories (different wounds, settings, eras, ages, twists). For each: a one-line logline that
    would make a stranger click, the central question, the final reveal.
@@ -133,15 +136,30 @@ never whispering, never breathy, never slow.
 SCENES:
 {scenes}"""
 
-PACKAGE = """You package a narrated dark psychological story for YouTube. Title (fixed): {title}
+PACKAGE = """You package a narrated dark psychological story for YouTube, for the channel The Hollow Hour. Story title
+(fixed): {title}
 
 STORY:
 {story}
 
-JSON: {{"description": "2-3 gripping sentences that raise the story's question without spoiling it, then a blank line, then
-'A narrated story for adults about <themes>.'", "tags": ["12-20 search tags: story, narrated story, psychological, dark story,
-the themes..."], "thumbnail_text": "2-4 words in capitals that make people curious", "thumbnail_scene": n (the id of the
+What makes people click and stay: a title and a thumbnail that open a question the viewer needs answered, honest to the
+story (no lies, never the reveal), and a description whose first two lines (all that shows before "more") hook as hard
+as the story's opening and say what it is in the words people search for.
+JSON: {{"youtube_title": "the story title, then ' | ' and what it is in searchable words, e.g. 'The Last Train | A Dark
+Psychological Mystery'; under 70 characters", "description": "two gripping lines that raise the story's question without
+spoiling it, then a blank line, then one sentence: 'A narrated <kind> story for adults about <themes>.'", "tags": ["15-20
+tags people really search, from broad (dark stories, mystery story, narrated story) to specific (the setting, the themes,
+the kind of twist)"], "hashtags": ["three hashtags, the first the story's kind, e.g. #psychologicalthriller"],
+"thumbnail_text": "2-4 words in capitals that make people curious (not the title)", "thumbnail_scene": n (the id of the
 most arresting scene for the thumbnail, from 1 to {n})}}"""
+
+CHAPTERS = """These are the scenes of a narrated story, in order (id: opening words). Divide the story into 6-9 YouTube
+chapters of roughly even length; chapter 1 starts at scene 1. Each title is 2-5 evocative words that make the viewer
+want to reach that chapter, and never gives away the twist or the ending.
+
+{scenes}
+
+JSON: {{"chapters": [{{"scene": 1, "title": "..."}}]}}"""
 
 
 def concept(history):
@@ -242,3 +260,22 @@ def plan(c, story):
 
 def package(title, story, n):
     return gem.text(PACKAGE.format(title=title, story=story, n=n), temperature=0.7, max_tokens=4000, json_mode=True)
+
+
+def chapters(plan):
+    """-> [{"scene": id, "title": ...}] in order, starting at scene 1 ([] if the answer is unusable)."""
+    lines = "\n".join(f"{s['id']}: {' '.join(s['text'].split()[:18])}..." for s in plan["scenes"])
+    r = gem.text(CHAPTERS.format(scenes=lines), temperature=0.6, max_tokens=3000, json_mode=True)
+    ids = {s["id"] for s in plan["scenes"]}
+    out, seen = [], set()
+    for c in (r or {}).get("chapters", []) if isinstance(r, dict) else []:
+        try:
+            sid, t = int(c.get("scene")), " ".join(str(c.get("title", "")).split())[:60]
+        except (TypeError, ValueError, AttributeError):
+            continue
+        if sid in ids and t and sid not in seen:
+            out.append({"scene": sid, "title": t}); seen.add(sid)
+    out.sort(key=lambda c: c["scene"])
+    if out and out[0]["scene"] != 1:
+        out[0]["scene"] = 1
+    return out if len(out) >= 3 else []

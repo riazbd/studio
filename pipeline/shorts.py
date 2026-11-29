@@ -8,6 +8,7 @@ import subprocess
 import time
 
 from . import youtube
+from .config import CHANNEL_TAGS, PRIVACY, SHORT_HASHTAGS
 
 SHORT_SECONDS = 50
 SPOTS = (0.10, 0.34, 0.58, 0.82)      # where in the film each Short begins (fraction of the runtime)
@@ -70,7 +71,11 @@ def make(ep, plan, meta, shots, film, url, log):
     if total < SHORT_SECONDS + 2:
         raise RuntimeError(f"the film is only {total:.0f}s; too short for a Short")
     scenes = {f"scene_{s['id']:03d}": s for s in plan.get("scenes", [])}
-    tags = _tags(meta)
+    tags = _tags(meta) + CHANNEL_TAGS
+    try:
+        sub = youtube.subscribe_url()
+    except Exception as e:
+        log("channel link unavailable:", str(e)[:150]); sub = None
     items = []
     for i in range(4):
         start, seconds = _pick(shots, total, i)
@@ -82,10 +87,12 @@ def make(ep, plan, meta, shots, film, url, log):
             raise RuntimeError(f"{name} is only {got:.0f}s")
         shot = min(shots, key=lambda s: abs(s["start"] - start))
         hook = _hook(scenes.get(shot["name"])) or plan["title"]
-        desc = meta.get("description", "")
-        if url:
-            desc += f"\n\n▶ Full story (unlisted): {url}"
-        desc += "\n\nNarrated by an AI voice. Illustrations and animation are AI-assisted.\n#Shorts"
+        lines = [f"▶ Watch the full story: {url}"] if url else []      # first, so it shows without "more"
+        lines.append((meta.get("description") or "").strip())
+        if sub:
+            lines.append(f"🔔 A new dark story every day: {sub}")
+        lines.append("Narrated by an AI voice. Illustrations and animation are AI-assisted.\n" + " ".join(SHORT_HASHTAGS))
+        desc = "\n\n".join(l for l in lines if l)
         items.append({"slot": i + 1, "file": name, "start": start, "seconds": round(got, 2),
                       "title": f"{hook} #shorts"[:100],
                       "description": desc[:4900],
@@ -112,7 +119,7 @@ def upload(ep, args, log):
         return {"slot": slot, **done[str(slot)], "already": True}
     ep.pull(item["file"])
     log(f"uploading short {slot}: {item['title']}")
-    vid = youtube.upload(ep.path(item["file"]), item["title"], item["description"], item["tags"], privacy="unlisted")
+    vid = youtube.upload(ep.path(item["file"]), item["title"], item["description"], item["tags"], privacy=PRIVACY)
     rec = {"id": vid, "url": f"https://youtu.be/{vid}", "title": item["title"], "uploaded_at": time.time()}
     done[str(slot)] = rec
     ep.save_json("shorts_uploaded.json", done)

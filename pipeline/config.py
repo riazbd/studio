@@ -20,6 +20,19 @@ NVIDIA_TEXT_MODEL = os.environ.get("STUDIO_NVIDIA_TEXT_MODEL", "nvidia/nemotron-
 NVIDIA_VISION_MODEL = os.environ.get("STUDIO_NVIDIA_VISION_MODEL", "nvidia/nemotron-3.5-super-vl-120b-a12b")
 KAGGLE_USER = "mdnuruddinriaz"
 
+# The channel's face on every upload
+CHANNEL_NAME = "The Hollow Hour"
+CHANNEL_LINE = "The Hollow Hour: dark, quiet stories for the late hours. A new story every day."
+PLAYLIST_TITLE = "The Hollow Hour: Full Stories"
+PLAYLIST_ABOUT = ("Every full story from The Hollow Hour, newest first: dark psychological mysteries, slow-burn twists "
+                  "and quiet stories to fall asleep to, narrated and illustrated.")
+PRIVACY = os.environ.get("STUDIO_PRIVACY", "unlisted")        # the owner's rule for now: nothing public yet
+CHANNEL_TAGS = ["the hollow hour", "dark stories", "psychological story", "mystery story", "narrated story",
+                "stories to fall asleep to", "bedtime stories for adults", "audio story", "animated story",
+                "twist ending", "storytelling"]
+HASHTAGS = ["#darkstories", "#mysterystory", "#narratedstory"]
+SHORT_HASHTAGS = ["#shorts", "#darkstories", "#storytime"]
+
 
 def _dotenv():
     env = {}

@@ -1,5 +1,6 @@
-"""Upload a finished film to the channel (resumable), unlisted, with its captions and thumbnail. Signed in once as
-the owner (secrets/youtube/why-here.json)."""
+"""The channel: upload a finished film (resumable), unlisted, with its captions and thumbnail; keep the stories'
+playlist; read how each video is watched (YouTube Analytics) so the next story learns from the audience. Signed in
+once as the owner (secrets/youtube/why-here.json)."""
 import json
 import os
 import time
@@ -38,7 +39,9 @@ def _open(req, timeout=600):
 
 
 def upload(video, title, description, tags, privacy="unlisted"):
-    meta = {"snippet": {"title": title[:100], "description": description[:4900], "tags": tags[:30], "categoryId": "24",
+    title = " ".join(title.replace("<", "").replace(">", "").split())[:100]
+    description = description.replace("<", "‹").replace(">", "›")[:4900]
+    meta = {"snippet": {"title": title, "description": description, "tags": clean_tags(tags), "categoryId": "24",
                         "defaultLanguage": "en", "defaultAudioLanguage": "en"},
             "status": {"privacyStatus": privacy, "selfDeclaredMadeForKids": False, "embeddable": True}}
     size = os.path.getsize(video)
@@ -90,3 +93,96 @@ def captions(video_id, srt_path, name="English"):
     except Exception as e:
         print("captions not added:", str(e)[:200], flush=True)
         return False
+
+
+def _api(method, path, params=None, body=None, base="https://www.googleapis.com/youtube/v3"):
+    url = f"{base}/{path}" + ("?" + urllib.parse.urlencode(params) if params else "")
+    req = urllib.request.Request(url, data=json.dumps(body).encode() if body is not None else None, method=method,
+                                 headers={"Authorization": "Bearer " + _token(), "Content-Type": "application/json; charset=UTF-8"})
+    return json.load(_open(req, timeout=120))
+
+
+_chan = {}
+
+
+def channel():
+    """-> {"id", "handle", "title"} of the signed-in channel."""
+    if not _chan:
+        it = _api("GET", "channels", {"part": "snippet", "mine": "true"})["items"][0]
+        _chan.update(id=it["id"], handle=it["snippet"].get("customUrl", ""), title=it["snippet"]["title"])
+    return _chan
+
+
+def subscribe_url():
+    c = channel()
+    base = f"https://www.youtube.com/{c['handle']}" if c.get("handle") else f"https://www.youtube.com/channel/{c['id']}"
+    return base + "?sub_confirmation=1"
+
+
+def playlist(title, description="", privacy="unlisted"):
+    """The channel's playlist with this title (made the first time)."""
+    page = None
+    while True:
+        p = {"part": "snippet", "mine": "true", "maxResults": 50, **({"pageToken": page} if page else {})}
+        r = _api("GET", "playlists", p)
+        for it in r.get("items", []):
+            if it["snippet"]["title"].strip().lower() == title.strip().lower():
+                return it["id"]
+        page = r.get("nextPageToken")
+        if not page:
+            break
+    r = _api("POST", "playlists", {"part": "snippet,status"},
+             {"snippet": {"title": title, "description": description[:4900], "defaultLanguage": "en"},
+              "status": {"privacyStatus": privacy}})
+    return r["id"]
+
+
+def add_to_playlist(playlist_id, video_id, first=True):
+    """Newest story first, so the playlist always opens on the latest one."""
+    body = {"snippet": {"playlistId": playlist_id, "resourceId": {"kind": "youtube#video", "videoId": video_id}}}
+    if first:
+        body["snippet"]["position"] = 0
+    try:
+        _api("POST", "playlistItems", {"part": "snippet"}, body)
+    except RuntimeError as e:          # a playlist sorted automatically refuses a position
+        if not first:
+            raise
+        print("playlist position refused, appended:", str(e)[:120], flush=True)
+        add_to_playlist(playlist_id, video_id, first=False)
+
+
+def stats(video_ids, days=90):
+    """{video_id: {"views", "avg_pct", "avg_sec", "likes", "subs"}} from YouTube Analytics (empty if unavailable)."""
+    if not video_ids:
+        return {}
+    end = time.strftime("%Y-%m-%d")
+    start = time.strftime("%Y-%m-%d", time.localtime(time.time() - days * 86400))
+    try:
+        r = _api("GET", "reports", {"ids": "channel==MINE", "startDate": start, "endDate": end, "dimensions": "video",
+                                    "metrics": "views,averageViewPercentage,averageViewDuration,likes,subscribersGained",
+                                    "filters": "video==" + ",".join(video_ids[:200]), "maxResults": 200},
+                 base="https://youtubeanalytics.googleapis.com/v2")
+    except Exception as e:
+        print("analytics unavailable:", str(e)[:200], flush=True)
+        return {}
+    out = {}
+    for row in r.get("rows", []) or []:
+        vid, views, pct, sec, likes, subs = row
+        out[vid] = {"views": int(views), "avg_pct": round(float(pct), 1), "avg_sec": int(sec), "likes": int(likes), "subs": int(subs)}
+    return out
+
+
+def clean_tags(tags, limit=480):
+    """YouTube refuses the whole upload if the tags pass 500 characters (a tag with spaces counts its quotes)."""
+    if isinstance(tags, str):
+        tags = tags.split(",")
+    out, n = [], 0
+    for t in tags or []:
+        t = " ".join(str(t).replace("<", "").replace(">", "").replace('"', "").lstrip("#").split())[:100]
+        if not t or t.lower() in {o.lower() for o in out}:
+            continue
+        cost = len(t) + (2 if " " in t else 0) + (1 if out else 0)
+        if n + cost > limit:
+            continue
+        out.append(t); n += cost
+    return out

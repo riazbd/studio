@@ -340,7 +340,9 @@ def _gemini_text(prompt, system, temperature, max_tokens, json_mode, images, vid
     if system:
         body["systemInstruction"] = {"parts": [{"text": system}]}
     for attempt in range(3):
-        out = "".join(p.get("text", "") for p in _call(VISION_MODEL, body) if not p.get("thought"))
+        # an overloaded Gemini can sit silent for ten minutes: wait in proportion to the answer asked for
+        out = "".join(p.get("text", "") for p in _call(VISION_MODEL, body, timeout=min(600, 150 + max_tokens // 40))
+                      if not p.get("thought"))
         if not json_mode:
             return out.strip()
         try:

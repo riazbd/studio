@@ -14,7 +14,8 @@ import sys
 import numpy as np
 
 from . import drive, gem, shorts, tg, youtube
-from .config import ROOT
+from .config import (CHANNEL_LINE, CHANNEL_TAGS, HASHTAGS, PLAYLIST_ABOUT, PLAYLIST_TITLE, PRIVACY,
+                     ROOT)
 
 sys.path.insert(0, str(ROOT / "spike"))
 XF = 1.0
@@ -157,6 +158,105 @@ def thumbnail(ep, plan, meta, out):
     return out
 
 
+def _clock(t):
+    t = int(t)
+    return f"{t // 3600}:{t % 3600 // 60:02d}:{t % 60:02d}" if t >= 3600 else f"{t // 60}:{t % 60:02d}"
+
+
+def chapter_lines(chapters, shots):
+    """YouTube chapters: the first at 0:00, at least three, each at least 10 s long (else none at all)."""
+    at = {s["name"]: s["start"] for s in shots}
+    out = []
+    for c in chapters or []:
+        t = at.get(f"scene_{int(c['scene']):03d}")
+        if t is None:
+            continue
+        t = 0.0 if not out else t
+        if out and t - out[-1][0] < 10:
+            continue
+        out.append((t, c["title"]))
+    if len(out) < 3 or (shots and shots[-1]["start"] + shots[-1]["dur"] - out[-1][0] < 10):
+        return []
+    return [f"{_clock(t)} {title}" for t, title in out]
+
+
+def describe(meta, chapters, playlist_url, sub_url, credits, tags_line):
+    """The description: the hook (all that shows before "more"), where to go next, the chapters, then the small print."""
+    parts = [(meta.get("description") or "").strip()]
+    nav = []
+    if sub_url:
+        nav.append(f"🔔 Subscribe for a new story every day: {sub_url}")
+    if playlist_url:
+        nav.append(f"▶ Every full story, newest first: {playlist_url}")
+    if nav:
+        parts.append("\n".join(nav))
+    if chapters:
+        parts.append("Chapters\n" + "\n".join(chapters))
+    parts.append(CHANNEL_LINE + "\n" + credits)
+    parts.append(tags_line)
+    return "\n\n".join(p for p in parts if p)
+
+
+def hashtags(meta):
+    got = [h if str(h).startswith("#") else "#" + str(h) for h in (meta.get("hashtags") or []) if str(h).strip()]
+    got = ["#" + "".join(ch for ch in h[1:] if ch.isalnum()).lower() for h in got]
+    return " ".join(dict.fromkeys([h for h in got if len(h) > 2][:2] + HASHTAGS))   # YouTube shows the first three
+
+
+def youtube_title(plan, meta):
+    t = " ".join(str(meta.get("youtube_title") or "").split())
+    if t and plan["title"].lower() in t.lower() and len(t) <= 100:
+        return t
+    t = f"{plan['title']} | A Dark Psychological Story"
+    return t if len(t) <= 100 else plan["title"]
+
+
+def publish(ep, plan, meta, shots, track, log):
+    """Upload the film with everything that helps it be found and watched; the extras never stop the upload."""
+    from . import story
+    chapters = meta.get("chapters")
+    if chapters is None:
+        try:
+            chapters = story.chapters(plan)
+        except Exception as e:
+            log("chapters not made:", str(e)[:150]); chapters = []
+        meta["chapters"] = chapters
+        ep.save_json("meta.json", meta)
+    pid = sub = None
+    try:
+        pid = youtube.playlist(PLAYLIST_TITLE, PLAYLIST_ABOUT, privacy=PRIVACY)
+    except Exception as e:
+        log("playlist unavailable:", str(e)[:200])
+    try:
+        sub = youtube.subscribe_url()
+    except Exception as e:
+        log("channel link unavailable:", str(e)[:200])
+    credits = ("Narrated by an AI voice. Illustrations and animation are AI-assisted.\n"
+               f"Music: {track} (YouTube Audio Library). Nature sounds: Freesound.org (CC0).")
+    lines = chapter_lines(chapters, shots)
+    desc = describe(meta, lines, f"https://www.youtube.com/playlist?list={pid}" if pid else None, sub, credits, hashtags(meta))
+    title = youtube_title(plan, meta)
+    tags = list(meta.get("tags") or []) if not isinstance(meta.get("tags"), str) else meta["tags"].split(",")
+    log(f"upload: {title} | {len(lines)} chapters | playlist {'yes' if pid else 'no'}")
+    vid = youtube.upload(ep.path("final.mp4"), title, desc, tags + CHANNEL_TAGS, privacy=PRIVACY)
+    youtube.captions(vid, ep.path("captions.srt"))
+    youtube.thumbnail(vid, ep.path("thumbnail.jpg"))
+    if pid:
+        try:
+            youtube.add_to_playlist(pid, vid)
+        except Exception as e:
+            log("not added to the playlist:", str(e)[:200])
+    try:                                    # the next story learns from how this one is watched
+        hist = drive.get_json(ep.series, "log.json", [])
+        for h in hist:
+            if h.get("ep") == ep.name:
+                h["video"] = vid
+        drive.put_json(ep.series, "log.json", hist)
+    except Exception as e:
+        log("series log not updated:", str(e)[:150])
+    return vid, title, pid, sub
+
+
 def run(ep, args, log):
     ep.pull("plan.json", "meta.json", "voice.json", "voice__", "images__", "render__", "youtube.json",
             "shorts.json", "short_")
@@ -182,13 +282,9 @@ def run(ep, args, log):
         title = plan["title"]
         drive_id = drive.put(ep.path("final.mp4"), ep.fid, f"{title}.mp4")
         ep.push("captions.srt", "thumbnail.jpg")
-        desc = (meta.get("description", "") + "\n\nNarrated by an AI voice. Illustrations and animation are AI-assisted."
-                f"\nMusic: {track} (YouTube Audio Library). Nature sounds: Freesound.org (CC0).")
-        vid = youtube.upload(ep.path("final.mp4"), title, desc, meta.get("tags", []), privacy="unlisted")
-        youtube.captions(vid, ep.path("captions.srt"))
-        youtube.thumbnail(vid, ep.path("thumbnail.jpg"))
+        vid, yt_title, pid, sub = publish(ep, plan, meta, shots, track, log)
         yt = {"id": vid, "url": f"https://youtu.be/{vid}", "drive": drive.link(drive_id), "assembled_with": how,
-              "minutes": round(total / 60, 1)}
+              "minutes": round(total / 60, 1), "title": yt_title, "playlist": pid, "subscribe": sub}
         ep.save_json("youtube.json", yt)
     # four vertical Shorts cut from the film; the orchestrator uploads them one by one at their times
     film = ep.path("final.mp4")

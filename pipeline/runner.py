@@ -58,13 +58,36 @@ def log(*a):
 
 
 # ------------------------------------------------------------------ write
+_watch = {}
+
+
+def _stats(hist):
+    """How the audience watched the past episodes (YouTube Analytics), once per run; {} when there is nothing yet."""
+    if "v" not in _watch:
+        from . import youtube
+        ids = [h["video"] for h in hist if h.get("video")]
+        try:
+            _watch["v"] = youtube.stats(ids) if ids else {}
+        except Exception as e:
+            log("audience numbers unavailable:", str(e)[:150]); _watch["v"] = {}
+    return _watch["v"]
+
+
+def _seen(h, watched):
+    w = watched.get(h.get("video") or "")
+    if not w or w["views"] < 20:          # too few views say nothing yet
+        return ""
+    return f" [{w['views']} views, watched {w['avg_pct']:.0f}% on average, {w['subs']} subscribers gained]"
+
+
 def step_write(ep, args):
     from . import story
     ep.pull("concept.json", "draft.txt", "notes.txt", "story.txt", "plan.json", "meta.json")
     hist = drive.get_json(ep.series, "log.json", [])
     c = ep.load_json("concept.json")
     if not c:
-        c = story.concept([f"{h['title']}: {h['logline']}" for h in hist])
+        watched = _stats(hist)
+        c = story.concept([f"{h['title']}: {h['logline']}{_seen(h, watched)}" for h in hist][-40:])
         ep.save_json("concept.json", c)
     log("concept:", c.get("title"), "|", c.get("logline"))
     if not os.path.exists(ep.path("story.txt")):
@@ -80,6 +103,9 @@ def step_write(ep, args):
     meta = ep.load_json("meta.json")
     if not meta:
         meta = story.package(plan["title"], final, len(plan["scenes"]))
+        ep.save_json("meta.json", meta)
+    if "chapters" not in meta:
+        meta["chapters"] = story.chapters(plan)
         ep.save_json("meta.json", meta)
     if not any(h.get("ep") == ep.name for h in hist):
         hist.append({"ep": ep.name, "title": plan["title"], "logline": c.get("logline", "")})
