@@ -10,7 +10,7 @@ from PIL import Image
 
 from derive import derive                                            # local-import
 from seasonmodel import CLIMATES                                     # local-import
-from fire import OpenFire, lantern_fire                               # local-import
+from fire import FlameLight, make_flipbook                            # local-import
 from engine_fx import Birds, Butterflies, Motes, BranchSnow, Leaves, Plume, Rain, Particles, Sky, gblur, scene_light, splat  # local-import
 from glass import glass_mask                                         # local-import
 from beams import beam_mask                                          # local-import
@@ -196,6 +196,19 @@ def lantern_glows(master_u8, boxes):
         m[Y0:Y1, X0:X1] = hot
         out.append(m)
     return out
+
+
+def lantern_wires(master_u8, glow):
+    """A lantern's wires, bars and frame over its glass: clearly darker than the glowing glass (full-frame mask)."""
+    ys, xs = np.nonzero(glow > 0.5)
+    m = np.zeros(glow.shape, np.float32)
+    if len(xs) < 20:
+        return m
+    X0, X1, Y0, Y1 = max(0, xs.min() - 20), min(OW, xs.max() + 21), max(0, ys.min() - 20), min(OH, ys.max() + 21)
+    lum = master_u8[Y0:Y1, X0:X1].astype(np.float32) @ np.array([0.299, 0.587, 0.114], np.float32) / 255
+    glass = float(np.median(lum[glow[Y0:Y1, X0:X1] > 0.5]))
+    m[Y0:Y1, X0:X1] = cv2.dilate((lum < glass - 0.15).astype(np.uint8), np.ones((3, 3), np.uint8))
+    return m
 
 
 def flame_mask(master_u8, box):
@@ -401,23 +414,27 @@ def render_shot(name, cfg, analyse, dev, OUT, ffmpeg):
             sm = SmokeMass(master, b, wind, dev, avoid=rigid_box.cpu().numpy())
             if sm.ok:
                 masses.append(sm)
-    # fire: the painted flames are redrawn alive on every frame (spike/fire.py); lanterns get a small living flame
+    # fire: the painter redraws each flame's moment several times and the drawings are flipped like hand-drawn
+    # anime fire (spike/fire.py); without good drawings the painted flame stays and only its light wavers
     open_fires, enclosed = flame_sources(p, desc)
     srcs = open_fires + enclosed
     flames_live = []
+    edit = globals().get("FLAME_EDIT")
     if open_fires:
         core = fire_core(master, open_fires)
         # tongues of one fire belong together; separate fires (two torches, a hearth and a stove) each on their own
         near = cv2.dilate((core > 0.5).astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (61, 61)))
         n_, lab_, _, _ = cv2.connectedComponentsWithStats(near)
         for k in range(1, n_):
-            f_ = OpenFire(master, core * (lab_ == k), T(a["light"]), dev, seed=k)
-            if f_.ok:
-                flames_live.append(f_)
+            reg = core * (lab_ == k)
+            if reg.sum() < 30:
+                continue
+            fb = make_flipbook(master, reg, None, edit, calm=False, seed=k, dev=dev, log=lambda *a: print(f"[{name}]", *a, flush=True))
+            flames_live.append(fb or FlameLight(reg, dev, seed=k))
     for k, g_ in enumerate(lantern_glows(master, enclosed)):
-        l_ = lantern_fire(master, g_, dev, seed=10 + k)
-        if l_ is not None:
-            flames_live.append(l_)
+        fb = make_flipbook(master, g_, lantern_wires(master, g_), edit, calm=True, seed=10 + k, dev=dev,
+                           log=lambda *a: print(f"[{name}]", *a, flush=True))
+        flames_live.append(fb or FlameLight(g_, dev, seed=10 + k, calm=True))
     water = Water(water_m, wind, dev, depth=depth) if float(water_m.max()) > 0.3 else None
     # clouds drift, but never across a solid thing (a tower, a mast) or a painted smoke cloud standing in the sky
     # (40 px round each: a flag, a sail or a lamp's arm usually hangs just outside the thing's own box)
@@ -506,7 +523,7 @@ def render_shot(name, cfg, analyse, dev, OUT, ffmpeg):
     L = p["light"]
     ambient = torch.tensor(L["ambient_rgb"], device=dev); ambient = (ambient / ambient.max().clamp(min=1e-3))[:, None, None]
     log_info = {k: p[k] for k in ("sun_elev", "climate", "season", "wind", "precip", "lightning", "life", "behind_glass")}
-    print(f"[{name}] physics: {log_info} | flames={len(p['flames'])} fires={sum(not f_.calm for f_ in flames_live)} lantern_flames={sum(f_.calm for f_ in flames_live)} smoke_masses={len(masses)} plumes={len(plumes)} leaves={0 if leaves is None else leaves.n} branch_snow={branch is not None} motes={motes is not None} breath={len(breath)} birds={birds is not None and birds.ok} butterflies={flies is not None and flies.ok} dapple={dapple is not None} cloth={float(soft['cloth'].max()):.1f} analysed {time.time() - t_a:.0f}s", flush=True)
+    print(f"[{name}] physics: {log_info} | flames={len(p['flames'])} fires={sum(not f_.calm for f_ in flames_live)} lantern_flames={sum(f_.calm for f_ in flames_live)} redrawn={sum(type(f_).__name__ == 'Flipbook' for f_ in flames_live)} smoke_masses={len(masses)} plumes={len(plumes)} leaves={0 if leaves is None else leaves.n} branch_snow={branch is not None} motes={motes is not None} breath={len(breath)} birds={birds is not None and birds.ok} butterflies={flies is not None and flies.ok} dapple={dapple is not None} cloth={float(soft['cloth'].max()):.1f} analysed {time.time() - t_a:.0f}s", flush=True)
 
     ys, xs = torch.meshgrid(torch.arange(OH, device=dev).float(), torch.arange(OW, device=dev).float(), indexing="ij")
     out_path = f"{OUT}/{name}.mp4"

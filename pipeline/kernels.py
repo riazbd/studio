@@ -127,6 +127,34 @@ run("images", EP, ARGS, fn=body)
 
 ENGINE_MAIN = r'''
 import re as _re
+_FX = {}
+def FLAME_EDIT(img, prompt, seed):
+    """The painter redraws a flame's moment (FLUX.2 klein, the model that painted the picture), loaded on first use."""
+    if _FX.get("fail"):
+        raise RuntimeError("the image model could not be loaded")
+    if "p" not in _FX:
+        try:
+            from diffusers import Flux2KleinPipeline
+            from diffusers.quantizers import PipelineQuantizationConfig
+            from pipeline.config import env as _env
+            os.environ["HF_TOKEN"] = _env().get("HF_TOKEN", "")
+            qc = PipelineQuantizationConfig(quant_backend="bitsandbytes_4bit",
+                quant_kwargs={"load_in_4bit": True, "bnb_4bit_quant_type": "nf4", "bnb_4bit_compute_dtype": torch.float16},
+                components_to_quantize=["transformer", "text_encoder"])
+            p_ = Flux2KleinPipeline.from_pretrained("black-forest-labs/FLUX.2-klein-9B", quantization_config=qc, torch_dtype=torch.float16)
+            p_.vae.to(torch.float32)
+            _dec = p_.vae.decode
+            p_.vae.decode = lambda z, *a, **k: _dec(z.to(torch.float32), *a, **k)
+            p_.enable_model_cpu_offload()
+            _FX["p"] = p_
+        except Exception as e:
+            _FX["fail"] = True
+            print("flame painter unavailable:", repr(e)[:300], flush=True)
+            raise
+    w, h = img.size
+    return _FX["p"](image=[img], prompt=prompt, width=w, height=h, guidance_scale=1.0, num_inference_steps=4,
+                    generator=torch.Generator("cpu").manual_seed(int(seed))).images[0]
+
 from pipeline import drive as _drive
 from pipeline.runner import run as _run
 def _ffmpeg():
@@ -177,6 +205,9 @@ def script(step, ep, args):
         return pre + IMAGES
     if step == "engine":
         fx = open(ROOT / "spike" / "kaggle_fx" / "fx.py", encoding="utf-8").read()
+        # the flame painter (FLUX.2 klein) needs the newest diffusers; installed before the engine's models load
+        pre += ("subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', '-U', 'diffusers', 'transformers', 'accelerate', 'bitsandbytes'], check=False)" + chr(10) +
+                "subprocess.run([sys.executable, '-m', 'pip', 'uninstall', '-y', '-q', 'torchao'], check=False)" + chr(10))
         header = fx[:fx.index("# ---------------------------------------------------------------- effects")]
         mods = "".join(_module(m) for m in ("lightmodel.py", "seasonmodel.py", "derive.py", "world.py", "rain2.py", "engine_fx.py",
                                              "glass.py", "beams.py", "fire.py", "engine_main.py"))
