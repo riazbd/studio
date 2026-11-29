@@ -10,6 +10,7 @@ from PIL import Image
 
 from derive import derive                                            # local-import
 from seasonmodel import CLIMATES                                     # local-import
+from fire import OpenFire, lantern_fire                               # local-import
 from engine_fx import Birds, Butterflies, Motes, BranchSnow, Leaves, Plume, Rain, Particles, Sky, gblur, scene_light, splat  # local-import
 from glass import glass_mask                                         # local-import
 from beams import beam_mask                                          # local-import
@@ -171,46 +172,30 @@ def flame_sources(p, desc):
     return fires, enclosed
 
 
-class FlameGlow:
-    """A lantern's or a candle's flame: the glowing heart of it wavers irregularly in brightness (a few percent), and
-    the light it throws a little less. Nothing moves, so no wire, glass or brass can ever bend."""
-
-    def __init__(self, master_u8, boxes, dev, seed=0):
-        f = master_u8.astype(np.float32) / 255
-        lum = f @ np.array([0.299, 0.587, 0.114], np.float32)
-        self.items = []
-        for k, b in enumerate(boxes):
-            x0, y0, x1, y1 = [min(1.0, max(0.0, v)) for v in b]
-            X0, X1, Y0, Y1 = int(x0 * OW), int(x1 * OW), int(y0 * OH), int(y1 * OH)
-            if X1 - X0 < 4 or Y1 - Y0 < 4:
-                continue
-            L, Fb = lum[Y0:Y1, X0:X1], f[Y0:Y1, X0:X1]
-            # flame-lit glass is warm yellow-orange (red well above blue); a dusk sky or a white wall beside it is not
-            hot = ((L > max(0.58, float(np.percentile(L, 85)))) & (Fb[..., 0] > (Fb[..., 2] + 0.02) * 1.3)).astype(np.uint8)
-            hot = cv2.morphologyEx(hot, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))   # glass cut by the frame's wires
-            n, lab_, st_, _ = cv2.connectedComponentsWithStats(hot)
-            if n < 2:
-                continue
-            hot = lab_ == 1 + int(np.argmax(st_[1:, cv2.CC_STAT_AREA]))    # the glowing glass itself
-            if hot.sum() < 20:
-                continue
-            m = np.zeros((OH, OW), np.float32)
-            m[Y0:Y1, X0:X1] = hot
-            core = cv2.GaussianBlur(m, (0, 0), 4)
-            halo = cv2.GaussianBlur(cv2.dilate(m, np.ones((61, 61), np.uint8)), (0, 0), 30)
-            self.items.append((T_(core, dev).clamp(0, 1), T_(halo, dev).clamp(0, 1), 13.0 * k + seed))
-        self.noise = periodic_noise(256, 256, 3.0, 63, dev)
-        self.dev = dev
-        self.ok = bool(self.items)
-
-    def gain(self, t):
-        g = 1.0
-        for core, halo, ph in self.items:
-            a = float(sample_wrap(self.noise, torch.tensor([t * 7.0 + ph], device=self.dev), torch.tensor([17.0 + ph], device=self.dev))[0])
-            b = float(sample_wrap(self.noise, torch.tensor([t * 19.0 + ph], device=self.dev), torch.tensor([41.0], device=self.dev))[0])
-            w = max(-1.0, min(1.0, 0.5 * a + 0.25 * b))
-            g = g + w * (0.07 * core + 0.025 * halo * (1 - core))
-        return g[None] if torch.is_tensor(g) else None
+def lantern_glows(master_u8, boxes):
+    """For each lantern/candle box: the glowing glass (full-frame mask), told from a dusk sky or a white wall beside it
+    by its warmth; the biggest warm-bright patch in the box, gaps left by the frame's wires closed."""
+    f = master_u8.astype(np.float32) / 255
+    lum = f @ np.array([0.299, 0.587, 0.114], np.float32)
+    out = []
+    for b in boxes:
+        x0, y0, x1, y1 = [min(1.0, max(0.0, v)) for v in b]
+        X0, X1, Y0, Y1 = int(x0 * OW), int(x1 * OW), int(y0 * OH), int(y1 * OH)
+        if X1 - X0 < 4 or Y1 - Y0 < 4:
+            continue
+        L, Fb = lum[Y0:Y1, X0:X1], f[Y0:Y1, X0:X1]
+        hot = ((L > max(0.58, float(np.percentile(L, 85)))) & (Fb[..., 0] > (Fb[..., 2] + 0.02) * 1.3)).astype(np.uint8)
+        hot = cv2.morphologyEx(hot, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))
+        n, lab_, st_, _ = cv2.connectedComponentsWithStats(hot)
+        if n < 2:
+            continue
+        hot = lab_ == 1 + int(np.argmax(st_[1:, cv2.CC_STAT_AREA]))
+        if hot.sum() < 20:
+            continue
+        m = np.zeros((OH, OW), np.float32)
+        m[Y0:Y1, X0:X1] = hot
+        out.append(m)
+    return out
 
 
 def flame_mask(master_u8, box):
@@ -235,80 +220,30 @@ def flame_mask(master_u8, box):
     return cv2.GaussianBlur(m, (0, 0), 1.5), (X0 + xs.min(), Y0 + ys.min(), X0 + xs.max(), Y0 + ys.max())
 
 
-class FireMotion:
-    """Painted flames come alive the way real ones move: tongues of fire licking upward. Turbulence (band-limited
-    noise) rises through each flame at its buoyant speed; the base stays attached to the fuel and the tips swing
-    most, so the flame's outline stretches, splits and shrinks. Brightness wavers a little, and the light it
-    throws on the room wavers with it, only a few percent (a real fire never pulses the whole room)."""
-
-    def __init__(self, master_u8, sources, light, dev):
-        self.dev = dev
-        self.noise = periodic_noise(256, 256, 3.0, 61, dev)
-        self.noise2 = periodic_noise(256, 256, 2.0, 62, dev)
-        ys, xs = torch.meshgrid(torch.arange(OH, device=dev).float(), torch.arange(OW, device=dev).float(), indexing="ij")
-        self.xs, self.ys = xs, ys
-        core = np.zeros((OH, OW), np.float32)
-        for b in sources:
-            m, bb = flame_mask(master_u8, b)
-            if bb is not None:
-                core = np.maximum(core, m)
-        # only the fire itself: tongues near the biggest blaze; stray orange specks on lit stone stay put
-        n, lab, st, _ = cv2.connectedComponentsWithStats((core > 0.5).astype(np.uint8))
-        if n > 2:
-            big = 1 + int(np.argmax(st[1:, cv2.CC_STAT_AREA]))
-            bx, by, bw, bh = st[big, :4]
-            for i in range(1, n):
-                x, y, w, h = st[i, :4]
-                near = x < bx + bw * 1.25 and x + w > bx - bw * 0.25 and y < by + bh * 1.25 and y + h > by - bh * 0.25
-                if not near and st[i, cv2.CC_STAT_AREA] < 0.5 * st[big, cv2.CC_STAT_AREA]:
-                    core[lab == i] = 0
-        # each tongue of fire on its own: its base is its lowest point, its height sets how far its tip may swing
-        n, lab, st, _ = cv2.connectedComponentsWithStats((core > 0.5).astype(np.uint8))
-        hgt = np.zeros((OH, OW), np.float32)
-        scale = np.zeros((OH, OW), np.float32)
-        Y = np.arange(OH, dtype=np.float32)[:, None]
+def fire_core(master_u8, sources):
+    """The painted flames of the open fires (full-frame mask): the brightest, reddest, most saturated pixels in each
+    fire's box; only tongues near the main blaze (stray orange specks on firelit stone are not fire), and no long flat
+    bands (firelight along a mantel or a grate)."""
+    core = np.zeros((OH, OW), np.float32)
+    for b in sources:
+        m, bb = flame_mask(master_u8, b)
+        if bb is not None:
+            core = np.maximum(core, m)
+    n, lab, st, _ = cv2.connectedComponentsWithStats((core > 0.5).astype(np.uint8))
+    if n > 2:
+        big = 1 + int(np.argmax(st[1:, cv2.CC_STAT_AREA]))
+        bx, by, bw, bh = st[big, :4]
         for i in range(1, n):
-            x, y, w, h, area = st[i]
-            if area < 30:
-                continue
-            if w > 1.6 * h and area > 150:
-                core[lab == i] = 0             # a long flat band is firelight on a mantel or a grate, not a tongue of fire
-                continue
-            fh = float(max(12, h))
-            pad = int(fh * 0.25) + 6
-            X0, X1, Y0, Y1 = max(0, x - pad), min(OW, x + w + pad), max(0, y - pad), min(OH, y + h + 4)
-            hh = np.clip((y + h - Y[Y0:Y1]) / fh, 0, 1.25) * np.ones((1, X1 - X0), np.float32)
-            hgt[Y0:Y1, X0:X1] = np.maximum(hgt[Y0:Y1, X0:X1], hh)
-            scale[Y0:Y1, X0:X1] = np.maximum(scale[Y0:Y1, X0:X1], min(10.0, max(2.5, fh * 0.08)))
-        core = cv2.GaussianBlur(np.where(core > 0.5, core, 0).astype(np.float32), (0, 0), 0.8) if core.any() else core
-        # only the flame and a thin margin around it move (so a tip can lengthen); the wall behind stays put
-        reach = cv2.GaussianBlur(cv2.dilate(core, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))), (0, 0), 3)
-        self.weight = T_(reach, dev).clamp(0, 1)
-        self.core = T_(core, dev)
-        self.height = T_(hgt, dev) * self.weight
-        self.scale = T_(scale, dev) * self.weight
-        self.ok = bool(core.sum() > 40)
-        self.light = light.clamp(0, 1.2)
-
-    def flicker(self, t, seed=0.0):
-        """Slow-ish irregular wavering in -1..1 (1-5 Hz, with an occasional deeper dip)."""
-        a = float(sample_wrap(self.noise, torch.tensor([t * 9.0 + seed], device=self.dev), torch.tensor([11.0], device=self.dev))[0])
-        b = float(sample_wrap(self.noise2, torch.tensor([t * 23.0 + seed], device=self.dev), torch.tensor([37.0], device=self.dev))[0])
-        return max(-1.0, min(1.0, 0.45 * a + 0.25 * b))
-
-    def displacement(self, t):
-        """(dx, dy) to subtract from the sampling grid: turbulence carried up through the flame at ~2 flame heights/s."""
-        rise = t * 140.0
-        n1 = sample_wrap(self.noise, self.xs / 9.0, (self.ys + rise) / 7.0)
-        n2 = sample_wrap(self.noise2, self.xs / 7.0 + 50.0, (self.ys + rise * 1.3) / 6.0)
-        h = self.height ** 1.4
-        dx = self.scale * h * (0.55 * n1 + 0.3 * n2) * 0.5
-        dy = self.scale * h * (0.35 * n2 - 0.25 * (0.5 + 0.5 * n1)) * 0.6   # tips stretch up and fall back
-        return dx, dy
-
-    def light_gain(self, t):
-        f = self.flicker(t)
-        return 1 + (0.07 * f * self.core + 0.035 * f * self.light * (1 - self.core))[None]
+            x, y, w, h = st[i, :4]
+            near = x < bx + bw * 1.25 and x + w > bx - bw * 0.25 and y < by + bh * 1.25 and y + h > by - bh * 0.25
+            if not near and st[i, cv2.CC_STAT_AREA] < 0.5 * st[big, cv2.CC_STAT_AREA]:
+                core[lab == i] = 0
+    n, lab, st, _ = cv2.connectedComponentsWithStats((core > 0.5).astype(np.uint8))
+    for i in range(1, n):
+        x, y, w, h, area = st[i]
+        if area < 30 or (w > 1.6 * h and area > 150):
+            core[lab == i] = 0
+    return (core > 0.5).astype(np.float32)
 
 
 class SmokeMass:
@@ -466,15 +401,23 @@ def render_shot(name, cfg, analyse, dev, OUT, ffmpeg):
             sm = SmokeMass(master, b, wind, dev, avoid=rigid_box.cpu().numpy())
             if sm.ok:
                 masses.append(sm)
-    fire = glow = None
+    # fire: the painted flames are redrawn alive on every frame (spike/fire.py); lanterns get a small living flame
     open_fires, enclosed = flame_sources(p, desc)
     srcs = open_fires + enclosed
+    flames_live = []
     if open_fires:
-        fire = FireMotion(master, open_fires, T(a["light"]), dev)
-        fire = fire if fire.ok else None
-    if enclosed:
-        glow = FlameGlow(master, enclosed, dev)
-        glow = glow if glow.ok else None
+        core = fire_core(master, open_fires)
+        # tongues of one fire belong together; separate fires (two torches, a hearth and a stove) each on their own
+        near = cv2.dilate((core > 0.5).astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (61, 61)))
+        n_, lab_, _, _ = cv2.connectedComponentsWithStats(near)
+        for k in range(1, n_):
+            f_ = OpenFire(master, core * (lab_ == k), T(a["light"]), dev, seed=k)
+            if f_.ok:
+                flames_live.append(f_)
+    for k, g_ in enumerate(lantern_glows(master, enclosed)):
+        l_ = lantern_fire(master, g_, dev, seed=10 + k)
+        if l_ is not None:
+            flames_live.append(l_)
     water = Water(water_m, wind, dev, depth=depth) if float(water_m.max()) > 0.3 else None
     # clouds drift, but never across a solid thing (a tower, a mast) or a painted smoke cloud standing in the sky
     # (40 px round each: a flag, a sail or a lamp's arm usually hangs just outside the thing's own box)
@@ -563,7 +506,7 @@ def render_shot(name, cfg, analyse, dev, OUT, ffmpeg):
     L = p["light"]
     ambient = torch.tensor(L["ambient_rgb"], device=dev); ambient = (ambient / ambient.max().clamp(min=1e-3))[:, None, None]
     log_info = {k: p[k] for k in ("sun_elev", "climate", "season", "wind", "precip", "lightning", "life", "behind_glass")}
-    print(f"[{name}] physics: {log_info} | flames={len(p['flames'])} fire={fire is not None} lantern_glow={0 if glow is None else len(glow.items)} smoke_masses={len(masses)} plumes={len(plumes)} leaves={0 if leaves is None else leaves.n} branch_snow={branch is not None} motes={motes is not None} breath={len(breath)} birds={birds is not None and birds.ok} butterflies={flies is not None and flies.ok} dapple={dapple is not None} cloth={float(soft['cloth'].max()):.1f} analysed {time.time() - t_a:.0f}s", flush=True)
+    print(f"[{name}] physics: {log_info} | flames={len(p['flames'])} fires={sum(not f_.calm for f_ in flames_live)} lantern_flames={sum(f_.calm for f_ in flames_live)} smoke_masses={len(masses)} plumes={len(plumes)} leaves={0 if leaves is None else leaves.n} branch_snow={branch is not None} motes={motes is not None} breath={len(breath)} birds={birds is not None and birds.ok} butterflies={flies is not None and flies.ok} dapple={dapple is not None} cloth={float(soft['cloth'].max()):.1f} analysed {time.time() - t_a:.0f}s", flush=True)
 
     ys, xs = torch.meshgrid(torch.arange(OH, device=dev).float(), torch.arange(OW, device=dev).float(), indexing="ij")
     out_path = f"{OUT}/{name}.mp4"
@@ -585,6 +528,8 @@ def render_shot(name, cfg, analyse, dev, OUT, ffmpeg):
             # clouds drift ~2-3 px/s overhead (60 px over a shot): enough to feel alive, never enough to carry a
             # pole, sail or flag the segmenter took for sky across a tower (it did at 45 px/s: a ghost sail slid in)
             frame = skyR.render(base, t, max(1.5, min(3.0, abs(p["wind"]["speed"]) * 0.015)) * (1 if p["wind"]["direction"] == "right" else -1)) if skyR is not None else base
+            for fl_ in flames_live:                  # drawn into the picture itself, so the camera carries them along
+                frame = fl_.paint(frame, t, dt)
             dx, dy = veg.displacement(OH, OW, depth, weights={"grass": grass_w})
             U = abs(p["wind"]["speed"])
             amp = min(1.6, 0.35 + U / 160)
@@ -593,9 +538,6 @@ def render_shot(name, cfg, analyse, dev, OUT, ffmpeg):
             for bump, f, ph, A in breath:
                 s_ = math.sin(2 * math.pi * f * t + ph)
                 dy = dy - A * s_ * bump                           # the flank rises and falls
-            if fire is not None:
-                fdx, fdy = fire.displacement(t)
-                dx, dy = dx + fdx, dy + fdy
             for sm in masses:
                 mdx, mdy = sm.displacement(t)
                 dx, dy = dx + mdx, dy + mdy
@@ -627,10 +569,6 @@ def render_shot(name, cfg, analyse, dev, OUT, ffmpeg):
             if stars is not None:
                 tw = F.interpolate(fog_noise[None, None], size=(OH, OW), mode="bilinear", align_corners=False)[0, 0]
                 fr = fr * (1 + (stars * 0.35 * torch.sin(t * 3.0 + tw * 9.0))[None])
-            if fire is not None:
-                fr = (fr * fire.light_gain(t)).clamp(0, 1)
-            if glow is not None:
-                fr = (fr * glow.gain(t)).clamp(0, 1)
             for pl in plumes:
                 fr = pl.apply(fr, t, light)
             if rain is not None:

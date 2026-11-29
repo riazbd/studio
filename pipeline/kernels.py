@@ -15,7 +15,7 @@ SLUGS = {"write": "cozy-write", "voice": "cozy-voice", "images": "cozy-episode-i
          "engine": "cozy-engine", "final": "cozy-final", "shorts": "cozy-shorts"}
 GPU = {"images", "engine"}
 SPIKE = ["env.py", "scene_understand.py", "fake_check.py", "voice_check.py", "audio_engine.py", "produce_final.py",
-         "lightmodel.py", "seasonmodel.py", "derive.py", "world.py", "rain2.py", "engine_fx.py", "glass.py", "beams.py", "engine_main.py"]
+         "lightmodel.py", "seasonmodel.py", "derive.py", "world.py", "rain2.py", "engine_fx.py", "glass.py", "beams.py", "fire.py", "engine_main.py"]
 
 
 def code_zip():
@@ -179,7 +179,7 @@ def script(step, ep, args):
         fx = open(ROOT / "spike" / "kaggle_fx" / "fx.py", encoding="utf-8").read()
         header = fx[:fx.index("# ---------------------------------------------------------------- effects")]
         mods = "".join(_module(m) for m in ("lightmodel.py", "seasonmodel.py", "derive.py", "world.py", "rain2.py", "engine_fx.py",
-                                             "glass.py", "beams.py", "engine_main.py"))
+                                             "glass.py", "beams.py", "fire.py", "engine_main.py"))
         return pre + header + mods + ENGINE_MAIN
     pip = CPU_INSTALL.get(step, "")
     inst = ""
