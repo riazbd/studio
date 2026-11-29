@@ -14,7 +14,7 @@ import sys
 import numpy as np
 
 from . import drive, gem, shorts, tg, youtube
-from .config import (CHANNEL_LINE, CHANNEL_TAGS, HASHTAGS, PLAYLIST_ABOUT, PLAYLIST_TITLE, PRIVACY,
+from .config import (CHANNEL_LINE, CHANNEL_TAGS, COMMENT, HASHTAGS, PLAYLIST_ABOUT, PLAYLIST_TITLE, PRIVACY,
                      ROOT)
 
 sys.path.insert(0, str(ROOT / "spike"))
@@ -130,32 +130,15 @@ def ffmpeg_film(ep, plan, shots, narrs, total, master):
 
 
 def thumbnail(ep, plan, meta, out):
-    from PIL import Image, ImageDraw, ImageFilter, ImageFont
+    """The most arresting scene, pushed in on its person, with the hook words beside them (pipeline/thumb.py)."""
+    from . import thumb
     n = meta.get("thumbnail_scene") if isinstance(meta.get("thumbnail_scene"), int) else 1
     p = os.path.join(ep.dir, "images", f"scene_{n:03d}.png")
     if not os.path.exists(p):
         p = sorted(glob.glob(os.path.join(ep.dir, "images", "*.png")))[0]
-    im = Image.open(p).convert("RGB")
-    w, h = im.size; th = int(w * 9 / 16)
-    im = im.crop((0, (h - th) // 2, w, (h - th) // 2 + th)) if th < h else im
-    im = im.resize((1280, 720), Image.LANCZOS)
-    text = (meta.get("thumbnail_text") or "").upper().strip()
-    if text:
-        d = ImageDraw.Draw(im)
-        fonts = glob.glob("/usr/share/fonts/**/DejaVuSerif-Bold.ttf", recursive=True) + glob.glob("/usr/share/fonts/**/*Bold*.ttf", recursive=True)
-        size = 96
-        font = ImageFont.truetype(fonts[0], size) if fonts else ImageFont.load_default()
-        while fonts and d.textlength(text, font=font) > 1180 and size > 40:
-            size -= 6; font = ImageFont.truetype(fonts[0], size)
-        tw = d.textlength(text, font=font)
-        x, y = (1280 - tw) / 2, 720 - size - 60
-        shadow = Image.new("L", im.size, 0)
-        ImageDraw.Draw(shadow).text((x, y), text, font=font, fill=255)
-        shadow = shadow.filter(ImageFilter.GaussianBlur(10))
-        im.paste(Image.new("RGB", im.size, (0, 0, 0)), (0, 0), shadow.point(lambda v: int(v * 0.85)))
-        d.text((x, y), text, font=font, fill=(250, 244, 230))
-    im.save(out, "JPEG", quality=92)
-    return out
+    dp = os.path.join(ep.dir, "desc", os.path.basename(p)[:-4] + ".json")
+    desc = json.load(open(dp)) if os.path.exists(dp) else {}
+    return thumb.make(p, meta.get("thumbnail_text") or "", out, desc, [c.get("name", "") for c in plan.get("cast", [])])
 
 
 def _clock(t):
@@ -241,6 +224,10 @@ def publish(ep, plan, meta, shots, track, log):
     vid = youtube.upload(ep.path("final.mp4"), title, desc, tags + CHANNEL_TAGS, privacy=PRIVACY)
     youtube.captions(vid, ep.path("captions.srt"))
     youtube.thumbnail(vid, ep.path("thumbnail.jpg"))
+    try:                                    # a question under the video starts the conversation
+        youtube.comment(vid, meta.get("comment") or COMMENT)
+    except Exception as e:
+        log("comment not posted:", str(e)[:200])
     if pid:
         try:
             youtube.add_to_playlist(pid, vid)
@@ -258,7 +245,7 @@ def publish(ep, plan, meta, shots, track, log):
 
 
 def run(ep, args, log):
-    ep.pull("plan.json", "meta.json", "voice.json", "voice__", "images__", "render__", "youtube.json",
+    ep.pull("plan.json", "meta.json", "voice.json", "voice__", "images__", "desc__", "render__", "youtube.json",
             "shorts.json", "short_")
     plan, meta, vj = ep.load_json("plan.json"), ep.load_json("meta.json", {}), ep.load_json("voice.json")
     shots, narrs, total = timeline(plan, vj, os.path.join(ep.dir, "render"))

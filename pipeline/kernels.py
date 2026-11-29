@@ -29,6 +29,8 @@ def code_zip():
             z.write(ROOT / "composer" / rel, f"composer/{rel}")
         for f in (ROOT / "composer" / "src").glob("*.ts*"):
             z.write(f, f"composer/src/{f.name}")
+        for f in (ROOT / "assets" / "fonts").glob("*"):          # the thumbnail's fonts (OFL)
+            z.write(f, f"assets/fonts/{f.name}")
     return base64.b64encode(b.getvalue()).decode()
 
 

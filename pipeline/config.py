@@ -32,6 +32,7 @@ CHANNEL_TAGS = ["the hollow hour", "dark stories", "psychological story", "myste
                 "twist ending", "storytelling"]
 HASHTAGS = ["#darkstories", "#mysterystory", "#narratedstory"]
 SHORT_HASHTAGS = ["#shorts", "#darkstories", "#storytime"]
+COMMENT = "When did you first feel something was wrong? Tell me below (no spoilers for those still listening)."
 
 
 def _dotenv():

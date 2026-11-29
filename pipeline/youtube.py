@@ -151,6 +151,12 @@ def add_to_playlist(playlist_id, video_id, first=True):
         add_to_playlist(playlist_id, video_id, first=False)
 
 
+def comment(video_id, text):
+    """A top-level comment from the channel itself (pinning it is not possible through the API)."""
+    _api("POST", "commentThreads", {"part": "snippet"},
+         {"snippet": {"videoId": video_id, "topLevelComment": {"snippet": {"textOriginal": text[:9000]}}}})
+
+
 def stats(video_ids, days=90):
     """{video_id: {"views", "avg_pct", "avg_sec", "likes", "subs"}} from YouTube Analytics (empty if unavailable)."""
     if not video_ids:

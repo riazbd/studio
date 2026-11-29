@@ -150,8 +150,11 @@ Psychological Mystery'; under 70 characters", "description": "two gripping lines
 spoiling it, then a blank line, then one sentence: 'A narrated <kind> story for adults about <themes>.'", "tags": ["15-20
 tags people really search, from broad (dark stories, mystery story, narrated story) to specific (the setting, the themes,
 the kind of twist)"], "hashtags": ["three hashtags, the first the story's kind, e.g. #psychologicalthriller"],
-"thumbnail_text": "2-4 words in capitals that make people curious (not the title)", "thumbnail_scene": n (the id of the
-most arresting scene for the thumbnail, from 1 to {n})}}"""
+"thumbnail_text": "2-4 plain words, not the title, with a hint that something is wrong, that make a stranger need to
+know, e.g. HE KEPT THE BOX, NOBODY CAME BACK, SHE NEVER LEFT", "thumbnail_scene": n (the id of the scene, from 1 to {n},
+whose picture would stop a scrolling thumb: one person's face close and full of feeling, a strong mood; not a wide empty
+view), "comment": "one question for viewers to answer in the comments, about the choice or the moment that hits hardest,
+without giving away the ending"}}"""
 
 CHAPTERS = """These are the scenes of a narrated story, in order (id: opening words). Divide the story into 6-9 YouTube
 chapters of roughly even length; chapter 1 starts at scene 1. Each title is 2-5 evocative words that make the viewer
