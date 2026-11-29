@@ -99,6 +99,50 @@ def main(ep, rsub="render"):
     print("final:", os.path.join(ep, "final.mp4"), f"{total / 60:.1f} min")
 
 
+# ---------------------------------------------------------------- loudness (ITU-R BS.1770 K-weighting at 48 kHz)
+def _kweight(x):
+    from scipy.signal import lfilter
+    y = lfilter([1.53512485958697, -2.69169618940638, 1.19839281085285], [1.0, -1.69065929318241, 0.73248077421585], x, axis=0)
+    return lfilter([1.0, -2.0, 1.0], [1.0, -1.99004745483398, 0.99007225036621], y, axis=0)
+
+
+def block_loudness(x, block=0.4):
+    """Loudness (LUFS) of every 0.4 s block of a mono or stereo signal."""
+    k = _kweight(np.asarray(x, np.float64))
+    e = (k ** 2) if k.ndim == 1 else (k ** 2).sum(1)
+    n = int(block * SR)
+    m = len(e) // n
+    if m == 0:
+        return np.array([-70.0])
+    return -0.691 + 10 * np.log10(e[:m * n].reshape(m, n).mean(1) + 1e-12)
+
+
+def gated(lb):
+    """Integrated loudness of blocks (absolute gate -70, relative gate -10 LU), as BS.1770 does."""
+    lb = lb[lb > -70]
+    if not len(lb):
+        return -70.0
+    g = 10 * np.log10(np.mean(10 ** (lb / 10)))
+    lb = lb[lb > g - 10]
+    return float(10 * np.log10(np.mean(10 ** (lb / 10)))) if len(lb) else g
+
+
+# where the background sits against the storyteller (LU below the voice). A narrated film keeps its world well
+# under the words: while he speaks the room and the weather are a bed, in the pauses they come up and breathe.
+AMB_PAUSE, AMB_DUCK = -15.0, 6.0          # ambience: -15 LU in the pauses, a further 6 dB down under the words
+MUSIC_PAUSE, MUSIC_DUCK = -18.0, 8.0      # music: -18 LU in the pauses, -26 under the words
+AMB_CEILING = -7.0                        # no thunderclap or wave may ever come nearer than 7 LU to the voice
+
+
+def _smooth(g, k):
+    """Centred moving average in O(n) (a long np.convolve kernel costs n*k: minutes on a 20-minute film)."""
+    k = max(1, int(k))
+    c = np.concatenate([[0.0], np.cumsum(np.asarray(g, np.float64))])
+    i = np.arange(len(g))
+    lo, hi = np.clip(i - k // 2, 0, len(g)), np.clip(i - k // 2 + k, 0, len(g))
+    return ((c[hi] - c[lo]) / k).astype(np.float32)
+
+
 def make_sound(ep, work, R, lib, shots, narrs, n):
     narr = np.zeros(n, np.float32)
     talking = np.zeros(n, np.float32)
@@ -108,7 +152,7 @@ def make_sound(ep, work, R, lib, shots, narrs, n):
         L = min(len(a), n - i)
         narr[i:i + L] += a[:L]
         for ln in nr["timing"]:
-            talking[int((nr["startAt"] + ln["start"] - 0.3) * SR): int((nr["startAt"] + ln["end"] + 0.4) * SR)] = 1
+            talking[max(0, int((nr["startAt"] + ln["start"] - 0.3) * SR)): int((nr["startAt"] + ln["end"] + 0.4) * SR)] = 1
     amb = np.zeros((n, 2), np.float32)
     for k, sh in enumerate(shots):
         ev = json.load(open(os.path.join(R, f"{sh['name']}_events.json")))
@@ -125,8 +169,6 @@ def make_sound(ep, work, R, lib, shots, narrs, n):
     mood = "sad" if glob.glob(os.path.join(MUSIC, "sad", "*.mp3")) else "calm"
     track = random.Random(os.path.basename(os.path.normpath(ep))).choice(sorted(glob.glob(os.path.join(MUSIC, mood, "*.mp3"))))
     m = _decode(track)
-    m = m / (np.sqrt((m ** 2).mean()) + 1e-9) * 0.1
-    reps = int(np.ceil(n / len(m))) + 1
     xf = int(2 * SR)
     music = m.copy()
     while len(music) < n:                                              # loop the track with a 2 s crossfade
@@ -134,14 +176,42 @@ def make_sound(ep, work, R, lib, shots, narrs, n):
         music[-xf:] = music[-xf:] * np.sqrt(1 - r) + m[:xf] * np.sqrt(r)
         music = np.concatenate([music, m[xf:]])
     music = music[:n]
-    k = int(0.6 * SR)
-    duck = np.convolve(talking, np.ones(k) / k, "same")                # smooth: the music breathes in the pauses
-    gain = 0.22 * (1 - 0.55 * duck)
+
+    # 1. the voice's own loudness while it speaks is the reference for everything else
+    blk = int(0.4 * SR)
+    nb = n // blk
+    voiced = talking[:nb * blk].reshape(nb, blk).mean(1) > 0.6
+    vl = block_loudness(narr)[:nb]
+    voice = gated(vl[voiced[:len(vl)]]) if voiced.any() else gated(vl)
+    # 2. ambience: its loudest typical moments (90th percentile) sit AMB_PAUSE under the voice; quieter scenes
+    #    stay as much quieter as they really are
+    al = block_loudness(amb)
+    live = al[al > -60]
+    a_ref = float(np.percentile(live, 90)) if len(live) else -30.0
+    amb = amb * 10 ** ((voice + AMB_PAUSE - a_ref) / 20)
+    # a thunderclap or a breaking wave may rise above the bed, never up to the voice: a slow block limiter
+    al = block_loudness(amb)
+    over = np.maximum(0, al - (voice + AMB_CEILING))
+    g = np.repeat(10 ** (-over / 20), blk)
+    g = np.concatenate([g, np.full(n - len(g), g[-1] if len(g) else 1.0)])[:n]
+    amb = amb * np.minimum(g, _smooth(g, int(0.3 * SR)))[:, None]
+    # 3. music: AMB-style reference (its integrated loudness) MUSIC_PAUSE under the voice
+    music = music * 10 ** ((voice + MUSIC_PAUSE - gated(block_loudness(music))) / 20)
+    # 4. both step back under the words, and come up again in the pauses (0.6 s glide, no pumping)
+    duck = _smooth(talking, int(0.6 * SR))
+    amb_g = 10 ** (-AMB_DUCK * duck / 20)
+    mus_g = 10 ** (-MUSIC_DUCK * duck / 20)
     edge = np.minimum(1, np.minimum(np.arange(n), n - np.arange(n)) / (4 * SR))
-    mix = narr[:, None] * 0.95 + amb * 0.55 + music * (gain * edge)[:, None]
+    mix = narr[:, None] + amb * amb_g[:, None] + music * (mus_g * edge)[:, None]
     mix = mix / max(1.0, np.abs(mix).max() / 0.97)
     write_wav(os.path.join(work, "mix.wav"), mix)
-    print("music:", os.path.basename(track), flush=True)
+    if os.environ.get("STUDIO_STEMS"):                                 # for checking the balance by ear or by meter
+        for nm, x in (("voice", np.stack([narr, narr], 1)), ("ambience", amb * amb_g[:, None]), ("music", music * (mus_g * edge)[:, None])):
+            write_wav(os.path.join(work, f"stem_{nm}.wav"), x)
+    tell = lambda x, w: gated(block_loudness(x)[:nb][w[:nb]]) if w[:nb].any() else -70.0
+    print(f"music: {os.path.basename(track)} | voice {voice:.1f} LUFS; under the words: ambience "
+          f"{tell(amb * amb_g[:, None], voiced) - voice:+.1f} LU, music {tell(music * mus_g[:, None], voiced) - voice:+.1f} LU; "
+          f"in the pauses: ambience {tell(amb, ~voiced) - voice:+.1f} LU", flush=True)
 
 
 def encode(ep, work, R, shots, total):

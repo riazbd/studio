@@ -151,7 +151,11 @@ const Caption: React.FC<{text: string; start: number; end: number}> = ({text, st
   const f = useCurrentFrame();
   const {fps} = useVideoConfig();
   const t = f / fps;
-  const o = interpolate(t, [start, start + 0.35, end - 0.25, end], [0, 1, 1, 0], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'});
+  // a very short line (or one whose end came out before its start) still fades: the fades never cross
+  const d = Math.max(0.04, end - start);
+  const fi = Math.min(0.35, d * 0.4);
+  const fo = Math.min(0.25, d * 0.3);
+  const o = interpolate(t, [start, start + fi, start + d - fo, start + d], [0, 1, 1, 0], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'});
   return (
     <AbsoluteFill style={{justifyContent: 'flex-end', alignItems: 'center', paddingBottom: 80}}>
       <div

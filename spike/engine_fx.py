@@ -50,11 +50,12 @@ class Rain:
     """Layered streaks (near = long/fast/blurred, far = short/dim + a moving curtain). The streak angle is
     physics: horizontal wind over fall speed, varying with the gusts. Splashes are ballistic crowns."""
 
-    def __init__(self, intensity, wind, depth, sky, gate, ground, water, dev, H=1080, W=1920, seed=0):
+    def __init__(self, intensity, wind, depth, sky, gate, ground, water, dev, H=1080, W=1920, seed=0, far_only=False):
         self.dev, self.H, self.W, self.wind, self.inten = dev, H, W, wind, intensity
         self.depth, self.sky, self.gate = depth, sky, gate
+        # behind glass the room itself is dry: only the distant layers exist, beyond the pane
         self.layers = [dict(p=p, op=op, vfall=sp, tex=torch.from_numpy(_streak_texture(H, W, int(n * intensity), ln, wd, bl, seed * 7 + i)).to(dev))
-                       for i, (p, n, ln, wd, bl, op, sp) in enumerate(LAYERS)]
+                       for i, (p, n, ln, wd, bl, op, sp) in enumerate(LAYERS) if not (far_only and p > 0.4)]
         self.curtain = periodic_noise(H // 4, W // 4, 18, seed + 3, dev)
         self.density = periodic_noise(H // 8, W // 8, 6, seed + 4, dev)
         ys, xs = torch.meshgrid(torch.arange(H, device=dev).float(), torch.arange(W, device=dev).float(), indexing="ij")

@@ -158,15 +158,16 @@ def split_take(a, heard, group):
 
 
 def _engine(vj, log):
-    """One narrator for the whole episode. Gemini's voice is the better actor; Kokoro is used for the whole episode
-    when Gemini's voice cannot start it. Once chosen, an episode keeps its narrator (a spent allowance midway waits)."""
+    """One narrator for the whole episode: Gemini's voice, the only one that sounds like a real storyteller. When its
+    daily allowance is spent the episode waits for the next one (a robotic narrator loses the audience); Kokoro reads
+    only if Gemini's voice is broken outright. Once chosen, an episode keeps its narrator."""
     used = {v.get("engine", "kokoro") for v in vj.values()}
     if used:
         return used.pop()
     try:
         gem.tts("Hello.", engine="gemini")
         return "gemini"
-    except gem.StepTimeout:
+    except (gem.StepTimeout, gem.QuotaWait):
         raise
     except Exception as e:
         log(f"Gemini's narrator is not available ({type(e).__name__}: {str(e)[:120]}); Kokoro reads this episode")

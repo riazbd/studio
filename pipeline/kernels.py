@@ -139,9 +139,12 @@ def _body(ep, args):
     vj = json.load(open(ep.path("voice.json")))
     have = set(_drive.ls(ep.fid))
     done = 0
+    only, tag = set(args.get("scenes") or []), args.get("tag", "")     # a trial render of a few shots, kept apart
     for s in plan["scenes"]:
         name = f"scene_{s['id']:03d}"
-        if f"render__{name}.mp4" in have and f"render__{name}_events.json" in have:
+        if only and name not in only:
+            continue
+        if not tag and f"render__{name}.mp4" in have and f"render__{name}_events.json" in have:
             continue
         dp = ep.path(f"desc/{name}.json")
         desc = json.load(open(dp)) if os.path.exists(dp) else {}
@@ -150,11 +153,14 @@ def _body(ep, args):
             indoor = bool(_re.search(r"\b(inside|indoors?|kitchen|room|bedroom|interior|hallway|attic|cafe|shop|office)\b", hint))
             desc = {"setting": "indoor" if indoor else "outdoor", "camera_behind_glass": indoor, "regions": [], "light_sources": [],
                     "wind": {"direction": "none", "strength": 0}, "fallback": True}
+        if s.get("setting") == "indoor" and desc.get("setting") != "indoor":
+            desc = dict(desc, setting="indoor")            # the director said the camera is inside
         cfg = {"image": f"{name}.png", "image_path": ep.path(f"images/{name}.png"), "seconds": vj[name]["seconds"], "desc": desc,
+               "prompt": s.get("image", ""),
                "intent": {"weather": s["weather"], "time": s["time"], "season": s.get("season") or None, "climate": plan.get("climate", "temperate")}}
         render_shot(name, cfg, analyse, dev, OUT, _ffmpeg())
-        _drive.put(f"{OUT}/{name}.mp4", ep.fid, f"render__{name}.mp4")
-        _drive.put(f"{OUT}/{name}_events.json", ep.fid, f"render__{name}_events.json")
+        _drive.put(f"{OUT}/{name}.mp4", ep.fid, f"{tag}render__{name}.mp4")
+        _drive.put(f"{OUT}/{name}_events.json", ep.fid, f"{tag}render__{name}_events.json")
         for f in glob.glob(f"{OUT}/{name}*"):
             os.remove(f)
         torch.cuda.empty_cache()

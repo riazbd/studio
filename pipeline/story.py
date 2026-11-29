@@ -26,6 +26,14 @@ WHAT MAKES OUR STORIES WORK (non-negotiable):
 - Psychological truth: how a mind actually lies to itself, avoids, bargains, remembers wrongly. Philosophy shown through
   choices, never lectured.
 - Plain, precise, spoken English with rhythm. Concrete nouns, strong verbs. Vary sentence length. Written for the ear.
+- REAL, not "written": it must feel like it truly happened to real people. Every date, age, span of years, distance,
+  number and name agrees everywhere in the story. Every action is physically possible and happens in a sensible order.
+  People talk like people (short lines, contractions, half-sentences, what they leave unsaid), never in speeches.
+  Jargon only where a real person in that job would use it, and always clear from context. Feelings are shown by
+  small, specific, true behaviour, not named.
+- EASY TO FOLLOW BY EAR, heard once: one clear line of events; few people (2-4 who matter), each re-anchored by name and
+  role when they return; a flashback says plainly when it happens ("Thirty years earlier, ..."). Never make the
+  listener do arithmetic or hold three mysteries at once.
 
 NEVER: a slow, atmospheric opening; vague melancholy; weather as filler; stacked adjectives; "a heavy silence", "the
 weight of", "tea going cold", "rain against the window" and other worn images; therapy-speak; a moral or explanation at
@@ -88,6 +96,21 @@ STORY:
 EDITOR'S NOTES:
 {notes}"""
 
+CHECK = """You are the continuity and realism editor for a narrated story that will be read aloud to a large audience. A single
+slip (an age that does not add up, a year that changes, an impossible action, a line no real person would say) breaks
+the spell for thousands of listeners.
+
+STORY:
+{story}
+
+Fix, in place, with the smallest changes that work:
+1. every contradiction: dates, ages, years ago, durations, numbers, distances, names, places, who knows what and when;
+2. anything physically impossible or implausible (timing, how objects and bodies and machines really behave);
+3. dialogue no real person would say aloud;
+4. jargon a listener cannot follow, and sentences too knotted to understand when heard once.
+Keep the plot, the reveals, the ending, the voice and the length. Output only the corrected story, title on the first
+line, nothing else."""
+
 PICK = """You choose which of two drafts of the same story goes to production on a narrated-fiction YouTube channel. Judge as a
 listener hearing it read aloud: which one would you NOT stop listening to? Weigh, in order: the first 30 seconds (does a
 question grab you?), how often something new is revealed, whether the characters feel like real people, the ending's
@@ -117,10 +140,13 @@ the narrator reads the scene's text; a physics engine later adds the motion (win
 CAST (fixed looks): {cast}
 WORLD: {world}
 
-For EVERY scene below return JSON {{"scenes": [{{"id": n, "image": "...", "characters": ["names of cast members in the picture"],
-"weather": "...", "time": "...", "season": "...", "delivery": "..."}}]}}
+For EVERY scene below return JSON {{"scenes": [{{"id": n, "setting": "indoor|outdoor", "image": "...", "characters": ["names of
+cast members in the picture"], "weather": "...", "time": "...", "season": "...", "delivery": "..."}}]}}
 
-"image": one concrete composition for that moment of the story: place, light, objects, who is there and what they are
+"setting": indoor if the camera is inside any room, hall, stairwell, cabin, cell or vehicle; outdoor otherwise. Rain and
+wind are animated only outdoors (and seen through windows), so this must be right.
+"image": begins with the place and whether we are inside it ("Inside the lantern room, ...", "Outside, on the pier,
+..."), then one concrete composition for that moment of the story: light, objects, who is there and what they are
 doing (at rest). Copy each person's FIXED look from the cast every time they appear. Vary the shots like a film: wide
 establishing views, medium shots, close details of hands and objects, empty places. People never walk, run, jump or
 gesture mid-motion (a still picture cannot move): they sit, stand, lie, lean, look, hold. Never paint rain, falling snow,
@@ -191,7 +217,23 @@ def write(c, words="2600-2900"):
     if len(final.split()) < floor:
         print(f"story: {len(final.split())} words is short of {floor}; expanding", flush=True)
         final = gem.text(EXPAND.format(story=final, words=words), temperature=0.85, max_tokens=30000)
-    return draft, notes, final
+    return draft, notes, check(final)
+
+
+def check(story):
+    """A last read for continuity and realism; the story is kept as it was if the answer is not a whole story."""
+    try:
+        fixed = gem.text(CHECK.format(story=story), temperature=0.3, max_tokens=30000)
+    except (gem.QuotaWait, gem.StepTimeout):
+        raise
+    except Exception as e:
+        print("story: the continuity check failed, kept as written:", str(e)[:150], flush=True)
+        return story
+    n0, n1 = len(story.split()), len((fixed or "").split())
+    if not fixed or n1 < n0 * 0.9 or n1 > n0 * 1.15:
+        print(f"story: the continuity check returned {n1} words for {n0}; kept as written", flush=True)
+        return story
+    return fixed.strip()
 
 
 def split_scenes(text, target_words=55, max_words=75):
@@ -254,6 +296,7 @@ def plan(c, story):
         for k, sc in enumerate(scenes[i:i + 20]):
             s = got.get(i + k + 1, {})
             out.append({"id": i + k + 1, "text": " ".join(sc), "image": clean_image_prompt(s.get("image", "")),
+                        "setting": "indoor" if str(s.get("setting", "")).lower().startswith("in") else "outdoor",
                         "characters": s.get("characters") or [], "weather": s.get("weather", "clear"),
                         "time": s.get("time", "evening"), "season": s.get("season", ""),
                         "delivery": clean_delivery(s.get("delivery"))})

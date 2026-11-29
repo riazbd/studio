@@ -40,9 +40,14 @@ def refine_water(master_u8, water, sky):
     near_sky = np.zeros(len(px), bool)
     for c in pal:
         near_sky |= np.linalg.norm(px - c, axis=1) < 0.13
-    cool = (px[:, 2] - px[:, 0]) > -0.03
+    # rocks, hulls and posts standing in the water are not water: grey-warm and darker than the water around them
+    lum = px @ np.array([0.299, 0.587, 0.114], np.float32)
+    sat = px.max(1) - px.min(1)
+    cool = (px[:, 2] - px[:, 0]) > 0.02
+    foam = (lum > 0.72) & (sat < 0.2)
+    dark_warm = (lum < np.median(lum) * 0.75) & ~cool
     ok = np.zeros(water.shape, np.float32)
-    ok[cand] = (near_sky | cool).astype(np.float32)
+    ok[cand] = ((near_sky | cool | foam) & ~dark_warm).astype(np.float32)
     ok = cv2.morphologyEx(ok, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
     ok = cv2.morphologyEx(ok, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
     n, lab, st, _ = cv2.connectedComponentsWithStats((ok > 0.5).astype(np.uint8))
@@ -52,6 +57,20 @@ def refine_water(master_u8, water, sky):
             keep[lab == i] = 1
     keep = cv2.erode(keep, np.ones((5, 5), np.uint8))
     return cv2.GaussianBlur(keep, (0, 0), 2) * water
+
+
+def water_weight(water, master_u8, rigid_small):
+    """How much each water pixel may ripple. Inside a small solid thing's box (a tower, a boat) only clearly blue
+    water moves; and the ripple fades to nothing over the last 14 px before any edge, so a ripple can never pull
+    the pixels of a rock, hull or tower across its own outline (that is what made them wobble)."""
+    f = master_u8.astype(np.float32) / 255
+    blue = np.clip(((f[..., 2] - f[..., 0]) - 0.02) / 0.06, 0, 1)
+    w = water * (1 - rigid_small * (1 - blue))
+    hard = (w > 0.5).astype(np.uint8)
+    if hard.sum() < 100:
+        return np.zeros_like(water)
+    dist = cv2.distanceTransform(hard, cv2.DIST_L2, 5)
+    return cv2.GaussianBlur(np.clip(dist / 14.0, 0, 1).astype(np.float32), (0, 0), 1.0) * np.clip(w, 0, 1)
 
 
 def motion_qa(disp, masks, outdoor=True):
@@ -86,6 +105,175 @@ def painted_star_mask(master_u8, sky):
     dots = cv2.morphologyEx(g, cv2.MORPH_TOPHAT, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7)))
     m = ((dots > 18) & (sky > 0.8)).astype(np.float32)
     return cv2.GaussianBlur(m, (0, 0), 1.0)
+
+
+SOFT_MATERIALS = ("fabric", "hair", "leaves", "grass", "water", "water_still", "water_flowing", "sea", "steam_source",
+                  "smoke_source", "smoke", "steam", "fire", "flame", "fur", "animal", "light_shaft", "sky", "cloud")
+RIGID_WORDS = (r"wood|stone|brick|metal|iron|steel|brass|copper|glass|concrete|plaster|tile|roof|house|cabin|hut|shed|"
+               r"building|tower|lighthouse|castle|church|wall|dock|pier|jetty|quay|fence|bridge|boat|ship|vessel|hull|"
+               r"mast|post|pole|pillar|column|statue|crane|gear|machine|engine|door|window|shutter|chair|table|bench|"
+               r"desk|stool|cabinet|shelf|furniture|lamp|lantern|box|book|rock|cliff|boulder|car|cart|wagon|stair|rail")
+FIRE_WORDS = r"fire|flame|candle|fireplace|hearth|torch|flare|burner|campfire|bonfire|blaze|brazier|stove"
+INDOOR_WORDS = (r"\b(interior|inside|indoors?|room|kitchen|bedroom|hallway|corridor|attic|cellar|basement|study|office|"
+                r"jail cell|prison cell|staircase|spiral stair|stairwell|entryway|entrance hall|boardroom|chapel|library|"
+                r"tavern|cafe|shop|storeroom|parlou?r|classroom|ward|asylum room)\b")
+
+
+def is_rigid(r):
+    """A region that must never bend: anything solid the vision step named (by material or by what it is)."""
+    mat = str(r.get("material", "")).lower()
+    if len(r.get("box", []) or []) != 4 or mat in SOFT_MATERIALS:
+        return False
+    lab = (str(r.get("label", "")) + " " + mat).lower()
+    if re.search(FIRE_WORDS + r"|smoke|steam|cloud|sky|water|wave|sea", lab):
+        return False
+    return mat == "rigid" or bool(re.search(RIGID_WORDS, lab))
+
+
+def is_indoor(desc, prompt="", present=()):
+    """Inside a room? The vision step can call a staircase or an entryway 'outdoor' (and rain would fall indoors), so
+    the picture's own brief and the segmenter (a ceiling and no sky) can also say so."""
+    if desc.get("setting") == "indoor" or desc.get("camera_behind_glass"):
+        return True
+    # the brief's opening words name the place ("Lantern room interior, ...", "Inside the wheelhouse, ..."); a room
+    # mentioned later ("the lighthouse stands ..., its lantern room lit") is only something seen from outside
+    head = re.split(r"[;,.:]", (prompt or "").lower(), 1)[0]
+    if re.search(INDOOR_WORDS, head) and not re.search(r"\b(roof of|on the roof|balcony|outside|exterior|over|view of)\b", head):
+        return True
+    return "ceiling" in present and "sky" not in present
+
+
+def flame_sources(p, desc):
+    """(x0, y0, x1, y1) boxes (0..1) around every flame: named light sources and regions that are fire."""
+    out = []
+    for r in desc.get("regions", []):
+        lab = (str(r.get("label", "")) + " " + str(r.get("material", ""))).lower()
+        b = r.get("box", [])
+        if len(b) == 4 and re.search(FIRE_WORDS, lab) and (b[2] - b[0]) * (b[3] - b[1]) < 0.25:
+            out.append(tuple(float(v) for v in b))
+    for fl in p["flames"]:
+        x, y = float(fl.get("x", 0.5)), float(fl.get("y", 0.5))
+        if not any(b[0] - 0.03 <= x <= b[2] + 0.03 and b[1] - 0.03 <= y <= b[3] + 0.03 for b in out):
+            out.append((x - 0.06, y - 0.12, x + 0.06, y + 0.08))
+    return out
+
+
+def flame_mask(master_u8, box):
+    """The painted flame itself inside its box: bright, warm, saturated pixels (the tongues of fire)."""
+    x0, y0, x1, y1 = [min(1.0, max(0.0, v)) for v in box]
+    X0, X1, Y0, Y1 = int(x0 * OW), int(x1 * OW), int(y0 * OH), int(y1 * OH)
+    m = np.zeros((OH, OW), np.float32)
+    if X1 - X0 < 4 or Y1 - Y0 < 4:
+        return m, None
+    f = master_u8[Y0:Y1, X0:X1].astype(np.float32) / 255
+    lum = f @ np.array([0.299, 0.587, 0.114], np.float32)
+    sat = f.max(2) - f.min(2)
+    # flames are far more saturated and redder than the stone or wood they light (measured on painted fires:
+    # flames sat ~0.53, red/blue ~2.3; a firelit wall sat ~0.32, red/blue ~1.5)
+    fire = (lum > 0.55) & (f[..., 0] > (f[..., 2] + 0.02) * 1.9) & (sat > 0.42)
+    fire = cv2.morphologyEx(fire.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    if fire.sum() < 40:
+        return m, None
+    m[Y0:Y1, X0:X1] = fire
+    ys, xs = np.nonzero(fire)
+    return cv2.GaussianBlur(m, (0, 0), 1.5), (X0 + xs.min(), Y0 + ys.min(), X0 + xs.max(), Y0 + ys.max())
+
+
+class FireMotion:
+    """Painted flames come alive the way real ones move: tongues of fire licking upward. Turbulence (band-limited
+    noise) rises through each flame at its buoyant speed; the base stays attached to the fuel and the tips swing
+    most, so the flame's outline stretches, splits and shrinks. Brightness wavers a little, and the light it
+    throws on the room wavers with it, only a few percent (a real fire never pulses the whole room)."""
+
+    def __init__(self, master_u8, sources, light, dev):
+        self.dev = dev
+        self.noise = periodic_noise(256, 256, 3.0, 61, dev)
+        self.noise2 = periodic_noise(256, 256, 2.0, 62, dev)
+        ys, xs = torch.meshgrid(torch.arange(OH, device=dev).float(), torch.arange(OW, device=dev).float(), indexing="ij")
+        self.xs, self.ys = xs, ys
+        core = np.zeros((OH, OW), np.float32)
+        for b in sources:
+            m, bb = flame_mask(master_u8, b)
+            if bb is not None:
+                core = np.maximum(core, m)
+        # each tongue of fire on its own: its base is its lowest point, its height sets how far its tip may swing
+        n, lab, st, _ = cv2.connectedComponentsWithStats((core > 0.5).astype(np.uint8))
+        hgt = np.zeros((OH, OW), np.float32)
+        scale = np.zeros((OH, OW), np.float32)
+        Y = np.arange(OH, dtype=np.float32)[:, None]
+        for i in range(1, n):
+            x, y, w, h, area = st[i]
+            if area < 30:
+                continue
+            fh = float(max(12, h))
+            pad = int(fh * 0.25) + 6
+            X0, X1, Y0, Y1 = max(0, x - pad), min(OW, x + w + pad), max(0, y - pad), min(OH, y + h + 4)
+            hh = np.clip((y + h - Y[Y0:Y1]) / fh, 0, 1.25) * np.ones((1, X1 - X0), np.float32)
+            hgt[Y0:Y1, X0:X1] = np.maximum(hgt[Y0:Y1, X0:X1], hh)
+            scale[Y0:Y1, X0:X1] = np.maximum(scale[Y0:Y1, X0:X1], min(10.0, max(2.5, fh * 0.08)))
+        # only the flame and a thin margin around it move (so a tip can lengthen); the wall behind stays put
+        reach = cv2.GaussianBlur(cv2.dilate(core, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))), (0, 0), 3)
+        self.weight = T_(reach, dev).clamp(0, 1)
+        self.core = T_(core, dev)
+        self.height = T_(hgt, dev) * self.weight
+        self.scale = T_(scale, dev) * self.weight
+        self.ok = bool(core.sum() > 40)
+        self.light = light.clamp(0, 1.2)
+
+    def flicker(self, t, seed=0.0):
+        """Slow-ish irregular wavering in -1..1 (1-5 Hz, with an occasional deeper dip)."""
+        a = float(sample_wrap(self.noise, torch.tensor([t * 9.0 + seed], device=self.dev), torch.tensor([11.0], device=self.dev))[0])
+        b = float(sample_wrap(self.noise2, torch.tensor([t * 23.0 + seed], device=self.dev), torch.tensor([37.0], device=self.dev))[0])
+        return max(-1.0, min(1.0, 0.45 * a + 0.25 * b))
+
+    def displacement(self, t):
+        """(dx, dy) to subtract from the sampling grid: turbulence carried up through the flame at ~2 flame heights/s."""
+        rise = t * 140.0
+        n1 = sample_wrap(self.noise, self.xs / 9.0, (self.ys + rise) / 7.0)
+        n2 = sample_wrap(self.noise2, self.xs / 7.0 + 50.0, (self.ys + rise * 1.3) / 6.0)
+        h = self.height ** 1.4
+        dx = self.scale * h * (0.55 * n1 + 0.3 * n2) * 0.5
+        dy = self.scale * h * (0.35 * n2 - 0.25 * (0.5 + 0.5 * n1)) * 0.6   # tips stretch up and fall back
+        return dx, dy
+
+    def light_gain(self, t):
+        f = self.flicker(t)
+        return 1 + (0.07 * f * self.core + 0.035 * f * self.light * (1 - self.core))[None]
+
+
+class SmokeMass:
+    """A big smoke cloud painted into the picture (a funnel's smoke, a burning roof) billows: it swells and curls
+    slowly and drifts downwind, a few pixels at a time. It is not sky, so the clouds never drag it away."""
+
+    def __init__(self, master_u8, box, wind, dev, avoid=None):
+        x0, y0, x1, y1 = [min(1.0, max(0.0, v)) for v in box]
+        f = master_u8.astype(np.float32) / 255
+        sat = f.max(2) - f.min(2)
+        m = np.zeros((OH, OW), np.uint8)
+        X0, X1, Y0, Y1 = int(x0 * OW), int(x1 * OW), int(y0 * OH), int(y1 * OH)
+        m[Y0:Y1, X0:X1] = (sat[Y0:Y1, X0:X1] < 0.28)
+        if avoid is not None:                  # a chimney or a roof inside the smoke's box is not smoke: keep 30 px clear
+            m[cv2.dilate((avoid > 0.3).astype(np.uint8), np.ones((31, 31), np.uint8)) > 0] = 0
+        m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((9, 9), np.uint8))
+        # the billow fades out over the last 24 px inside the smoke, so it can never pull a neighbour's pixels in
+        dist = cv2.distanceTransform(m, cv2.DIST_L2, 5) if m.any() else np.zeros((OH, OW), np.float32)
+        self.mask = T_(cv2.GaussianBlur(np.clip(dist / 24.0, 0, 1).astype(np.float32), (0, 0), 2), dev).clamp(0, 1)
+        self.ok = float(self.mask.sum()) > 2000
+        self.dev, self.wind = dev, wind
+        self.noise = periodic_noise(128, 128, 5.0, 71, dev)
+        ys, xs = torch.meshgrid(torch.arange(OH, device=dev).float(), torch.arange(OW, device=dev).float(), indexing="ij")
+        self.xs, self.ys = xs, ys
+        self.dirx = float(wind.dir[0])
+
+    def displacement(self, t):
+        n1 = sample_wrap(self.noise, self.xs / 70.0 - t * 0.25 * self.dirx, self.ys / 70.0 + t * 0.18)
+        n2 = sample_wrap(self.noise, self.xs / 70.0 + 40.0 + t * 0.2, self.ys / 70.0 - t * 0.12)
+        drift = 2.5 * math.sin(t * 0.35)
+        return self.mask * (5.0 * n1 + drift * self.dirx), self.mask * (3.5 * n2 + 1.5 * math.sin(t * 0.27 + 1))
+
+
+def T_(a, dev):
+    return torch.from_numpy(np.ascontiguousarray(a)).float().to(dev)
 
 
 class Lightning:
@@ -138,11 +326,18 @@ class Lightning:
 def render_shot(name, cfg, analyse, dev, OUT, ffmpeg):
     t_a = time.time()
     intent, desc = cfg["intent"], cfg["desc"]
-    p = derive(intent, desc)
     master2880, sky_layer2880, A, info, ov = analyse(cfg["image_path"], ())
+    if is_indoor(desc, cfg.get("prompt", ""), info.get("present", ())) and desc.get("setting") != "indoor":
+        print(f"[{name}] inside a room (the brief or the picture says so), not '{desc.get('setting')}'", flush=True)
+        desc = dict(desc, setting="indoor")
+    p = derive(intent, desc)
     master = cv2.resize(np.asarray(master2880), (OW, OH), interpolation=cv2.INTER_AREA)
     skyL = cv2.resize(sky_layer2880, (OW, OH), interpolation=cv2.INTER_AREA)
     a = {k: _to1080(v) for k, v in A.items()}
+    if desc.get("setting") == "indoor" and "sky(fallback)" in info.get("present", ()):
+        # indoors, a wall or ceiling the segmenter took for sky is neither sky (no clouds drift on it) nor a window
+        a["window"] = np.clip(a["window"] - a["sky"], 0, 1)
+        a["sky"] = np.zeros_like(a["sky"])
     T = lambda x: torch.from_numpy(np.ascontiguousarray(x)).float().to(dev)
     base = T(master).permute(2, 0, 1) / 255
     a["water"] = refine_water(master, a["water"], a["sky"])
@@ -166,27 +361,54 @@ def render_shot(name, cfg, analyse, dev, OUT, ffmpeg):
             free = ((yy - (Y0 + 0.55 * (Y1 - Y0))) / (0.45 * (Y1 - Y0) + 1)).clamp(0, 1)          # 0 at the attachment, 1 at the end
             inside = ((xx - X0) / 12).clamp(0, 1) * ((X1 - xx) / 12).clamp(0, 1) * ((Y1 - yy) / 12).clamp(0, 1)
             soft[mat] = torch.maximum(soft[mat], free * inside)
-    # rigid things (houses, docks, walls, furniture) never bend: whatever the masks say, nothing inside them moves
+    # rigid things (houses, towers, ships, docks, walls, furniture) never bend: whatever the masks say, nothing
+    # inside them moves. "small" ones (a tower, a boat, a lamp) are also kept out of the water and sky motion
     rigid_box = torch.zeros_like(depth)
+    rigid_small = torch.zeros_like(depth)
     yy_r = torch.arange(OH, device=dev).float()[:, None]; xx_r = torch.arange(OW, device=dev).float()[None]
     for r in desc.get("regions", []):
-        lab = (r.get("label", "") + " " + r.get("material", "")).lower()
-        if len(r.get("box", [])) != 4 or r.get("material") in ("fabric", "hair", "leaves", "grass", "water_still", "water_flowing", "sea", "steam_source", "smoke_source", "fur", "animal", "light_shaft", "sky"):
-            continue
-        if not re.search(r"wood|stone|brick|metal|glass|concrete|plaster|tile|roof|house|cabin|hut|shed|building|wall|dock|pier|jetty|fence|bridge|boat|post|door|window|shutter|chair|table|bench|cabinet|furniture|lamp|lantern|rock|car|cart", lab):
+        if not is_rigid(r):
             continue
         x0, y0, x1, y1 = r["box"]
         X0, X1, Y0, Y1 = x0 * OW, x1 * OW, y0 * OH, y1 * OH
         inside = ((xx_r - X0) / 8).clamp(0, 1) * ((X1 - xx_r) / 8).clamp(0, 1) * ((yy_r - Y0) / 8).clamp(0, 1) * ((Y1 - yy_r) / 8).clamp(0, 1)
         rigid_box = torch.maximum(rigid_box, inside)
+        if (x1 - x0) * (y1 - y0) < 0.3:
+            rigid_small = torch.maximum(rigid_small, inside)
     free = 1 - rigid_box
     grass, tree = grass * free, tree * free
     soft = {k: v * free for k, v in soft.items()}
     veg = Vegetation({"grass": grass, "leaves": tree, **soft}, wind, dev, outdoor=not indoor)
-    plumes = [Plume("steam" if r["material"] == "steam_source" else "smoke", r["box"], depth, wind, indoor, dev, seed=20 + i)
-              for i, r in enumerate(desc.get("regions", [])) if r.get("material") in ("steam_source", "smoke_source") and len(r.get("box", [])) == 4]
+    if float(water_m.max()) > 0.3:
+        water_m = T(water_weight(a["water"], master, rigid_small.cpu().numpy()))
+    # smoke and steam: a small source (a chimney, a cup) gets a rising plume; a big smoke cloud already painted in
+    # the picture billows where it is instead (a plume drawn from its top edge would rise out of nowhere)
+    plumes, masses = [], []
+    for i, r in enumerate(desc.get("regions", [])):
+        lab = (str(r.get("label", "")) + " " + str(r.get("material", ""))).lower()
+        b = r.get("box", [])
+        if len(b) != 4 or not (r.get("material") in ("steam_source", "smoke_source") or re.search(r"\b(smoke|steam)\b", lab)):
+            continue
+        kind = "steam" if "steam" in lab else "smoke"
+        if (b[2] - b[0]) * (b[3] - b[1]) < 0.04:
+            plumes.append(Plume(kind, b, depth, wind, indoor, dev, seed=20 + i))
+        else:
+            sm = SmokeMass(master, b, wind, dev, avoid=rigid_box.cpu().numpy())
+            if sm.ok:
+                masses.append(sm)
+    fire = None
+    srcs = flame_sources(p, desc)
+    if srcs:
+        fire = FireMotion(master, srcs, T(a["light"]), dev)
+        fire = fire if fire.ok else None
     water = Water(water_m, wind, dev, depth=depth) if float(water_m.max()) > 0.3 else None
-    skyR = Sky(T(skyL).permute(2, 0, 1) / 255, sky, wind, dev) if float(sky.max()) > 0.5 else None
+    # clouds drift, but never across a solid thing (a tower, a mast) or a painted smoke cloud standing in the sky
+    # (40 px round each: a flag, a sail or a lamp's arm usually hangs just outside the thing's own box)
+    near_solid = T(cv2.dilate((rigid_small.cpu().numpy() > 0.3).astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (81, 81))).astype(np.float32))
+    sky_move = sky * (1 - gblur(near_solid, 14).clamp(0, 1))
+    for sm in masses:
+        sky_move = sky_move * (1 - sm.mask)
+    skyR = Sky(T(skyL).permute(2, 0, 1) / 255, sky_move, wind, dev) if float(sky.max()) > 0.5 else None
     gate = torch.ones_like(depth)
     drops = None
     if p["behind_glass"]:
@@ -195,7 +417,9 @@ def render_shot(name, cfg, analyse, dev, OUT, ffmpeg):
     rain = snow = None
     ground = (((grass > 0.3) | (water_m > 0.5)).float() + ((1 - sky) * (torch.arange(OH, device=dev)[:, None] > OH * 0.62).float())).clamp(0, 1) * keep
     if precip and precip["kind"] == "rain":
-        rain = Rain(precip["intensity"], wind, depth, sky, gate, ground * (1 - float(p["behind_glass"])), water, dev, seed=7)
+        # seen through a window, rain falls only beyond the glass: the far layers, never streaks at the lens
+        rain = Rain(precip["intensity"], wind, depth, sky, gate, ground * (1 - float(p["behind_glass"])), water, dev, seed=7,
+                    far_only=bool(p["behind_glass"]))
         if p["behind_glass"] and float(gate.sum()) > 1000:
             drops = WindowDrops(gate.cpu().numpy(), 3)
     if precip and precip["kind"] == "snow":
@@ -257,19 +481,15 @@ def render_shot(name, cfg, analyse, dev, OUT, ffmpeg):
     effects = CLIMATES[p["climate"]]["seasons"][p["season"]].get("effects", [])
     if "falling_leaves" in effects and not indoor and float((tree > 0.6).sum()) > 2000 and not (precip and precip["kind"] == "snow"):
         leaves = Leaves(int(10 + 25 * min(1.0, p["wind"]["speed"] / 170)), tree, ground * (1 - sky), base, depth, wind, dev, seed=8)
-    # only flames flicker: keep warm-light blobs that sit near a flame the description named
-    flame = torch.zeros_like(depth)
-    for fl in p["flames"]:
-        cx, cy = fl.get("x", 0.5) * OW, fl.get("y", 0.5) * OH
-        yy = torch.arange(OH, device=dev).float()[:, None]; xx = torch.arange(OW, device=dev).float()[None]
-        flame = torch.maximum(flame, T(a["light"]) * torch.exp(-((xx - cx) ** 2 + (yy - cy) ** 2) / (2 * 160.0 ** 2)))
+        if len(leaves.cols) == 0 or float(leaves.cols.mean()) < 0.25:
+            leaves = None                       # foliage this dark (night, fog) would fall as black specks, like flies
     stars = T(painted_star_mask(master, a["sky"])) if p["stars"] > 0.1 else None
     fog_noise = periodic_noise(OH // 4, OW // 4, 22, 11, dev)
     shade_noise = periodic_noise(OH // 8, OW // 8, 7, 12, dev)
     L = p["light"]
     ambient = torch.tensor(L["ambient_rgb"], device=dev); ambient = (ambient / ambient.max().clamp(min=1e-3))[:, None, None]
     log_info = {k: p[k] for k in ("sun_elev", "climate", "season", "wind", "precip", "lightning", "life", "behind_glass")}
-    print(f"[{name}] physics: {log_info} | flames={len(p['flames'])} plumes={len(plumes)} leaves={0 if leaves is None else leaves.n} branch_snow={branch is not None} motes={motes is not None} breath={len(breath)} birds={birds is not None and birds.ok} butterflies={flies is not None and flies.ok} dapple={dapple is not None} cloth={float(soft['cloth'].max()):.1f} analysed {time.time() - t_a:.0f}s", flush=True)
+    print(f"[{name}] physics: {log_info} | flames={len(p['flames'])} fire={fire is not None} smoke_masses={len(masses)} plumes={len(plumes)} leaves={0 if leaves is None else leaves.n} branch_snow={branch is not None} motes={motes is not None} breath={len(breath)} birds={birds is not None and birds.ok} butterflies={flies is not None and flies.ok} dapple={dapple is not None} cloth={float(soft['cloth'].max()):.1f} analysed {time.time() - t_a:.0f}s", flush=True)
 
     ys, xs = torch.meshgrid(torch.arange(OH, device=dev).float(), torch.arange(OW, device=dev).float(), indexing="ij")
     out_path = f"{OUT}/{name}.mp4"
@@ -288,7 +508,9 @@ def render_shot(name, cfg, analyse, dev, OUT, ffmpeg):
             gusts.append(float(vx.abs().mean()))
             u_full = F.interpolate(vx[None, None], size=(OH, OW), mode="bilinear", align_corners=False)[0, 0]
             # scene: clouds over a static sky, then plants and water displace what they show
-            frame = skyR.render(base, t, max(3.0, min(45.0, abs(p["wind"]["speed"]) * 0.13)) * (1 if p["wind"]["direction"] == "right" else -1)) if skyR is not None else base
+            # clouds drift ~2-3 px/s overhead (60 px over a shot): enough to feel alive, never enough to carry a
+            # pole, sail or flag the segmenter took for sky across a tower (it did at 45 px/s: a ghost sail slid in)
+            frame = skyR.render(base, t, max(1.5, min(3.0, abs(p["wind"]["speed"]) * 0.015)) * (1 if p["wind"]["direction"] == "right" else -1)) if skyR is not None else base
             dx, dy = veg.displacement(OH, OW, depth, weights={"grass": grass_w})
             U = abs(p["wind"]["speed"])
             amp = min(1.6, 0.35 + U / 160)
@@ -297,6 +519,12 @@ def render_shot(name, cfg, analyse, dev, OUT, ffmpeg):
             for bump, f, ph, A in breath:
                 s_ = math.sin(2 * math.pi * f * t + ph)
                 dy = dy - A * s_ * bump                           # the flank rises and falls
+            if fire is not None:
+                fdx, fdy = fire.displacement(t)
+                dx, dy = dx + fdx, dy + fdy
+            for sm in masses:
+                mdx, mdy = sm.displacement(t)
+                dx, dy = dx + mdx, dy + mdy
             # camera: a slow, rigid drift (one zoom, one pan for the whole picture). A painted depth map is too
             # blotchy for parallax: per-pixel depth shifts bend houses and walls, so the camera never uses it
             zf = 1.0 + 0.04 * e
@@ -325,10 +553,8 @@ def render_shot(name, cfg, analyse, dev, OUT, ffmpeg):
             if stars is not None:
                 tw = F.interpolate(fog_noise[None, None], size=(OH, OW), mode="bilinear", align_corners=False)[0, 0]
                 fr = fr * (1 + (stars * 0.35 * torch.sin(t * 3.0 + tw * 9.0))[None])
-            if flame.max() > 0:
-                # a flame flickers irregularly: band-limited noise (1-8 Hz), with occasional deeper dips
-                f = float(sample_wrap(fog_noise, torch.tensor([t * 23.0], device=dev), torch.tensor([7.0], device=dev))[0]) * 0.7                     + float(sample_wrap(fog_noise, torch.tensor([t * 61.0], device=dev), torch.tensor([31.0], device=dev))[0]) * 0.3
-                fr = fr * (1 + 0.14 * f * flame.clamp(0, 1.2))[None]
+            if fire is not None:
+                fr = (fr * fire.light_gain(t)).clamp(0, 1)
             for pl in plumes:
                 fr = pl.apply(fr, t, light)
             if rain is not None:
@@ -379,7 +605,7 @@ def render_shot(name, cfg, analyse, dev, OUT, ffmpeg):
     import json as _json
     sea_like = any(r.get("material") in ("sea", "water_flowing") for r in desc.get("regions", []))
     ev = {"seconds": secs, "indoor": bool(indoor), "behind_glass": bool(p["behind_glass"]), "gust": gusts,
-          "wind_speed": p["wind"]["speed"], "precip": p["precip"], "life": p["life"], "flames": len(p["flames"]),
+          "wind_speed": p["wind"]["speed"], "precip": p["precip"], "life": p["life"], "flames": len(srcs),
           "sea": sea_like, "season": p["season"], "sun_elev": p["sun_elev"],
           "has_water": bool(float(water_m.max()) > 0.3), "has_trees": bool(float(tree.sum()) > 20000),
           "labels": [r.get("label", "") for r in desc.get("regions", [])] + [l.get("label", "") for l in desc.get("light_sources", [])],
