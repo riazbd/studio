@@ -22,24 +22,44 @@ XF = 1.0
 FPS = 30
 
 
-def assets():
-    import tarfile, zipfile
-    for a in glob.glob("/kaggle/input/**/*.tar", recursive=True) + glob.glob("/kaggle/input/**/*.zip", recursive=True):
-        stem = os.path.basename(a).rsplit(".", 1)[0]
-        if stem not in ("sfx", "music") or os.path.isdir(f"/tmp/assets/{stem}"):
-            continue
-        arc = tarfile.open(a) if a.endswith(".tar") else zipfile.ZipFile(a)
-        names = arc.getnames() if a.endswith(".tar") else arc.namelist()
-        arc.extractall("/tmp/assets" if all(n.lstrip("./").startswith(stem) for n in names[:20]) else f"/tmp/assets/{stem}")
-    # the tars as uploaded, or the folders Kaggle sometimes unpacks them into (any depth), or the owner's PC
-    roots = ["/tmp/assets", "/kaggle/input", str(ROOT / "assets")]
+def _find(roots):
     sfx = next((os.path.dirname(m) for r in roots for m in sorted(glob.glob(f"{r}/**/manifest.json", recursive=True))
                 if os.path.isdir(os.path.join(os.path.dirname(m), "rain")) or "sfx" in m), None)
     music = next((os.path.dirname(os.path.normpath(c)) for r in roots for c in sorted(glob.glob(f"{r}/**/calm/", recursive=True))
                   if glob.glob(os.path.join(c, "*.mp3"))), None)
+    return sfx, music
+
+
+def _unpack(a, dest="/tmp/assets"):
+    import tarfile, zipfile
+    stem = os.path.basename(a).rsplit(".", 1)[0]
+    arc = tarfile.open(a) if a.endswith(".tar") else zipfile.ZipFile(a)
+    names = arc.getnames() if a.endswith(".tar") else arc.namelist()
+    arc.extractall(dest if all(n.lstrip("./").startswith(stem) for n in names[:20]) else f"{dest}/{stem}")
+
+
+def assets():
+    """The sound library (real recorded ambience + music): from the owner's Drive (Studio/assets/sfx.zip, music.zip),
+    or a Kaggle dataset if one is attached, or the owner's PC."""
+    for a in glob.glob("/kaggle/input/**/*.tar", recursive=True) + glob.glob("/kaggle/input/**/*.zip", recursive=True):
+        stem = os.path.basename(a).rsplit(".", 1)[0]
+        if stem in ("sfx", "music") and not os.path.isdir(f"/tmp/assets/{stem}"):
+            _unpack(a)
+    roots = ["/tmp/assets", "/kaggle/input", str(ROOT / "assets")]
+    sfx, music = _find(roots)
     if not sfx or not music:
-        raise RuntimeError(f"the sound library is missing (sfx: {sfx}, music: {music}); the private cozy-assets dataset "
-                           "must be attached to the final kernel")
+        have = drive.ls(drive.folder("assets", drive.root()))
+        for n in ("sfx.zip", "music.zip"):
+            if n in have and not os.path.isdir(f"/tmp/assets/{n[:-4]}"):
+                os.makedirs("/tmp/assets", exist_ok=True)
+                local = f"/tmp/assets/{n}"
+                drive.get(have[n]["id"], local)
+                _unpack(local)
+                os.remove(local)
+        sfx, music = _find(roots)
+    if not sfx or not music:
+        raise RuntimeError(f"the sound library is missing (sfx: {sfx}, music: {music}): Studio/assets/sfx.zip and "
+                           "music.zip should be on Drive")
     return sfx, music
 
 

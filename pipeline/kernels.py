@@ -1,5 +1,5 @@
 """Builds the Kaggle kernel for one step of one episode and pushes it. Each kernel carries the studio's code inside it
-(a zip), reads its secrets from the private cozy-secrets dataset and its sounds from cozy-assets, and talks to Drive.
+(a zip), reads its secrets from the private cozy-secrets dataset, and talks to Drive (where the sound library also lives).
 CPU machines do the writing, voice, judging and the final film; the T4 GPU only paints pictures and renders shots."""
 import base64
 import io
@@ -193,7 +193,7 @@ def build(step, ep, args, out_dir):
     ast.parse(src)
     open(os.path.join(out_dir, "run.py"), "w", encoding="utf-8").write(src)
     slug = SLUGS[step]
-    ds = [f"{KAGGLE_USER}/cozy-secrets"] + ([f"{KAGGLE_USER}/cozy-assets"] if step == "final" else [])
+    ds = [f"{KAGGLE_USER}/cozy-secrets"]            # sounds come from Drive (Studio/assets) in the final step
     meta = {"id": f"{KAGGLE_USER}/{slug}", "title": slug, "code_file": "run.py", "language": "python", "kernel_type": "script",
             "is_private": True, "enable_gpu": step in GPU, "enable_internet": True, "dataset_sources": ds,
             "kernel_sources": [], "competition_sources": []}
