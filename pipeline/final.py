@@ -31,11 +31,16 @@ def assets():
         arc = tarfile.open(a) if a.endswith(".tar") else zipfile.ZipFile(a)
         names = arc.getnames() if a.endswith(".tar") else arc.namelist()
         arc.extractall("/tmp/assets" if all(n.lstrip("./").startswith(stem) for n in names[:20]) else f"/tmp/assets/{stem}")
-    for c in glob.glob("/tmp/assets/**/manifest.json", recursive=True) + glob.glob("/kaggle/input/**/manifest.json", recursive=True):
-        d = os.path.dirname(c)
-        if os.path.isdir(os.path.join(os.path.dirname(d), "music")):
-            return d, os.path.join(os.path.dirname(d), "music")
-    return str(ROOT / "assets" / "sfx"), str(ROOT / "assets" / "music")
+    # the tars as uploaded, or the folders Kaggle sometimes unpacks them into (any depth), or the owner's PC
+    roots = ["/tmp/assets", "/kaggle/input", str(ROOT / "assets")]
+    sfx = next((os.path.dirname(m) for r in roots for m in sorted(glob.glob(f"{r}/**/manifest.json", recursive=True))
+                if os.path.isdir(os.path.join(os.path.dirname(m), "rain")) or "sfx" in m), None)
+    music = next((os.path.dirname(os.path.normpath(c)) for r in roots for c in sorted(glob.glob(f"{r}/**/calm/", recursive=True))
+                  if glob.glob(os.path.join(c, "*.mp3"))), None)
+    if not sfx or not music:
+        raise RuntimeError(f"the sound library is missing (sfx: {sfx}, music: {music}); the private cozy-assets dataset "
+                           "must be attached to the final kernel")
+    return sfx, music
 
 
 def timeline(plan, vj, rdir):
