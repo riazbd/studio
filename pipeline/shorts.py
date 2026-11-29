@@ -23,7 +23,8 @@ def _duration(path):
 
 def _hook(scene, limit=78):
     """The first sentence of the scene's narration, short enough for a title."""
-    text = " ".join((scene or {}).get("text", "").split())
+    from .story import spoken
+    text = " ".join(spoken((scene or {}).get("text", "")).split())
     if not text:
         return ""
     cut = text[:limit]

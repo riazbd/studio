@@ -214,9 +214,20 @@ def write(c, words="2600-2900"):
     final = gem.text(REWRITE.format(draft=draft, notes=notes, words=words), temperature=0.8, max_tokens=30000)
     m = re.match(r"\d+", words)
     floor = int(int(m.group(0)) * 0.9) if m else 2300
-    if len(final.split()) < floor:
+    for _ in range(2):                      # a backup model can answer short: up to two expansions, the longest kept
+        if len(final.split()) >= floor:
+            break
         print(f"story: {len(final.split())} words is short of {floor}; expanding", flush=True)
-        final = gem.text(EXPAND.format(story=final, words=words), temperature=0.85, max_tokens=30000)
+        longer = gem.text(EXPAND.format(story=final, words=words), temperature=0.85, max_tokens=30000)
+        if len((longer or "").split()) > len(final.split()):
+            final = longer
+    if len(final.split()) < floor * 0.8:
+        # ep009 went out at 1005 words (7 minutes): a story this short is not made; the step is tried again later
+        # (usually Gemini was not answering and a backup wrote it): wait two hours and write it again, without using
+        # up the step's tries
+        import time
+        print(f"story: {len(final.split())} words, far short of {floor}; written again in two hours", flush=True)
+        raise gem.QuotaWait(time.time() + 2 * 3600, "story writer (full length)")
     return draft, notes, check(final)
 
 
@@ -236,9 +247,17 @@ def check(story):
     return fixed.strip()
 
 
+def spoken(text):
+    """What the narrator says and the captions show: the writer's markdown (*thoughts in italics*, **bold**, # headings,
+    `code`) removed, so no voice ever reads out an asterisk and no caption shows one."""
+    t = re.sub(r"\*{1,3}|_{2,3}|(?<![A-Za-z0-9])_|_(?![A-Za-z0-9])|`+|~~", "", text or "")
+    t = re.sub(r"^[ \t]*#+[ \t]*", "", t, flags=re.M)
+    return re.sub(r"[ \t]{2,}", " ", t)
+
+
 def split_scenes(text, target_words=55, max_words=75):
     """Consecutive scenes of ~45-75 words (15-30 s of narration each); long paragraphs split at sentence ends."""
-    lines = [l.strip() for l in text.strip().splitlines() if l.strip()]
+    lines = [l.strip() for l in spoken(text).strip().splitlines() if l.strip()]
     title, paras = lines[0].strip("# *\"'"), lines[1:]
     pieces = []
     for p in paras:

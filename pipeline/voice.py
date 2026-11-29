@@ -178,6 +178,8 @@ def narrate(plan, work, save=None, log=print):
     """-> voice.json. work: the episode folder; save(rel_paths) is called after each passage (Drive)."""
     vj_path = os.path.join(work, "voice.json")
     vj = json.load(open(vj_path)) if os.path.exists(vj_path) else {}
+    from .story import spoken
+    plan = dict(plan, scenes=[dict(s, text=spoken(s["text"])) for s in plan["scenes"]])   # no asterisks read aloud
     engine = _engine(vj, log)
     log("narrator:", engine)
     groups = passages(plan["scenes"], 450 if engine == "gemini" else 260)   # Gemini keeps a long take steady

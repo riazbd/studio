@@ -14,6 +14,7 @@ import sys
 import numpy as np
 
 from . import drive, gem, shorts, tg, youtube
+from .story import spoken
 from .config import (CHANNEL_LINE, CHANNEL_TAGS, COMMENT, HASHTAGS, PLAYLIST_ABOUT, PLAYLIST_TITLE, PRIVACY,
                      ROOT)
 
@@ -80,7 +81,8 @@ def captions(narrs):
     caps = []
     for n in narrs:
         for ln in n["timing"]:
-            caps.append({"start": round(n["startAt"] + ln["start"], 2), "end": round(n["startAt"] + ln["end"], 2), "text": ln["text"]})
+            caps.append({"start": round(n["startAt"] + ln["start"], 2), "end": round(n["startAt"] + ln["end"], 2),
+                         "text": " ".join(spoken(ln["text"]).split())})
     return caps
 
 
