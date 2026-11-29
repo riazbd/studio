@@ -16,7 +16,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
-from .config import GROQ_MODEL, KOKORO_VOICE, VISION_MODEL, env
+from .config import GROQ_MODEL, KOKORO_VOICE, NVIDIA_TEXT_MODEL, NVIDIA_VISION_MODEL, VISION_MODEL, env
 
 URL = "https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent"
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
@@ -213,22 +213,31 @@ def _call(model, body, timeout=600):
         return cands[0]["content"]["parts"]
 
 
-def _groq(messages, temperature=0.9, max_tokens=16000, json_mode=False, timeout=600):
-    """Groq's free chat API: the story writer and editor. Raises QuotaWait when the daily allowance is spent."""
-    key = env().get("GROQ_API_KEY")
+NVIDIA_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
+PROVIDERS = {   # OpenAI-style free chat APIs: (url, env key, model)
+    "groq": (GROQ_URL, "GROQ_API_KEY", GROQ_MODEL),
+    "nvidia": (NVIDIA_URL, "NVIDIA_API_KEY", NVIDIA_TEXT_MODEL),
+    "nvidia-vl": (NVIDIA_URL, "NVIDIA_API_KEY", NVIDIA_VISION_MODEL),
+}
+
+
+def _chat(provider, messages, temperature=0.9, max_tokens=16000, json_mode=False, timeout=600):
+    """One OpenAI-style chat call with rests and retries. Raises QuotaWait when the provider is out for long."""
+    url, key_name, model = PROVIDERS[provider]
+    key = env().get(key_name)
     if not key:
-        raise RuntimeError("GROQ_API_KEY is missing")
+        raise RuntimeError(f"{key_name} is missing")
     tries_5xx = 0
     blind_waits = 0
     while True:
         now = time.time()
         if _deadline and now > _deadline:
-            raise StepTimeout(f"{GROQ_MODEL}: the step's time budget is spent")
-        body = {"model": GROQ_MODEL, "messages": messages, "temperature": temperature, "max_tokens": max_tokens}
-        if json_mode:
+            raise StepTimeout(f"{model}: the step's time budget is spent")
+        body = {"model": model, "messages": messages, "temperature": temperature, "max_tokens": max_tokens}
+        if json_mode and provider == "groq":
             body["response_format"] = {"type": "json_object"}
         call_timeout = max(10, min(timeout, int(_deadline - now))) if _deadline else timeout
-        req = urllib.request.Request(GROQ_URL, data=json.dumps(body).encode(), headers={
+        req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={
             "Authorization": "Bearer " + key, "Content-Type": "application/json", "User-Agent": "studio/1.0"})
         try:
             r = json.load(urllib.request.urlopen(req, timeout=call_timeout))
@@ -241,43 +250,59 @@ def _groq(messages, temperature=0.9, max_tokens=16000, json_mode=False, timeout=
                 except (TypeError, ValueError):
                     blind_waits += 1                 # no reset time given: assume the daily allowance after three tries
                     if blind_waits > 3:
-                        raise QuotaWait(now + LONG_WAIT + 1, GROQ_MODEL)
+                        raise QuotaWait(now + LONG_WAIT + 1, model)
                     wait = 30.0
-                if wait > LONG_WAIT:                 # the daily allowance is spent; Gemini can cover the few text calls
-                    raise QuotaWait(now + wait, GROQ_MODEL)
+                if wait > LONG_WAIT:
+                    raise QuotaWait(now + wait, model)
                 if _deadline:
                     wait = min(wait, max(1.0, _deadline - now))
-                log(f"Groq is rate-limited; rests {wait:.0f}s")
+                log(f"{provider} is rate-limited; rests {wait:.0f}s")
                 time.sleep(wait)
                 continue
-            if e.code in (401, 403):
-                raise RuntimeError(f"Groq refused the key (HTTP {e.code}): {text[:200]}")
+            if e.code in (401, 402, 403):
+                raise RuntimeError(f"{provider} refused the key (HTTP {e.code}): {text[:200]}")
             if e.code in (500, 502, 503, 504, 529):
                 tries_5xx += 1
                 if tries_5xx > MAX_5XX:
-                    raise RuntimeError(f"Groq is unavailable (HTTP {e.code} after {MAX_5XX} tries): {text[:200]}")
+                    raise RuntimeError(f"{provider} is unavailable (HTTP {e.code} after {MAX_5XX} tries): {text[:200]}")
                 wait = min(15 * tries_5xx, 180)
                 if _deadline:
                     wait = min(wait, max(1.0, _deadline - now))
-                log(f"Groq got {e.code}; rests {wait}s ({tries_5xx}/{MAX_5XX})")
+                log(f"{provider} got {e.code}; rests {wait}s ({tries_5xx}/{MAX_5XX})")
                 time.sleep(wait)
                 continue
-            raise RuntimeError(f"Groq HTTP {e.code}: {text[:300]}")
+            raise RuntimeError(f"{provider} HTTP {e.code}: {text[:300]}")
         except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
             tries_5xx += 1
             if tries_5xx > MAX_5XX:
-                raise RuntimeError(f"Groq network error after {MAX_5XX} tries: {type(e).__name__}")
+                raise RuntimeError(f"{provider} network error after {MAX_5XX} tries: {type(e).__name__}")
             wait = min(15 * tries_5xx, 180)
             if _deadline:
                 wait = min(wait, max(1.0, _deadline - now))
-            log(f"Groq network error ({type(e).__name__}); rests {wait}s ({tries_5xx}/{MAX_5XX})")
+            log(f"{provider} network error ({type(e).__name__}); rests {wait}s ({tries_5xx}/{MAX_5XX})")
             time.sleep(wait)
             continue
         choice = (r.get("choices") or [{}])[0]
-        out = (choice.get("message") or {}).get("content") or ""
+        out = re.sub(r"<think>.*?</think>", "", (choice.get("message") or {}).get("content") or "", flags=re.S)
         if not out.strip():
             raise Refused(json.dumps(r)[:300])
         return out
+
+
+def _groq(messages, temperature=0.9, max_tokens=16000, json_mode=False, timeout=600):
+    return _chat("groq", messages, temperature, max_tokens, json_mode, timeout)
+
+
+def to_openai(parts):
+    """Gemini parts ({"text"} / {"inline_data"}) -> OpenAI-style message content."""
+    out = []
+    for p in parts:
+        if "text" in p:
+            out.append({"type": "text", "text": p["text"]})
+        elif "inline_data" in p:
+            d = p["inline_data"]
+            out.append({"type": "image_url", "image_url": {"url": f"data:{d['mime_type']};base64,{d['data']}"}})
+    return out
 
 
 def _jpeg(path_or_img, max_side=1536):
@@ -323,10 +348,10 @@ def _gemini_text(prompt, system, temperature, max_tokens, json_mode, images, vid
     return None
 
 
-def _groq_text(prompt, system, temperature, max_tokens, json_mode):
+def _chat_text(provider, prompt, system, temperature, max_tokens, json_mode):
     messages = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": prompt}]
     for attempt in range(3):
-        out = _groq(messages, temperature=temperature, max_tokens=max_tokens, json_mode=json_mode)
+        out = _chat(provider, messages, temperature=temperature, max_tokens=max_tokens, json_mode=json_mode)
         if not json_mode:
             return out.strip()
         try:
@@ -337,17 +362,23 @@ def _groq_text(prompt, system, temperature, max_tokens, json_mode):
 
 
 def text(prompt, system=None, temperature=0.9, max_tokens=16000, json_mode=False, images=(), video=None):
-    """Gemini writes and sees. Text-only work falls back to Groq only when Gemini cannot answer today (allowance
-    spent, no working key, or a refusal), so the story never waits a whole day; anything with pictures stays Gemini."""
+    """Gemini writes and sees (it wrote the best stories in a side-by-side test, 29 Nov 2026). Text-only work moves to
+    NVIDIA's free Nemotron Ultra, then Groq, only when Gemini cannot answer, so the story never waits for tomorrow."""
     if images or video:
         return _gemini_text(prompt, system, temperature, max_tokens, json_mode, images, video)
-    try:
-        return _gemini_text(prompt, system, temperature, max_tokens, json_mode, (), None)
-    except (QuotaWait, Refused, RuntimeError) as e:
-        if not env().get("GROQ_API_KEY"):
-            raise
-        log(f"text: Gemini did not answer ({type(e).__name__}: {str(e)[:120]}); Groq writes this one")
-    return _groq_text(prompt, system, temperature, max_tokens, json_mode)
+    errors = []
+    for provider in ("gemini", "nvidia", "groq"):
+        if provider != "gemini" and not env().get(PROVIDERS[provider][1]):
+            continue
+        try:
+            if provider == "gemini":
+                return _gemini_text(prompt, system, temperature, max_tokens, json_mode, (), None)
+            return _chat_text(provider, prompt, system, temperature, max_tokens, json_mode)
+        except (QuotaWait, Refused, RuntimeError, ValueError) as e:
+            errors.append(e)
+            log(f"text: {provider} did not answer ({type(e).__name__}: {str(e)[:120]}); trying the next")
+    qw = [e for e in errors if isinstance(e, QuotaWait)]
+    raise min(qw, key=lambda e: e.ready_at) if qw else errors[-1]
 
 
 _KOKORO = None

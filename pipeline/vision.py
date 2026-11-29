@@ -59,8 +59,8 @@ def _index(v, n):
     return v if isinstance(v, int) and not isinstance(v, bool) and -1 <= v < n else None
 
 
-def _ask(items, cast, refs):
-    """items: [(name, scene, cands)] -> raw {name: verdict} from one Gemini call."""
+def _ask(items, cast, refs, backup=False):
+    """items: [(name, scene, cands)] -> raw {name: verdict} from one call (Gemini, or NVIDIA's free vision model)."""
     looks = {c["name"]: c["look"] for c in cast or []}
     who = sorted({n for _, s, _ in items for n in (s.get("characters") or []) if n in looks and n in refs})
     parts = [{"text": RULES + SCHEMA_PROMPT}]
@@ -74,10 +74,15 @@ def _ask(items, cast, refs):
         for i, c in enumerate(cands):
             parts += [{"text": f"{name} candidate {i}:"}, gem._jpeg(c, 1280)]
     parts.append({"text": "Now answer the JSON for scenes: " + ", ".join(n for n, _, _ in items)})
-    body = {"contents": [{"role": "user", "parts": parts}],
-            "generationConfig": {"temperature": 0.2, "maxOutputTokens": 32000, "responseMimeType": "application/json"}}
-    out = gem._call(VISION_MODEL, body)
-    r = gem._json("".join(p.get("text", "") for p in out if not p.get("thought")))
+    if backup:
+        out = gem._chat("nvidia-vl", [{"role": "user", "content": gem.to_openai(parts)}], temperature=0.2,
+                        max_tokens=12000, timeout=300)
+        r = gem._json(out)
+    else:
+        body = {"contents": [{"role": "user", "parts": parts}],
+                "generationConfig": {"temperature": 0.2, "maxOutputTokens": 32000, "responseMimeType": "application/json"}}
+        out = gem._call(VISION_MODEL, body)
+        r = gem._json("".join(p.get("text", "") for p in out if not p.get("thought")))
     return r if isinstance(r, dict) else {}
 
 
@@ -90,26 +95,50 @@ def _clean(r, cands):
     return r
 
 
+_gemini_out = False          # Gemini's allowance is spent for this run: the rest goes to the backup
+
+
+def _one(name, s, cands, cast, refs):
+    """One scene on its own: Gemini unless it is spent, then NVIDIA. None if neither gives a readable verdict."""
+    global _gemini_out
+    for backup in ((True,) if _gemini_out else (False, True)):
+        try:
+            r = _clean(_ask([(name, s, cands)], cast, refs, backup=backup).get(name), cands)
+            if r is not None:
+                return r
+        except gem.StepTimeout:
+            raise
+        except gem.QuotaWait:
+            _gemini_out = True
+            log("Gemini is spent for today; NVIDIA's vision model takes over")
+        except Exception as e:
+            log(name, "backup" if backup else "Gemini", "answer unusable:", str(e)[:200])
+    return None
+
+
 def judge_batch(items, cast, refs):
     """items: [(name, scene, cands)] -> ({name: verdict with chosen/least_bad/desc}, stop). Never fails on a bad
-    answer. `stop` is a QuotaWait/StepTimeout met partway: the verdicts already read are still returned so the step
-    can save them before it stops."""
-    got = {}
-    try:
-        raw = _ask(items, cast, refs)
-    except (gem.QuotaWait, gem.StepTimeout) as e:
-        return got, e
-    except Exception as e:
-        log("batch answer unusable:", str(e)[:200]); raw = {}
+    answer or a spent allowance (NVIDIA's free vision model takes over). `stop` is only a StepTimeout met partway: the
+    verdicts already read are still returned so the step can save them."""
+    global _gemini_out
+    got, raw = {}, {}
+    if not _gemini_out:
+        try:
+            raw = _ask(items, cast, refs)
+        except gem.StepTimeout as e:
+            return got, e
+        except gem.QuotaWait:
+            _gemini_out = True
+            log("Gemini is spent for today; NVIDIA's vision model takes over")
+        except Exception as e:
+            log("batch answer unusable:", str(e)[:200])
     for name, s, cands in items:
         r = _clean(raw.get(name), cands)
-        if r is None and len(items) > 1:                       # ask this scene again on its own
+        if r is None:
             try:
-                r = _clean(_ask([(name, s, cands)], cast, refs).get(name), cands)
-            except (gem.QuotaWait, gem.StepTimeout) as e:
+                r = _one(name, s, cands, cast, refs)
+            except gem.StepTimeout as e:
                 return got, e
-            except Exception as e:
-                log(name, "single answer unusable:", str(e)[:200])
         if r is None:
             log(name, "no readable verdict; least bad picture taken, scene stays still")
             r = {"chosen": -1, "least_bad": 0, "desc": {}, "unread": True}

@@ -13,6 +13,8 @@ ROOT = Path(__file__).resolve().parent.parent
 VISION_MODEL = os.environ.get("STUDIO_VISION_MODEL", "gemini-3.8-flash")
 KOKORO_VOICE = os.environ.get("STUDIO_KOKORO_VOICE", "af_heart")
 GROQ_MODEL = os.environ.get("STUDIO_GROQ_MODEL", "openai/gpt-oss-120b")
+NVIDIA_TEXT_MODEL = os.environ.get("STUDIO_NVIDIA_TEXT_MODEL", "nvidia/nemotron-3-ultra-550b-a55b")
+NVIDIA_VISION_MODEL = os.environ.get("STUDIO_NVIDIA_VISION_MODEL", "nvidia/nemotron-3.5-super-vl-120b-a12b")
 KAGGLE_USER = "mdnuruddinriaz"
 
 
@@ -56,4 +58,4 @@ def env():
 def secrets_bundle():
     """What a Kaggle kernel needs, as one JSON (uploaded to the private cozy-secrets dataset)."""
     e = env()
-    return {k: e[k] for k in ("GEMINI_KEYS", "GROQ_API_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "HF_TOKEN", "drive", "youtube") if e.get(k)}
+    return {k: e[k] for k in ("GEMINI_KEYS", "GROQ_API_KEY", "NVIDIA_API_KEY", "MISTRAL_API_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "HF_TOKEN", "drive", "youtube") if e.get(k)}
