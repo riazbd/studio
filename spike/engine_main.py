@@ -238,19 +238,21 @@ def fire_core(master_u8, sources):
     fire's box; only tongues near the main blaze (stray orange specks on firelit stone are not fire), and no long flat
     bands (firelight along a mantel or a grate)."""
     core = np.zeros((OH, OW), np.float32)
-    for b in sources:
+    for b in sources:                      # each fire on its own: a small fire is not a speck of a bigger one elsewhere
         m, bb = flame_mask(master_u8, b)
-        if bb is not None:
-            core = np.maximum(core, m)
-    n, lab, st, _ = cv2.connectedComponentsWithStats((core > 0.5).astype(np.uint8))
-    if n > 2:
-        big = 1 + int(np.argmax(st[1:, cv2.CC_STAT_AREA]))
-        bx, by, bw, bh = st[big, :4]
-        for i in range(1, n):
-            x, y, w, h = st[i, :4]
-            near = x < bx + bw * 1.25 and x + w > bx - bw * 0.25 and y < by + bh * 1.25 and y + h > by - bh * 0.25
-            if not near and st[i, cv2.CC_STAT_AREA] < 0.5 * st[big, cv2.CC_STAT_AREA]:
-                core[lab == i] = 0
+        if bb is None:
+            continue
+        m = (m > 0.5).astype(np.uint8)
+        n, lab, st, _ = cv2.connectedComponentsWithStats(m)
+        if n > 2:
+            big = 1 + int(np.argmax(st[1:, cv2.CC_STAT_AREA]))
+            bx, by, bw, bh = st[big, :4]
+            for i in range(1, n):
+                x, y, w, h = st[i, :4]
+                near = x < bx + bw * 1.25 and x + w > bx - bw * 0.25 and y < by + bh * 1.25 and y + h > by - bh * 0.25
+                if not near and st[i, cv2.CC_STAT_AREA] < 0.5 * st[big, cv2.CC_STAT_AREA]:
+                    m[lab == i] = 0
+        core = np.maximum(core, m.astype(np.float32))
     n, lab, st, _ = cv2.connectedComponentsWithStats((core > 0.5).astype(np.uint8))
     for i in range(1, n):
         x, y, w, h, area = st[i]

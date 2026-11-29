@@ -140,6 +140,23 @@ def make_flipbook(master_u8, region, keep, edit, calm=False, n=8, seed=0, dev="c
             kept.append(d.astype(np.uint8))
     if len(kept) < 3:
         return None
-    kept.insert(0, crop)                                                    # the painting itself is one of the drawings
+    if not calm and area.sum() < 20000:
+        # A small painted flame is found only in part by its colour (a pale flame behind glass: a sliver of it).
+        # The drawings show where the flame is: wherever one differs strongly from the painting, near the flame, is
+        # flame (the old shape or a new one). All of it is replaced, so no part of the painted flame stays frozen
+        # beside the redrawn one. (A big fire's colour already finds all of it, and its firelit stone, as saturated as
+        # the flame, would be redrawn too and shimmer: so only small flames.)
+        zone = cv2.dilate(reg, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (max(61, 3 * grow) | 1,) * 2))
+        moved = np.zeros(reg.shape, np.uint8)
+        for d in kept:
+            diff = cv2.GaussianBlur(np.abs(d.astype(np.float32) - orig).mean(-1) / 255, (0, 0), 2)
+            moved |= (diff > 0.08).astype(np.uint8)
+        moved = cv2.morphologyEx(moved, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
+        moved = cv2.morphologyEx(moved, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8)) * (zone > 0)
+        area2 = np.maximum(area, cv2.dilate(moved.astype(np.uint8), np.ones((5, 5), np.uint8)))
+        log(f"   flame area {int(area.sum())} px -> {int(area2.sum())} px (where the drawings move)")
+        blend = cv2.GaussianBlur(area2.astype(np.float32), (0, 0), 4.0)
+    if len(kept) < 4:                      # few drawings: the painting itself is one of them (with many it is left out,
+        kept.insert(0, crop)               # its flame, painted in a paler hand, would flash among the redrawn ones)
     fb = Flipbook((X0, Y0, X1, Y1), blend, kept, crop, dev, fps=6 if calm else 10, seed=seed, calm=calm)
     return fb if fb.ok else None
