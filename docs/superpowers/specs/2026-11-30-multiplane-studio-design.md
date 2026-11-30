@@ -147,7 +147,10 @@ kernels are split if the engine kernel runs too long (a separate "layers" kernel
 
 ## Owner's decisions
 
-- Cadence (30 Nov 2026): "সপ্তাহে ৩-৪টা episode পূর্ণ মানে" — 3-4 episodes a week at full quality, instead of
-  daily. The orchestrator starts a new episode only when the week's GPU budget allows it (spacing about every
-  2 days), never by cutting a quality stage.
+- Cadence (30 Nov 2026, revised the same day): first "3-4 a week", then "key scenes na, weekly je 3 tai laagbe ta
+  na, joto gula possible, toto gula": the best method on EVERY scene, and as many episodes as the free GPU hours
+  allow. One episode at a time, at most one started a day; a full Kaggle (both GPU slots busy, the week's hours spent)
+  is a wait, never a failure.
+- Scene layers: RevealLayer (FLUX.1-dev, occlusion-aware) on every scene if its T4 trial is good; the owner granted
+  FLUX.1-dev access on Hugging Face for it.
 - Approved the design and the order: multiplane studio now, image-to-video for a few key shots later.

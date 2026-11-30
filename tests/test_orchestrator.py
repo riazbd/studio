@@ -113,7 +113,7 @@ assert E["steps"]["images"]["state"] == "pending" and E["steps"]["images"]["args
 assert E["steps"]["vision"]["state"] == "pending" and E["steps"]["vision"]["args"]["round"] == 1
 print("PASS vision redo -> images round 2")
 
-# 9. cadence: a new episode every 2 days at most (3-4 a week, the owner's choice)
+# 9. cadence: as many full-quality episodes as the GPU allows (owner, 30 Nov 2026): one at a time, at most one a day
 from datetime import datetime
 
 
@@ -130,15 +130,32 @@ def eps(*dates):
 
 
 at(2, 15)
-assert o.should_start(eps(("2026-11-29", False), ("2026-12-01", False))) is False
-print("PASS last start yesterday waits")
-assert o.should_start(eps(("2026-11-29", False), ("2026-11-30", False))) is True
-print("PASS two days later starts")
+assert o.should_start(eps(("2026-11-29", False), ("2026-12-02", False))) is False
+print("PASS started today waits")
+assert o.should_start(eps(("2026-11-29", False), ("2026-12-01", False))) is True
+print("PASS the previous one done and started yesterday: the next starts")
 at(2, 13)
-assert o.should_start(eps(("2026-11-29", False), ("2026-11-30", False))) is False
+assert o.should_start(eps(("2026-11-29", False), ("2026-12-01", False))) is False
 print("PASS before 14:00 waits")
 at(2, 15)
-assert o.should_start(eps(("2026-12-01", True), ("2026-11-29", False))) is False     # a held older episode started yesterday
+assert o.should_start(eps(("2026-12-02", True), ("2026-11-29", False))) is False     # a held older episode started today
 print("PASS gap counts held episodes")
+st = eps(("2026-11-29", False), ("2026-11-30", True))                                 # the current one is still running
+assert o.should_start(st) is False
+print("PASS one episode at a time")
+
+# 10. Kaggle refusing a push for capacity (both GPU slots busy, the week's GPU hours spent) is a wait, not a failure
+for words, wait in (("Kernel push error: Maximum batch GPU session count of 2 reached.", 900),
+                    ("Kernel push error: You have exceeded your weekly GPU quota", 3600)):
+    st = fresh()
+    S = st["eps"]["ep001"]["steps"]["write"]
+    wire()
+    def full(step, ep, args, work, w=words):
+        raise RuntimeError("kaggle push failed: " + w)
+    o.kernels.push = full
+    t0 = time.time()
+    assert o.advance(root, st, work) is True
+    assert S["state"] == "quota" and S["tries"] == 0 and wait - 5 <= S["ready_at"] - t0 <= wait + 5, S
+print("PASS a full GPU or a spent week waits without using a try")
 
 print("\nALL ORCHESTRATOR TESTS PASSED")

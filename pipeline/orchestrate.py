@@ -1,7 +1,9 @@
 """The producer, on the VPS. It only runs code: it starts Kaggle jobs and reads their results' status from Drive.
 No video, clip, picture, sound or state is kept on the server's disk (the owner's rule); the production's state
-lives in Drive (Studio/state.json). One new episode every 2 days (3-4 a week, the owner's choice: full quality
-within the free GPU hours), started after the Gemini allowance resets (14:00 Bangladesh time); a step that finds the allowance spent waits for the next one. The owner hears everything on Telegram.
+lives in Drive (Studio/state.json). As many full-quality episodes as the free GPU hours allow (the owner's choice):
+one at a time, at most one started a day, after the Gemini allowance resets (14:00 Bangladesh time). A step that
+finds an allowance spent (Gemini's day, both Kaggle GPU slots busy, the week's GPU hours) waits for it; waiting never
+counts as a failure. The owner hears everything on Telegram.
 Usage: python -m pipeline.orchestrate            (runs forever)
        python -m pipeline.orchestrate --once     (one pass)"""
 import json
@@ -15,7 +17,8 @@ from . import drive, kernels, tg
 
 BD = timezone(timedelta(hours=6))
 START_HOUR = 14                 # Bangladesh time; the free allowance resets at 14:00
-GAP_DAYS = 2                    # days between episode starts: 3-4 full-quality episodes a week (owner, 30 Nov 2026)
+GAP_DAYS = 1                    # at most one start a day; otherwise as many as the GPU allows (owner, 30 Nov 2026)
+BUSY = (("session count", 900), ("gpu quota", 3600), ("quota exceeded", 3600))   # Kaggle refusing for capacity: wait (s)
 POLL = 180
 MAX_TRIES = 3
 SHORT_HOURS = (10, 14, 18, 22)  # the four Shorts go out at these Bangladesh times, one at a time
@@ -155,6 +158,10 @@ def advance(root, st, work):
                 changed = True
                 print(ep, step, "pushed", S.get("args"), flush=True)
             except Exception as e:
+                wait = next((w for words, w in BUSY if words in str(e).lower()), None)
+                if wait:                            # Kaggle is full or the week is spent: a wait, never a failure
+                    S.update(state="quota", ready_at=now + wait, msg=str(e)[:300]); changed = True
+                    continue
                 S["tries"] += 1
                 S.update(state="retry", retry_at=now + 900, msg=str(e)[:300]); changed = True
                 if S["tries"] >= MAX_TRIES:
