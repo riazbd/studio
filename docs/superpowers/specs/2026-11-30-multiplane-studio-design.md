@@ -145,8 +145,9 @@ the current engine for that scene; an episode never stalls because of it.
 Layer count per scene, parallax amounts, blink timing, QA thresholds (start from the numbers above), how the
 kernels are split if the engine kernel runs too long (a separate "layers" kernel is fine).
 
-## Open questions for the owner
+## Owner's decisions
 
-- Cadence vs quality: the free GPU already can't sustain a daily episode, and this adds 1.5-4 h per episode.
-  Fewer episodes a week (for example 3-4) at full quality, or keep trying daily, with some episodes waiting for the
-  weekly GPU reset?
+- Cadence (30 Nov 2026): "সপ্তাহে ৩-৪টা episode পূর্ণ মানে" — 3-4 episodes a week at full quality, instead of
+  daily. The orchestrator starts a new episode only when the week's GPU budget allows it (spacing about every
+  2 days), never by cutting a quality stage.
+- Approved the design and the order: multiplane studio now, image-to-video for a few key shots later.
