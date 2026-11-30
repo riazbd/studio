@@ -24,4 +24,12 @@ for step, args in (("images", {}), ("images", {"model": "black-forest-labs/FLUX.
     assert "IMAGE_MODEL" in s, step
 print("PASS kernel scripts build and read the model from config")
 
+# 3. a step's settings reach the kernel as Python values, yes/no and empty ones included (test6 died on `true`)
+args = {"layers_trial": True, "redo": False, "seed": None, "scenes": ["scene_001"], "tag": "test6_"}
+s = kernels.script("engine", "ep009", args)
+ns = {}
+exec(s[:s.index("CODE_ZIP")], ns)
+assert ns["ARGS"] == args, ns["ARGS"]
+print("PASS settings with True/False/None reach the kernel")
+
 print("\nALL KERNEL TESTS PASSED")

@@ -211,7 +211,7 @@ _run("engine", EP, ARGS, fn=_body)
 
 
 def script(step, ep, args):
-    pre = f"STEP = {step!r}\nEP = {ep!r}\nARGS = {json.dumps(args)}\nCODE_ZIP = {code_zip()!r}\n" + BOOT
+    pre = f"STEP = {step!r}\nEP = {ep!r}\nARGS = {json.loads(json.dumps(args))!r}\nCODE_ZIP = {code_zip()!r}\n" + BOOT
     if step == "images":
         return pre + IMAGES
     if step == "engine":
