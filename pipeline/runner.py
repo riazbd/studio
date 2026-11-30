@@ -16,7 +16,8 @@ WORK = "/tmp/studio"
 
 # A step that cannot finish inside its budget leaves cleanly: the orchestrator starts it again later. The GPU steps get
 # most of Kaggle's 12 hours; the CPU steps are short unless Gemini is stuck, and then waiting longer only wastes a day.
-BUDGET = {"write": 45 * 60, "voice": 3 * 3600, "images": 8 * 3600, "vision": 90 * 60,
+# Vision gets 4 h: when Gemini is spent, NVIDIA's vision model thinks 1-4 minutes over each scene.
+BUDGET = {"write": 45 * 60, "voice": 3 * 3600, "images": 8 * 3600, "vision": 4 * 3600,
           "engine": 10 * 3600, "final": 4 * 3600, "shorts": 45 * 60}
 
 

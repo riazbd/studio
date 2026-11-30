@@ -76,7 +76,7 @@ def _ask(items, cast, refs, backup=None):
     parts.append({"text": "Now answer the JSON for scenes: " + ", ".join(n for n, _, _ in items)})
     if backup:
         out = gem._chat(backup, [{"role": "user", "content": gem.to_openai(parts, flat=backup == "mistral")}],
-                        temperature=0.2, max_tokens=12000, timeout=300)
+                        temperature=0.2, max_tokens=32000, timeout=900)   # it thinks first: 3-11k tokens of thought
         r = gem._json(out)
     else:
         body = {"contents": [{"role": "user", "parts": parts}],
@@ -104,17 +104,21 @@ def _one(name, s, cands, cast, refs):
     order = [b for b in (None, "nvidia-vl", "mistral") if not (b is None and _gemini_out)
              and (b is None or gem.env().get(gem.PROVIDERS[b][1]))]
     for backup in order:
-        try:
-            r = _clean(_ask([(name, s, cands)], cast, refs, backup=backup).get(name), cands)
-            if r is not None:
-                return r
-        except gem.StepTimeout:
-            raise
-        except gem.QuotaWait:
-            _gemini_out = True
-            log("Gemini is spent for today; NVIDIA's vision model takes over")
-        except Exception as e:
-            log(name, backup or "Gemini", "answer unusable:", str(e)[:200])
+        for attempt in range(2 if backup else 1):      # a backup's answer is sampled: a broken one is asked again once
+            try:
+                r = _clean(_ask([(name, s, cands)], cast, refs, backup=backup).get(name), cands)
+                if r is not None:
+                    return r
+            except gem.StepTimeout:
+                raise
+            except gem.QuotaWait:
+                _gemini_out = True
+                log("Gemini is spent for today; NVIDIA's vision model takes over")
+                break
+            except Exception as e:
+                log(name, backup or "Gemini", "answer unusable:", str(e)[:200])
+                if "refused the key" in str(e):
+                    break
     return None
 
 
@@ -134,15 +138,25 @@ def judge_batch(items, cast, refs):
             log("Gemini is spent for today; NVIDIA's vision model takes over")
         except Exception as e:
             log("batch answer unusable:", str(e)[:200])
+    alone = [(n, s, c) for n, s, c in items if _clean(raw.get(n), c) is None]
+    solo, stop = {}, None
+    if alone:                              # the scenes Gemini did not answer, side by side (a backup takes minutes each)
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(len(alone)) as ex:
+            futs = {n: ex.submit(_one, n, s, c, cast, refs) for n, s, c in alone}
+        for n, f in futs.items():
+            try:
+                solo[n] = f.result()
+            except gem.StepTimeout as e:
+                stop = e
     for name, s, cands in items:
         r = _clean(raw.get(name), cands)
         if r is None:
-            try:
-                r = _one(name, s, cands, cast, refs)
-            except gem.StepTimeout as e:
-                return got, e
+            if name not in solo:           # its own call ran out of time: left for the next run
+                continue
+            r = solo[name]
         if r is None:
             log(name, "no readable verdict; least bad picture taken, scene stays still")
             r = {"chosen": -1, "least_bad": 0, "desc": {}, "unread": True}
         got[name] = r
-    return got, None
+    return got, stop
