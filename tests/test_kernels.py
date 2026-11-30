@@ -1,0 +1,27 @@
+"""Offline checks for the Kaggle kernel scripts: they build, and the image model is named in one place only.
+
+Run: python tests/test_kernels.py
+"""
+import ast
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from pipeline import config, kernels  # noqa: E402
+
+# 1. the painter is named once, in config: every kernel that paints or redraws uses that name
+src = (ROOT / "pipeline" / "kernels.py").read_text(encoding="utf-8")
+assert "FLUX.2-klein-9B" not in src and "FLUX.2-klein-4B" not in src, "the image model is hard-coded in kernels.py"
+assert config.IMAGE_MODEL.startswith("black-forest-labs/FLUX.2-klein-")
+print("PASS the image model is named only in config")
+
+# 2. the images and engine scripts build, and a trial can choose its own model and tag
+for step, args in (("images", {}), ("images", {"model": "black-forest-labs/FLUX.2-klein-4B", "tag": "test9_",
+                                              "scenes": ["scene_001"]}), ("engine", {})):
+    s = kernels.script(step, "ep009", args)
+    ast.parse(s)
+    assert "IMAGE_MODEL" in s, step
+print("PASS kernel scripts build and read the model from config")
+
+print("\nALL KERNEL TESTS PASSED")

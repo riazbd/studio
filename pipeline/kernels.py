@@ -15,7 +15,7 @@ SLUGS = {"write": "cozy-write", "voice": "cozy-voice", "images": "cozy-episode-i
          "engine": "cozy-engine", "final": "cozy-final", "shorts": "cozy-shorts"}
 GPU = {"images", "engine"}
 SPIKE = ["env.py", "scene_understand.py", "fake_check.py", "voice_check.py", "audio_engine.py", "produce_final.py",
-         "lightmodel.py", "seasonmodel.py", "derive.py", "world.py", "rain2.py", "engine_fx.py", "glass.py", "beams.py", "fire.py", "engine_main.py"]
+         "lightmodel.py", "seasonmodel.py", "derive.py", "world.py", "rain2.py", "engine_fx.py", "glass.py", "beams.py", "fire.py", "layers.py", "engine_main.py"]
 
 
 def code_zip():
@@ -64,6 +64,7 @@ from PIL import Image
 from diffusers import Flux2KleinPipeline
 from diffusers.quantizers import PipelineQuantizationConfig
 from pipeline.runner import run, log
+from pipeline.config import IMAGE_MODEL
 STYLE = ("Hand-painted 2D anime film still, watercolor and gouache textures, soft painterly lighting, rich but gentle colors, "
          "cinematic composition, detailed background, no text.")
 SEEDS = {0: (1, 2), 1: (11, 12), 2: (21, 22)}
@@ -72,7 +73,7 @@ def qload():
     qc = PipelineQuantizationConfig(quant_backend="bitsandbytes_4bit",
         quant_kwargs={"load_in_4bit": True, "bnb_4bit_quant_type": "nf4", "bnb_4bit_compute_dtype": torch.float16},
         components_to_quantize=["transformer", "text_encoder"])
-    p = Flux2KleinPipeline.from_pretrained("black-forest-labs/FLUX.2-klein-9B", quantization_config=qc, torch_dtype=torch.float16)
+    p = Flux2KleinPipeline.from_pretrained(ARGS.get("model") or IMAGE_MODEL, quantization_config=qc, torch_dtype=torch.float16)
     p.vae.to(torch.float32)
     _dec = p.vae.decode
     p.vae.decode = lambda z, *a, **k: _dec(z.to(torch.float32), *a, **k)
@@ -95,14 +96,15 @@ def body(ep, args):
     plan = json.load(open(ep.path("plan.json"), encoding="utf-8"))
     rnd = int(args.get("round", 0))
     only = set(args.get("scenes") or [])
+    tag = args.get("tag", "")                     # a trial (another model): its own portraits and candidates, kept apart
     pipe = qload()
     refs = {}
     for c in plan.get("cast", []):                # one fixed portrait per character, painted once, used for every scene
-        p = ep.path(f"refs/{c['name']}.png")
+        p = ep.path(f"{tag}refs/{c['name']}.png")
         if not os.path.exists(p):
             im = paint(pipe, f"Character reference portrait of {c['name']}: {c['look']}. Full body, standing still, facing the viewer, "
                              f"neutral expression, plain soft background. " + STYLE, 7)
-            im.save(p); ep.push(f"refs/{c['name']}.png")
+            im.save(p); ep.push(f"{tag}refs/{c['name']}.png")
         refs[c["name"]] = p
     have = {n for n in __import__("pipeline.drive", fromlist=["ls"]).ls(ep.fid)}
     for s in plan["scenes"]:
@@ -110,7 +112,7 @@ def body(ep, args):
         if only and name not in only:
             continue
         for seed in SEEDS[min(rnd, 2)]:
-            rel = f"cands/{name}_s{seed}.png"
+            rel = f"{tag}cands/{name}_s{seed}.png"
             if rel.replace("/", "__") in have:
                 continue
             r = [refs[n] for n in s.get("characters", []) if n in refs][:3]
@@ -141,7 +143,8 @@ def FLAME_EDIT(img, prompt, seed):
             qc = PipelineQuantizationConfig(quant_backend="bitsandbytes_4bit",
                 quant_kwargs={"load_in_4bit": True, "bnb_4bit_quant_type": "nf4", "bnb_4bit_compute_dtype": torch.float16},
                 components_to_quantize=["transformer", "text_encoder"])
-            p_ = Flux2KleinPipeline.from_pretrained("black-forest-labs/FLUX.2-klein-9B", quantization_config=qc, torch_dtype=torch.float16)
+            from pipeline.config import IMAGE_MODEL
+            p_ = Flux2KleinPipeline.from_pretrained(IMAGE_MODEL, quantization_config=qc, torch_dtype=torch.float16)
             p_.vae.to(torch.float32)
             _dec = p_.vae.decode
             p_.vae.decode = lambda z, *a, **k: _dec(z.to(torch.float32), *a, **k)
@@ -186,6 +189,14 @@ def _body(ep, args):
         cfg = {"image": f"{name}.png", "image_path": ep.path(f"images/{name}.png"), "seconds": vj[name]["seconds"], "desc": desc,
                "prompt": s.get("image", ""),
                "intent": {"weather": s["weather"], "time": s["time"], "season": s.get("season") or None, "climate": plan.get("climate", "temperate")}}
+        if args.get("layers_trial") and tag:            # multiplane trial: the cards, the backplate, a parallax clip
+            layers_trial(name, cfg, analyse, dev, OUT, _ffmpeg(), fill=lambda im, hole: lama_fill(im, hole))
+            for f in sorted(glob.glob(f"{OUT}/{name}_*")):
+                _drive.put(f, ep.fid, f"{tag}{os.path.basename(f)}")
+                os.remove(f)
+            torch.cuda.empty_cache()
+            done += 1
+            continue
         render_shot(name, cfg, analyse, dev, OUT, _ffmpeg())
         _drive.put(f"{OUT}/{name}.mp4", ep.fid, f"{tag}render__{name}.mp4")
         _drive.put(f"{OUT}/{name}_events.json", ep.fid, f"{tag}render__{name}_events.json")
@@ -210,7 +221,7 @@ def script(step, ep, args):
                 "subprocess.run([sys.executable, '-m', 'pip', 'uninstall', '-y', '-q', 'torchao'], check=False)" + chr(10))
         header = fx[:fx.index("# ---------------------------------------------------------------- effects")]
         mods = "".join(_module(m) for m in ("lightmodel.py", "seasonmodel.py", "derive.py", "world.py", "rain2.py", "engine_fx.py",
-                                             "glass.py", "beams.py", "fire.py", "engine_main.py"))
+                                             "glass.py", "beams.py", "fire.py", "layers.py", "engine_main.py"))
         return pre + header + mods + ENGINE_MAIN
     pip = CPU_INSTALL.get(step, "")
     inst = ""

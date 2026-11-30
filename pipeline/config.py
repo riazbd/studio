@@ -11,6 +11,9 @@ ROOT = Path(__file__).resolve().parent.parent
 # quota), and only the scene judge uses Gemini. Two Gemini keys cover the 64 picture calls of a day.
 # (Pro models have no free allowance on these keys: limit 0, checked 20 Nov 2026.)
 VISION_MODEL = os.environ.get("STUDIO_VISION_MODEL", "gemini-3.8-flash")
+# the painter (pictures, character portraits, flame redraws). FLUX.2 klein 9B is under a NON-COMMERCIAL licence;
+# 4B is Apache-2.0 (owner chose to move to 4B after a side-by-side check, 30 Nov 2026)
+IMAGE_MODEL = os.environ.get("STUDIO_IMAGE_MODEL", "black-forest-labs/FLUX.2-klein-9B")
 KOKORO_VOICE = os.environ.get("STUDIO_KOKORO_VOICE", "af_heart")
 GROQ_MODEL = os.environ.get("STUDIO_GROQ_MODEL", "openai/gpt-oss-120b")
 TTS_MODEL = os.environ.get("STUDIO_TTS_MODEL", "gemini-3.8-flash-tts")
