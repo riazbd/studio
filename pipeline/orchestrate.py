@@ -1,7 +1,7 @@
 """The producer, on the VPS. It only runs code: it starts Kaggle jobs and reads their results' status from Drive.
 No video, clip, picture, sound or state is kept on the server's disk (the owner's rule); the production's state
-lives in Drive (Studio/state.json). One new episode a day, started after the Gemini allowance resets (14:00
-Bangladesh time); a step that finds the allowance spent waits for the next one. The owner hears everything on Telegram.
+lives in Drive (Studio/state.json). One new episode every 2 days (3-4 a week, the owner's choice: full quality
+within the free GPU hours), started after the Gemini allowance resets (14:00 Bangladesh time); a step that finds the allowance spent waits for the next one. The owner hears everything on Telegram.
 Usage: python -m pipeline.orchestrate            (runs forever)
        python -m pipeline.orchestrate --once     (one pass)"""
 import json
@@ -15,6 +15,7 @@ from . import drive, kernels, tg
 
 BD = timezone(timedelta(hours=6))
 START_HOUR = 14                 # Bangladesh time; the free allowance resets at 14:00
+GAP_DAYS = 2                    # days between episode starts: 3-4 full-quality episodes a week (owner, 30 Nov 2026)
 POLL = 180
 MAX_TRIES = 3
 SHORT_HOURS = (10, 14, 18, 22)  # the four Shorts go out at these Bangladesh times, one at a time
@@ -48,8 +49,8 @@ def new_episode(st):
 def should_start(st):
     if st.get("current") and st["eps"][st["current"]].get("done") is None:
         return False
-    today = bd_now().date().isoformat()
-    if any(e.get("bd_date") == today for e in st["eps"].values()):
+    dates = [e["bd_date"] for e in st["eps"].values() if e.get("bd_date")]
+    if dates and (bd_now().date() - datetime.fromisoformat(max(dates)).date()).days < GAP_DAYS:
         return False
     return bd_now().hour >= START_HOUR or not st["eps"]          # the very first one starts at once
 

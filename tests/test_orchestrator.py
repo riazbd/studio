@@ -113,4 +113,32 @@ assert E["steps"]["images"]["state"] == "pending" and E["steps"]["images"]["args
 assert E["steps"]["vision"]["state"] == "pending" and E["steps"]["vision"]["args"]["round"] == 1
 print("PASS vision redo -> images round 2")
 
+# 9. cadence: a new episode every 2 days at most (3-4 a week, the owner's choice)
+from datetime import datetime
+
+
+def at(day, hour):
+    o.bd_now = lambda: datetime(2026, 12, day, hour, tzinfo=o.BD)
+
+
+def eps(*dates):
+    st = {"n": len(dates), "current": None, "eps": {}}
+    for i, (d, held) in enumerate(dates, 1):
+        st["eps"][f"ep{i:03d}"] = {"bd_date": d, "done": None if held else 1.0, "steps": {}}
+    st["current"] = f"ep{len(dates):03d}"
+    return st
+
+
+at(2, 15)
+assert o.should_start(eps(("2026-11-29", False), ("2026-12-01", False))) is False
+print("PASS last start yesterday waits")
+assert o.should_start(eps(("2026-11-29", False), ("2026-11-30", False))) is True
+print("PASS two days later starts")
+at(2, 13)
+assert o.should_start(eps(("2026-11-29", False), ("2026-11-30", False))) is False
+print("PASS before 14:00 waits")
+at(2, 15)
+assert o.should_start(eps(("2026-12-01", True), ("2026-11-29", False))) is False     # a held older episode started yesterday
+print("PASS gap counts held episodes")
+
 print("\nALL ORCHESTRATOR TESTS PASSED")
