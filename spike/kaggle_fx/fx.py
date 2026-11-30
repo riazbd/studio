@@ -139,6 +139,19 @@ def snow_mask(rgb_u8, max_r=4, thresh=14):
 
 
 # ---------------------------------------------------------------- per-scene analysis
+SOLID = {"wall", "building", "ceiling", "bed", "windowpane", "cabinet", "door", "table", "chair", "car", "painting", "sofa",
+         "shelf", "house", "mirror", "armchair", "seat", "fence", "desk", "rock", "wardrobe", "lamp", "bathtub", "railing",
+         "base", "box", "column", "signboard", "chest of drawers", "counter", "sink", "skyscraper", "fireplace",
+         "refrigerator", "grandstand", "stairs", "case", "pool table", "screen door", "stairway", "bridge", "bookcase",
+         "blind", "coffee table", "toilet", "book", "bench", "countertop", "stove", "kitchen island", "computer",
+         "swivel chair", "boat", "bar", "arcade machine", "hovel", "bus", "truck", "tower", "chandelier", "awning",
+         "streetlight", "booth", "television receiver", "airplane", "pole", "bannister", "escalator", "ottoman", "bottle",
+         "buffet", "poster", "stage", "van", "ship", "conveyer belt", "washer", "stool", "barrel", "minibike", "cradle",
+         "oven", "step", "tank", "microwave", "pot", "bicycle", "dishwasher", "screen", "sculpture", "hood", "sconce",
+         "vase", "traffic light", "tray", "ashcan", "pier", "crt screen", "plate", "monitor", "bulletin board", "shower",
+         "radiator", "glass", "clock"}
+
+
 def analyse(path, clean=()):
     img0 = Image.open(path).convert("RGB")
     w0, h0 = img0.size     # trim the painted paper border some watercolor images get, keep 16:9
@@ -217,8 +230,12 @@ def analyse(path, clean=()):
     A["sky"] = cv2.GaussianBlur(sky_hard, (0, 0), 1.5)
     A["water"] = mask_of({"water", "river", "sea", "lake", "pool"}, blur=4, erode=9)
     person = mask_of({"person"}, blur=0) + mask_of({"animal"}, blur=0)
+    A["figures"] = np.clip(person, 0, 1)                 # people and animals: each its own card in the multiplane split
     A["keep"] = 1 - np.clip(cv2.GaussianBlur(cv2.dilate(person, np.ones((25, 25), np.uint8)), (0, 0), 8), 0, 1)
     A["window"] = np.clip(mask_of({"windowpane"}, blur=6) + A["sky"], 0, 1)
+    # everything solid the segmenter sees (built, carved, furniture, vehicles, frames): it never bends, whatever an
+    # effect or the vision step says. Not ground, plants, water, sky, people, animals, cloth (curtain, flag, rug...)
+    A["solid"] = mask_of(SOLID, blur=0)
     # warm light sources: lamps/windows/lanterns, or bright warm blobs in a darkish picture
     f = M.astype(np.float32) / 255
     lum = f @ np.array([0.299, 0.587, 0.114], np.float32)

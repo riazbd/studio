@@ -131,6 +131,51 @@ def is_rigid(r):
     return mat == "rigid" or bool(re.search(RIGID_WORDS, lab))
 
 
+DEAD_WORDS = (r"\b(taxiderm\w*|stuffed|mount|mounted|specimens?|skeletons?|bones?|fossils?|statues?|sculpt\w*|carv\w*|"
+              r"figurines?|toys?|models?|exhibits?|diorama|paintings?|portraits?|pictures?|posters?|photo\w*|trophy|"
+              r"carcass\w*|dead|corpse|plush\w*|ornaments?|effigy|totem|relief|mosaic|tapestry)\b")
+# never locked by their box: water, sky, cloud, fire and light have their own effects (they paint, not push pixels).
+# A smoke or steam SOURCE that cannot move is locked: it is a chimney, a cup, a radiator; its plume is painted on top.
+NOT_SOLID = {"water_still", "water_flowing", "sea", "sky", "cloud", "fire", "light_shaft"}
+
+
+def is_alive(r):
+    """A creature that breathes: an animal the vision step says can move and is alive, whose name is not a stuffed,
+    mounted, carved or painted one (a museum's thylacine in its case never breathes)."""
+    lab = str(r.get("label", "")).lower()
+    return r.get("can_move") is True and r.get("alive", True) is not False and not re.search(DEAD_WORDS, lab)
+
+
+def box_mask(box, dev, feather=8):
+    x0, y0, x1, y1 = box
+    X0, X1, Y0, Y1 = x0 * OW, x1 * OW, y0 * OH, y1 * OH
+    yy = torch.arange(OH, device=dev).float()[:, None]; xx = torch.arange(OW, device=dev).float()[None]
+    return (((xx - X0) / feather).clamp(0, 1) * ((X1 - xx) / feather).clamp(0, 1) * ((yy - Y0) / feather).clamp(0, 1)
+            * ((Y1 - yy) / feather).clamp(0, 1))
+
+
+def motion_lock(desc, rigid_box, solid, dev):
+    """Where nothing may move, whatever any effect computes (applied to the final displacement, so no effect, now or
+    added later, can bend a solid thing). Three independent witnesses: the solid regions the vision step named,
+    every region it said cannot move (minus whatever it said can move inside it: boxes are coarse, and a "roots" box
+    may cover the grass growing among them), and the segmenter's own map of walls, frames, furniture, machines and
+    the like. Each effect still moves only its own pixels (grass only where the segmenter sees grass)."""
+    still = torch.zeros_like(rigid_box)
+    loose = torch.zeros_like(rigid_box)
+    for r in desc.get("regions", []):
+        if len(r.get("box", []) or []) != 4:
+            continue
+        mat = str(r.get("material", "")).lower()
+        if r.get("can_move") is False and mat not in NOT_SOLID:
+            still = torch.maximum(still, box_mask(r["box"], dev))
+        elif r.get("can_move") is True and (mat in ("grass", "leaves", "fabric", "hair", "fur")
+                                            or (mat == "animal" and is_alive(r))):
+            loose = torch.maximum(loose, box_mask(r["box"], dev))
+    seg = cv2.dilate((solid > 0.5).astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
+    seg = torch.from_numpy(cv2.GaussianBlur(seg.astype(np.float32), (0, 0), 2)).float().to(dev)
+    return torch.maximum(torch.maximum(rigid_box, still * (1 - loose)), seg).clamp(0, 1)
+
+
 def is_indoor(desc, prompt="", present=()):
     """Inside a room? The vision step can call a staircase or an entryway 'outdoor' (and rain would fall indoors), so
     the picture's own brief and the segmenter (a ceiling and no sky) can also say so."""
@@ -272,6 +317,8 @@ class SmokeMass:
         m = np.zeros((OH, OW), np.uint8)
         X0, X1, Y0, Y1 = int(x0 * OW), int(x1 * OW), int(y0 * OH), int(y1 * OH)
         m[Y0:Y1, X0:X1] = (sat[Y0:Y1, X0:X1] < 0.28)
+        hard = cv2.Canny(cv2.cvtColor(master_u8, cv2.COLOR_RGB2GRAY), 60, 140)
+        m[cv2.dilate(hard, np.ones((15, 15), np.uint8)) > 0] = 0
         if avoid is not None:                  # a chimney or a roof inside the smoke's box is not smoke: keep 30 px clear
             m[cv2.dilate((avoid > 0.3).astype(np.uint8), np.ones((31, 31), np.uint8)) > 0] = 0
         m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((9, 9), np.uint8))
@@ -395,6 +442,7 @@ def render_shot(name, cfg, analyse, dev, OUT, ffmpeg):
         rigid_box = torch.maximum(rigid_box, inside)
         if (x1 - x0) * (y1 - y0) < 0.3:
             rigid_small = torch.maximum(rigid_small, inside)
+    lock = motion_lock(desc, rigid_box, a["solid"] if "solid" in a else np.zeros((OH, OW), np.float32), dev)
     free = 1 - rigid_box
     grass, tree = grass * free, tree * free
     soft = {k: v * free for k, v in soft.items()}
@@ -412,8 +460,8 @@ def render_shot(name, cfg, analyse, dev, OUT, ffmpeg):
         kind = "steam" if "steam" in lab else "smoke"
         if (b[2] - b[0]) * (b[3] - b[1]) < 0.04:
             plumes.append(Plume(kind, b, depth, wind, indoor, dev, seed=20 + i))
-        else:
-            sm = SmokeMass(master, b, wind, dev, avoid=rigid_box.cpu().numpy())
+        elif r.get("can_move") is not False:   # painted smoke moves only if it is smoke that can (not a radiator's box)
+            sm = SmokeMass(master, b, wind, dev, avoid=lock.cpu().numpy())
             if sm.ok:
                 masses.append(sm)
     # fire: the painter redraws each flame's moment several times and the drawings are flipped like hand-drawn
@@ -508,11 +556,11 @@ def render_shot(name, cfg, analyse, dev, OUT, ffmpeg):
     # breathing: every animal at rest; a soft swell centred on the body, edges and head stay put
     breath = []
     for r in desc.get("regions", []):
-        if r.get("material") in ("fur", "animal") and len(r.get("box", [])) == 4:
+        if r.get("material") in ("fur", "animal") and len(r.get("box", [])) == 4 and is_alive(r):
             x0, y0, x1, y1 = r["box"]
             cx, cy, rx, ry = (x0 + x1) / 2 * OW, (y0 + y1) / 2 * OH, (x1 - x0) / 2 * OW, (y1 - y0) / 2 * OH
             yy_ = torch.arange(OH, device=dev).float()[:, None]; xx_ = torch.arange(OW, device=dev).float()[None]
-            bump = torch.exp(-(((xx_ - cx) / (0.45 * rx)) ** 2 + ((yy_ - cy) / (0.45 * ry)) ** 2))
+            bump = torch.exp(-(((xx_ - cx) / (0.45 * rx)) ** 2 + ((yy_ - cy) / (0.45 * ry)) ** 2)) * box_mask(r["box"], dev, 12)
             breath.append((bump, 0.3 + 0.15 * rng.random(), rng.random() * 6.28, max(0.6, min(1.6, ry / 60))))
     effects = CLIMATES[p["climate"]]["seasons"][p["season"]].get("effects", [])
     if "falling_leaves" in effects and not indoor and float((tree > 0.6).sum()) > 2000 and not (precip and precip["kind"] == "snow"):
@@ -527,6 +575,11 @@ def render_shot(name, cfg, analyse, dev, OUT, ffmpeg):
     log_info = {k: p[k] for k in ("sun_elev", "climate", "season", "wind", "precip", "lightning", "life", "behind_glass")}
     print(f"[{name}] physics: {log_info} | flames={len(p['flames'])} fires={sum(not f_.calm for f_ in flames_live)} lantern_flames={sum(f_.calm for f_ in flames_live)} redrawn={sum(type(f_).__name__ == 'Flipbook' for f_ in flames_live)} smoke_masses={len(masses)} plumes={len(plumes)} leaves={0 if leaves is None else leaves.n} branch_snow={branch is not None} motes={motes is not None} breath={len(breath)} birds={birds is not None and birds.ok} butterflies={flies is not None and flies.ok} dapple={dapple is not None} cloth={float(soft['cloth'].max()):.1f} analysed {time.time() - t_a:.0f}s", flush=True)
 
+    # what may move at all: the pixels an effect is meant to move (plants, loose cloth and hair, smoke that can drift,
+    # a living flank), a few pixels round them, and never anything locked. Applied to the final displacement.
+    permit = (grass_w + tree + soft["cloth"] + soft["hair"] + sum((sm.mask for sm in masses), torch.zeros_like(depth))
+              + sum((b_[0] for b_ in breath), torch.zeros_like(depth)))
+    permit = gblur(F.max_pool2d((permit > 0.02).float()[None, None], 7, 1, 3)[0, 0], 2).clamp(0, 1) * (1 - lock)
     ys, xs = torch.meshgrid(torch.arange(OH, device=dev).float(), torch.arange(OW, device=dev).float(), indexing="ij")
     out_path = f"{OUT}/{name}.mp4"
     proc = subprocess.Popen([ffmpeg, "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{OW}x{OH}", "-r", str(FPS),
@@ -560,6 +613,7 @@ def render_shot(name, cfg, analyse, dev, OUT, ffmpeg):
             for sm in masses:
                 mdx, mdy = sm.displacement(t)
                 dx, dy = dx + mdx, dy + mdy
+            dx, dy = dx * permit, dy * permit
             # camera: a slow, rigid drift (one zoom, one pan for the whole picture). A painted depth map is too
             # blotchy for parallax: per-pixel depth shifts bend houses and walls, so the camera never uses it
             zf = 1.0 + 0.04 * e
@@ -646,7 +700,7 @@ def render_shot(name, cfg, analyse, dev, OUT, ffmpeg):
     ev["motion_qa"] = motion_qa(qa_frames, {
         "grass": (grass_w > 0.3).float() * keep, "leaves": (tree > 0.5).float() * (1 - sky),
         "cloth_hair": ((soft["cloth"] + soft["hair"]) > 0.3).float(),
-        "rigid": torch.maximum((rigid_box > 0.5).float(), ((grass < 0.1) & (tree < 0.1) & (sky < 0.1) & (water_m < 0.1) & ((soft["cloth"] + soft["hair"]) < 0.05)).float())},
+        "rigid": torch.maximum((lock > 0.5).float(), (permit < 0.05).float())},
         outdoor=not indoor)
     print(f"[{name}] motion QA: {ev['motion_qa']}", flush=True)
     _json.dump(ev, open(f"{OUT}/{name}_events.json", "w"))

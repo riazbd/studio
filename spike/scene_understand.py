@@ -30,6 +30,8 @@ Look at the image and describe ONLY what is physically there. Answer as JSON wit
  "implausible_effects": ["..."]   // things that would break realism here, e.g. "rain inside the room", "flicker on electric lamp"
 }
 "light_shaft" = a visible beam/ray of light through air (sunbeams, god rays, light through a window); "animal" = any animal body (use "fur" only for fur that could move in wind).
+"can_move" = could THIS thing really move a little right now: a living creature breathing, hair, loose cloth, leaves, grass, water, smoke = true; walls, furniture, frames, machines, glass, and anything dead, stuffed, mounted, carved, painted or a statue = false.
+For every "animal" or "fur" region also add "alive": true|false (false for taxidermy, specimens, statues, toys, pictures, carcasses).
 Be literal and conservative. Output JSON only."""
 
 def ask(image_path, model=None):
