@@ -71,7 +71,7 @@ for item in data["items"]:
     assert (w, h) == (1080, 1920), (w, h)
     assert 5.4 <= dur <= 7.0, dur
     assert item["title"].endswith("#shorts") and len(item["title"]) <= 100
-    assert "Full story (unlisted): https://youtu.be/long" in item["description"]
+    assert "Watch the full story: https://youtu.be/long" in item["description"]
     assert "shorts" in item["tags"]
 assert os.path.exists(os.path.join(ep.dir, "shorts.json"))
 assert {i["slot"] for i in data["items"]} == {1, 2, 3, 4}
