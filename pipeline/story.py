@@ -248,6 +248,7 @@ def write(c, words="2600-2900"):
         longer = gem.text(EXPAND.format(facts=facts, story=final, words=words), temperature=0.85, max_tokens=30000)
         if len((longer or "").split()) > len(final.split()):
             final = longer
+    final = check(final, facts)                 # the fact check may cut: the length is judged on what it leaves
     if len(final.split()) < floor * 0.8:
         # ep009 went out at 1005 words (7 minutes): a story this short is not made; the step is tried again later
         # (usually Gemini was not answering and a backup wrote it): wait two hours and write it again, without using
@@ -255,7 +256,7 @@ def write(c, words="2600-2900"):
         import time
         print(f"story: {len(final.split())} words, far short of {floor}; written again in two hours", flush=True)
         raise gem.QuotaWait(time.time() + 2 * 3600, "story writer (full length)")
-    return draft, notes, check(final, facts)
+    return draft, notes, final
 
 
 def check(story, facts="{}"):
