@@ -162,6 +162,9 @@ No text, letters, signs, screens with writing or logos anywhere. The painter tur
 document, letter, note, ledger, map, newspaper, ticket, label, gravestone or sign is never readable: show it closed,
 folded, face-down, in a hand seen from behind, sealed in an envelope, or too far away to read, and say "blank" or
 "unreadable" for any visible paper. Better still, show the people, the place or the moment instead of the paper.
+The painter also letters what usually carries writing, so never mention a name tag, badge, patch or emblem on clothes
+(clothes are plain), a poster, notice, calendar, framed picture or chart on a wall (walls are bare), a book cover or
+spine, a clock face, or a shop or street sign.
 No steam, smoke, vapour or mist rising from cups, food, candles, lamps, chimneys or breath (the engine adds those).
 Everything belongs to the story's real era and place: clothes, buildings, ships, lamps, vehicles.
 "weather": clear|cloudy|overcast|fog|drizzle|rain|downpour|storm|snow|blizzard

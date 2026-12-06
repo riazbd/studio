@@ -43,6 +43,41 @@ def log(*a):
     print("vision", *a, flush=True)
 
 
+REPAINT = """A painter turned the picture description below into paintings, and every painting was rejected for these
+faults:
+{faults}
+
+DESCRIPTION:
+{image}
+
+Rewrite the description so the painter cannot make those faults again. The painter letters anything that usually
+carries writing, so remove such things or make them plain: clothes are plain and unmarked (no name tag, badge, patch or
+logo), walls are bare or carry only unframed texture (no poster, map, notice, calendar or framed picture), papers and
+books are closed or face down or left out, no signs, labels, screens or clocks with numbers. For broken anatomy, hide
+the hands or show the person from further away. Keep the scene's people, place, moment, light and mood; keep every
+named character and their look. Answer with the new description only, one paragraph."""
+
+PLAIN = (" Everything in the picture is plain and unmarked: plain clothes with no name tag, badge or patch, bare walls "
+         "with no poster, map or notice, papers and books closed or face down, no signs or labels anywhere.")
+
+
+def rewrite(image, faults):
+    """A rejected scene's description, rewritten so its faults cannot come back (the painter, given the same words,
+    paints the same name tag again). Without the rewriter, or with a rewrite that lost the scene, a plain clause is
+    added to the old words instead."""
+    faults = [str(f) for f in faults if f]
+    try:
+        new = gem.text(REPAINT.format(faults="\n".join(f"- {f}" for f in faults) or "- (none named)", image=image),
+                       temperature=0.4, max_tokens=2000)
+        new = " ".join(str(new or "").split())
+        if len(new.split()) >= max(12, len(image.split()) // 3):
+            return new
+        log("rewrite refused (it lost the scene):", new[:120])
+    except Exception as e:
+        log("rewrite unavailable:", str(e)[:160])
+    return image.rstrip() + PLAIN
+
+
 def _norm_boxes(d):
     for r in (d or {}).get("regions", []) or []:
         b = r.get("box")

@@ -168,6 +168,17 @@ def step_vision(ep, args):
         ep.save_json("judged.json", judged)
         if stop:
             raise stop
+    # a rejected scene is repainted from new words: the same words bring back the same name tag (ep013, 3 rounds)
+    rewritten = False
+    for s in plan["scenes"]:
+        name = f"scene_{s['id']:03d}"
+        if name in redo and judged.get(name, {}).get("verdict"):
+            faults = sorted({f for c in judged[name]["verdict"] or [] for f in (c.get("faults") or [])})
+            s["image"] = vision.rewrite(s["image"], faults)
+            log(name, "new description:", s["image"][:160])
+            rewritten = True
+    if rewritten:
+        ep.save_json("plan.json", plan)
     flagged = [n for n, v in judged.items() if v.get("final") and not v.get("clean")]
     return {"redo": redo, "flagged": flagged}
 
