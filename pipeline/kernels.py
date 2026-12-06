@@ -66,8 +66,9 @@ from diffusers.quantizers import PipelineQuantizationConfig
 from pipeline.runner import run, log
 from pipeline.config import IMAGE_MODEL
 STYLE = ("Hand-painted 2D anime film still, watercolor and gouache textures, soft painterly lighting, rich but gentle colors, "
-         "cinematic composition, detailed background, no text.")
-SEEDS = {0: (1, 2), 1: (11, 12), 2: (21, 22)}
+         "cinematic composition, detailed background, no text, no lettering, no writing on any paper or sign, "
+         "no steam, no smoke.")
+SEEDS = {0: (1, 2, 3, 4), 1: (11, 12, 13, 14), 2: (21, 22, 23, 24)}    # four candidates a round: fewer flawed scenes
 
 def qload():
     qc = PipelineQuantizationConfig(quant_backend="bitsandbytes_4bit",

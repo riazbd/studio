@@ -88,7 +88,8 @@ def step_write(ep, args):
     c = ep.load_json("concept.json")
     if not c:
         watched = _stats(hist)
-        c = story.concept([f"{h['title']}: {h['logline']}{_seen(h, watched)}" for h in hist][-40:])
+        c = story.concept([f"{h['topic'] + ' | ' if h.get('topic') else ''}{h['title']}: {h['logline']}{_seen(h, watched)}"
+                           for h in hist][-60:])
         ep.save_json("concept.json", c)
     log("concept:", c.get("title"), "|", c.get("logline"))
     if not os.path.exists(ep.path("story.txt")):
@@ -103,13 +104,14 @@ def step_write(ep, args):
         ep.save_json("plan.json", plan)
     meta = ep.load_json("meta.json")
     if not meta:
-        meta = story.package(plan["title"], final, len(plan["scenes"]))
+        meta = story.package(plan["title"], final, len(plan["scenes"]), sources=c.get("sources", []))
         ep.save_json("meta.json", meta)
     if "chapters" not in meta:
         meta["chapters"] = story.chapters(plan)
         ep.save_json("meta.json", meta)
     if not any(h.get("ep") == ep.name for h in hist):
-        hist.append({"ep": ep.name, "title": plan["title"], "logline": c.get("logline", "")})
+        hist.append({"ep": ep.name, "title": plan["title"], "logline": c.get("logline", ""),
+                     "topic": (c.get("topic") or {}).get("name", "")})
         drive.put_json(ep.series, "log.json", hist)
     words = len(final.split())
     return {"title": plan["title"], "logline": c.get("logline", ""), "words": words, "scenes": len(plan["scenes"])}

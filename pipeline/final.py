@@ -202,6 +202,9 @@ def describe(meta, chapters, playlist_url, sub_url, credits, tags_line):
         parts.append("\n".join(nav))
     if chapters:
         parts.append("Chapters\n" + "\n".join(chapters))
+    src = [f"- {x['title']}: {x['url']}" for x in meta.get("sources") or [] if x.get("url")]
+    if src:
+        parts.append("Sources\n" + "\n".join(src))
     parts.append(CHANNEL_LINE + "\n" + credits)
     parts.append(tags_line)
     return "\n\n".join(p for p in parts if p)
@@ -217,7 +220,7 @@ def youtube_title(plan, meta):
     t = " ".join(str(meta.get("youtube_title") or "").split())
     if t and plan["title"].lower() in t.lower() and len(t) <= 100:
         return t
-    t = f"{plan['title']} | A Dark Psychological Story"
+    t = f"{plan['title']} | " + ("A True Mystery" if meta.get("sources") else "A Dark Psychological Story")
     return t if len(t) <= 100 else plan["title"]
 
 

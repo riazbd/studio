@@ -32,4 +32,13 @@ exec(s[:s.index("CODE_ZIP")], ns)
 assert ns["ARGS"] == args, ns["ARGS"]
 print("PASS settings with True/False/None reach the kernel")
 
+# 4. every round paints four candidates per scene, all different, and the style forbids lettering and steam
+img = kernels.script("images", "ep014", {})
+ns = {}
+exec(img[img.index("STYLE = "):img.index("def qload")], ns)
+assert all(len(v) == 4 for v in ns["SEEDS"].values()), ns["SEEDS"]
+assert len({x for v in ns["SEEDS"].values() for x in v}) == 12
+assert "no lettering" in ns["STYLE"] and "no steam" in ns["STYLE"], ns["STYLE"]
+print("PASS four candidates a round; the style forbids lettering and steam")
+
 print("\nALL KERNEL TESTS PASSED")

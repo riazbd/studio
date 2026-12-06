@@ -1,94 +1,96 @@
-"""The writers' room. Every episode is a new, standalone story for adults: dark, psychological, philosophical, and
-built to be listened to from the first line to the last (a hook, a question that pulls, reveals that keep coming, an
-ending that changes what came before). Steps: concept (six pitches, the strongest chosen, outlined, cast) -> draft ->
-a retention editor's notes -> rewrite -> scene plan -> YouTube packaging."""
+"""The writers' room for TRUE mysteries. Every episode is a real, documented mystery at least 50 years old, researched
+before a word is written (research.py: topic chosen by audience demand, Wikipedia sources, a fact sheet). Then:
+outline from the facts -> two drafts told by a storyteller -> the stronger kept -> a retention editor's notes ->
+rewrite -> a fact check against the sources -> scene plan -> YouTube packaging with the sources listed."""
 import json
 import re
 
-from . import gem
+from . import gem, research
 
-RULES = """THE CHANNEL: illustrated, narrated stories for adults. Beautiful, calm, hand-painted pictures; underneath them, a
-story that is dark, psychological and true: depression, burnout, grief, guilt, heartbreak, loneliness, a secret, a choice
-that cannot be undone, the question of what a life is for. The contrast between the gentle pictures and the heavy story
-is the signature.
+RULES = """THE CHANNEL: The Hollow Hour tells TRUE mysteries to adults: real, documented events, told by a storyteller
+over beautiful hand-painted pictures. The calm pictures and the unsettling true story underneath are the signature.
 
-WHAT MAKES OUR STORIES WORK (non-negotiable):
-- A HOOK in the first two sentences: a concrete, strange, specific situation that raises a question the listener needs
-  answered. Start inside the moment, never with weather, scenery or backstory.
-- ONE CENTRAL QUESTION (a mystery, a secret, a dread, a decision) that pulls through the whole story and is answered only
-  at the end. Plant it in the first 30 seconds.
-- Something NEW every 60-90 seconds of listening: a reveal, a reversal, a discovery, a memory that changes the meaning of
-  what we saw, a decision with a cost. Never two paragraphs in a row of mood without movement.
-- A real person with a want, a wound and a contradiction; other people who want things too. Some dialogue (short,
-  sharp, revealing). Stakes we can feel.
-- A midpoint turn that changes what the story is about, a lowest point, and a final reveal or choice that is surprising
-  yet inevitable and re-colours the whole story. The last line lands like a blow and stays.
-- Psychological truth: how a mind actually lies to itself, avoids, bargains, remembers wrongly. Philosophy shown through
-  choices, never lectured.
-- Plain, precise, spoken English with rhythm. Concrete nouns, strong verbs. Vary sentence length. Written for the ear.
-- REAL, not "written": it must feel like it truly happened to real people. Every date, age, span of years, distance,
-  number and name agrees everywhere in the story. Every action is physically possible and happens in a sensible order.
-  People talk like people (short lines, contractions, half-sentences, what they leave unsaid), never in speeches.
-  Jargon only where a real person in that job would use it, and always clear from context. Feelings are shown by
-  small, specific, true behaviour, not named.
-- EASY TO FOLLOW BY EAR, heard once: one clear line of events; few people (2-4 who matter), each re-anchored by name and
-  role when they return; a flashback says plainly when it happens ("Thirty years earlier, ..."). Never make the
-  listener do arithmetic or hold three mysteries at once.
+THE STORYTELLER (this is what makes people stay):
+- You are one person telling a friend a true story late at night, and you cannot believe it either. Spoken, warm,
+  direct, curious. You may speak to the listener ("Picture this.", "Now, remember that name.", "Here's what nobody
+  could explain."), but sparingly and never as a gimmick. You react like a human ("And this is where it stops making
+  sense.") at the moments that earn it, not every paragraph.
+- COLD OPEN: begin inside the strangest documented moment of the whole case, vividly, in the first two sentences. Then
+  pull back ("To understand how a ship ends up sailing itself, we have to go back eleven months.").
+- Make us CARE before anything goes wrong: who these people were, what they wanted, one small human detail each (only
+  details the sources give).
+- OPEN LOOPS: raise a question, and pay it off later. End many paragraphs with a pull ("But that wasn't the strangest
+  thing they found on board."). Something new every 60-90 seconds: a discovery, a contradiction, a witness, a clue.
+- The THEORIES come near the end, one by one, each with what supports it and what breaks it, strongest last. Then what
+  we know, what we never will, and one last true detail that lingers. No moral, no lecture.
+- FEELING: let the listener feel the cold, the fear, the grief of the families. Show it through what people did and
+  said, not adjectives.
+- THE EAR: plain spoken English. Mix short punches with longer flowing sentences. Contractions. One clear thread of
+  events. Few names, each re-anchored when it returns ("Benjamin, the captain,"). Numbers only when they matter, said
+  the way people say them ("almost two hundred miles", not "193.4 miles"); never a pile of dates.
 
-NEVER: a slow, atmospheric opening; vague melancholy; weather as filler; stacked adjectives; "a heavy silence", "the
-weight of", "tea going cold", "rain against the window" and other worn images; therapy-speak; a moral or explanation at
-the end; a dream reveal; anything preachy. No famous names, brands, or characters from existing films or studios.
-SAFETY (YouTube policy): no description or depiction of suicide or self-harm methods, no gore or graphic violence, no
-sexual content. Darkness lives in thought, memory, secrets and choices.
-Narration: third person, past tense, one storyteller."""
+TRUTH (a true-story channel dies on one invented fact):
+- Use ONLY the fact sheet. Never invent a name, date, number, place, object, or event.
+- Quotes: only the documented quotes, said by the person the sources name. No invented dialogue presented as real.
+- You may set a scene with what the records show and with plain, honest framing ("We don't know what she said. We
+  know she walked out at a quarter past ten and never came back."). Theories are always called theories.
+- Where the sources disagree or are unsure, say so; that uncertainty is part of the mystery.
 
-CONCEPT = RULES + """
+NEVER: an inventory of objects and materials; stacked adjectives; purple prose; "little did they know"; "a chill ran
+down"; worn phrases; a lecture; gore or graphic injury (deaths are told with dignity); any description of suicide or
+self-harm methods; sexual content.
+Narration: past tense for the events, present tense only for the storyteller talking to us."""
 
-PAST EPISODES (do not repeat their premise, twist, setting or names):
-{history}
-Where numbers follow an episode (views; how much of the film viewers watched on average), they are this audience's
-verdict: lean toward the kind of hook, wound and twist that kept them watching longest and away from what lost them,
-without ever copying a past story.
+OUTLINE = RULES + """
 
-1. Pitch SIX very different stories (different wounds, settings, eras, ages, twists). For each: a one-line logline that
-   would make a stranger click, the central question, the final reveal.
-2. Choose the one that would keep the most listeners to the very end and say why in one sentence.
-3. Outline it as 12-16 beats. Each beat: what happens, what new thing the listener learns, and the question that pulls
-   them into the next beat. Beat 1 is the hook.
-4. The cast: every person who appears on screen, with a FIXED look for the illustrator (age, build, face, hair colour and
-   cut, usual clothes and their colours) so they can be painted identically in every picture.
-5. The world: one invented place (any country, any era that fits) with its landscape, buildings and climate.
+THE CASE (fact sheet, from the sources):
+{facts}
+
+Plan the episode from these facts only.
+1. The cold open: which documented moment, and why it hooks.
+2. 12-16 beats in telling order. Each beat: what happens (facts only), what new thing the listener learns, and the
+   question that pulls them into the next beat.
+3. The cast: every person who will appear in pictures, with a FIXED look for the illustrator (age then, build, face,
+   hair colour and cut, the clothes of the era and their colours), from the sources where they say, else era-appropriate.
+4. The world: the place(s) and era, how they looked, and the climate.
 JSON:
-{{"pitches": [{{"logline": "...", "question": "...", "reveal": "..."}}], "chosen": n, "why": "...",
- "title": "a title that makes people click, under 60 characters, no clickbait lies",
- "logline": "...", "question": "...", "reveal": "...",
+{{"title": "a title that makes people click, under 60 characters, true to the case, no clickbait lies",
+ "logline": "...", "question": "the question that pulls through the whole film", "reveal": "how it ends: what is known
+ and what is not",
  "beats": [{{"what": "...", "learn": "...", "pull": "..."}}],
  "cast": [{{"name": "...", "role": "...", "look": "one precise visual sentence"}}],
  "world": {{"place": "...", "era": "...", "look": "...", "climate": "temperate|tropical_monsoon|tropical_wet|mediterranean|arid|subarctic_polar|highland"}}}}"""
 
 DRAFT = RULES + """
 
-THE STORY TO WRITE:
+THE CASE (fact sheet, your only source of facts):
+{facts}
+
+THE PLAN:
 {concept}
 
-Write the full narration: {words} words, following the beats. Short paragraphs (1-4 sentences). Output only the
+Tell the story as the storyteller: {words} words, following the plan. Short paragraphs (1-4 sentences). Output only the
 narration, with the title on the first line."""
 
-EDITOR = """You are the toughest story editor on a narrated-fiction YouTube channel. You judge with two numbers: how many listeners
-are still there at the end, and whether the ending hits them in the chest. Here is a draft.
+EDITOR = """You are the toughest editor on a true-mystery YouTube channel. You judge by how many listeners are still there at
+the end, and whether it sounds like a real person telling a story (not an essay, not a novel, not a robot). Here is a
+draft.
 
 {draft}
 
-Mark every place where a listener would drift or click away, and say exactly why (no movement, repetition, vagueness,
-cliche, telling instead of showing, a reveal coming too late or too early, a line that sounds written rather than spoken,
-a slow opening, a soft ending). Check: does the first sentence hook? Is the central question planted in 30 seconds? Is
-there something new every 60-90 seconds? Is the ending surprising yet inevitable? Quote the lines. Then give the 10 most
-important fixes, most important first."""
+Mark every place where a listener would drift or click away, and say exactly why: no movement, repetition, a list of
+facts with no story in it, a dead paragraph, a line that sounds written rather than spoken, a reveal too early or too
+late, a weak cold open, theories dumped in one block, a flat ending, a sentence too knotted for the ear. Check: does the
+first sentence hook? Is the question planted in 30 seconds? Is there something new every 60-90 seconds? Do we care about
+the people before things go wrong? Quote the lines. Then give the 10 most important fixes, most important first."""
 
 REWRITE = RULES + """
 
-Rewrite this story, applying every fix the editor asked for. Keep what is strong; cut what is slack; sharpen the hook,
-the reveals and the last line. {words} words, short paragraphs, title on the first line, narration only.
+THE CASE (fact sheet, your only source of facts):
+{facts}
+
+Rewrite this story, applying every fix the editor asked for. Keep what is strong; cut what is slack; sharpen the cold
+open, the pulls and the last line. {words} words, short paragraphs, title on the first line, narration only.
 
 STORY:
 {draft}
@@ -96,25 +98,28 @@ STORY:
 EDITOR'S NOTES:
 {notes}"""
 
-CHECK = """You are the continuity and realism editor for a narrated story that will be read aloud to a large audience. A single
-slip (an age that does not add up, a year that changes, an impossible action, a line no real person would say) breaks
-the spell for thousands of listeners.
+CHECK = """You are the fact-checker for a TRUE-story film that thousands will hear. One invented fact breaks the channel's
+trust.
+
+THE FACT SHEET (built from the sources):
+{facts}
 
 STORY:
 {story}
 
-Fix, in place, with the smallest changes that work:
-1. every contradiction: dates, ages, years ago, durations, numbers, distances, names, places, who knows what and when;
-2. anything physically impossible or implausible (timing, how objects and bodies and machines really behave);
-3. dialogue no real person would say aloud;
-4. jargon a listener cannot follow, and sentences too knotted to understand when heard once.
-Keep the plot, the reveals, the ending, the voice and the length. Output only the corrected story, title on the first
-line, nothing else."""
+Go through the story claim by claim. Fix, in place, with the smallest change that keeps the telling alive:
+1. any name, date, number, place, object or event the fact sheet does not support (cut it, or soften it into what the
+   sources actually say);
+2. any quote not in the fact sheet's quotes, or given to the wrong person (cut it or turn it into reported speech
+   framed as unknown);
+3. any theory told as if it were fact;
+4. contradictions inside the story; sentences too knotted to follow when heard once.
+Keep the structure, the cold open, the voice and the length. Output only the corrected story, title on the first line."""
 
-PICK = """You choose which of two drafts of the same story goes to production on a narrated-fiction YouTube channel. Judge as a
+PICK = """You choose which of two drafts of the same TRUE story goes to production on a narrated YouTube channel. Judge as a
 listener hearing it read aloud: which one would you NOT stop listening to? Weigh, in order: the first 30 seconds (does a
-question grab you?), how often something new is revealed, whether the characters feel like real people, the ending's
-payoff, and freshness of the prose (no clichés). Ignore length.
+question grab you?), how often something new is revealed, whether it sounds like a real person telling it, whether you
+care about the people, and the ending's payoff. Ignore length.
 
 DRAFT A:
 {a}
@@ -126,10 +131,12 @@ Answer JSON only: {{"better": "A" or "B", "why": "one sentence"}}"""
 
 EXPAND = RULES + """
 
+THE CASE (fact sheet, your only source of facts):
+{facts}
+
 The story below is too short for the channel's 20-minute narration. Expand it to {words} words without changing the
-plot, the beats or the ending. Keep every strong line and deepen the scenes that already exist: let a key moment
-breathe, add the character's physical actions, concrete detail of the place, short dialogue, and the thoughts behind a
-choice. Do not pad with weather, mood or repetition, and do not add new turns. Title on the first line, narration only.
+plan or the ending. Deepen what is already there with documented detail from the fact sheet: the people, the place,
+the moments, the evidence, the theories. No padding, no invented facts. Title on the first line, narration only.
 
 STORY:
 {story}"""
@@ -151,7 +158,12 @@ doing (at rest). Copy each person's FIXED look from the cast every time they app
 establishing views, medium shots, close details of hands and objects, empty places. People never walk, run, jump or
 gesture mid-motion (a still picture cannot move): they sit, stand, lie, lean, look, hold. Never paint rain, falling snow,
 lightning, fog particles or anything falling; describe only the sky and the surfaces (wet road, snow lying on roofs).
-No text, letters, signs, screens with writing or logos anywhere.
+No text, letters, signs, screens with writing or logos anywhere. The painter turns any writing into garbled marks, so a
+document, letter, note, ledger, map, newspaper, ticket, label, gravestone or sign is never readable: show it closed,
+folded, face-down, in a hand seen from behind, sealed in an envelope, or too far away to read, and say "blank" or
+"unreadable" for any visible paper. Better still, show the people, the place or the moment instead of the paper.
+No steam, smoke, vapour or mist rising from cups, food, candles, lamps, chimneys or breath (the engine adds those).
+Everything belongs to the story's real era and place: clothes, buildings, ships, lamps, vehicles.
 "weather": clear|cloudy|overcast|fog|drizzle|rain|downpour|storm|snow|blizzard
 "time": pre_dawn|blue_hour|sunrise|golden_hour|morning|midday|afternoon|sunset|dusk|evening|night|late_night
 "season": a season that fits the world's climate and the story.
@@ -162,20 +174,21 @@ never whispering, never breathy, never slow.
 SCENES:
 {scenes}"""
 
-PACKAGE = """You package a narrated dark psychological story for YouTube, for the channel The Hollow Hour. Story title
+PACKAGE = """You package a narrated TRUE mystery for YouTube, for the channel The Hollow Hour. Story title
 (fixed): {title}
 
 STORY:
 {story}
 
 What makes people click and stay: a title and a thumbnail that open a question the viewer needs answered, honest to the
-story (no lies, never the reveal), and a description whose first two lines (all that shows before "more") hook as hard
+true story (no lies, never the ending), and a description whose first two lines (all that shows before "more") hook as hard
 as the story's opening and say what it is in the words people search for.
-JSON: {{"youtube_title": "the story title, then ' | ' and what it is in searchable words, e.g. 'The Last Train | A Dark
-Psychological Mystery'; under 70 characters", "description": "two gripping lines that raise the story's question without
-spoiling it, then a blank line, then one sentence: 'A narrated <kind> story for adults about <themes>.'", "tags": ["15-20
-tags people really search, from broad (dark stories, mystery story, narrated story) to specific (the setting, the themes,
-the kind of twist)"], "hashtags": ["three hashtags, the first the story's kind, e.g. #psychologicalthriller"],
+JSON: {{"youtube_title": "the story title, then ' | ' and what it is in searchable words, e.g. 'The Ship That Sailed
+Itself | A True Mystery'; under 70 characters", "description": "two gripping lines that raise the case's question without
+spoiling it, then a blank line, then one sentence: 'The true story of <the case in the words people search>, told as a
+narrated, illustrated mystery.'", "tags": ["15-20 tags people really search, from broad (true mystery, unsolved
+mystery, true story) to specific (the case's name and other names it goes by, the place, the year, the people)"],
+"hashtags": ["three hashtags, the first the case's kind, e.g. #unsolvedmystery"],
 "thumbnail_text": "2-4 plain words, not the title, with a hint that something is wrong, that make a stranger need to
 know, e.g. HE KEPT THE BOX, NOBODY CAME BACK, SHE NEVER LEFT", "thumbnail_scene": n (the id of the scene, from 1 to {n},
 whose picture would stop a scrolling thumb: one person's face close and full of feeling, a strong mood; not a wide empty
@@ -191,16 +204,30 @@ want to reach that chapter, and never gives away the twist or the ending.
 JSON: {{"chapters": [{{"scene": 1, "title": "..."}}]}}"""
 
 
+def _facts(c):
+    return json.dumps(c.get("facts") or {}, ensure_ascii=False)
+
+
 def concept(history):
-    h = "\n".join(f"- {x}" for x in history) or "(none yet: this is the first)"
-    c = gem.text(CONCEPT.format(history=h), temperature=1.0, max_tokens=20000, json_mode=True)
+    """Research first (a documented mystery 50+ years old, chosen by audience demand, its sources read into a fact
+    sheet), then the episode's plan drawn from those facts only."""
+    topic = research.pick_topic(history)
+    print(f"story: case chosen: {topic.get('name')} ({topic.get('year')}), top video {topic['demand']['top_views']:,} views", flush=True)
+    sheet = research.fact_sheet(research.dossier(topic))
+    c = gem.text(OUTLINE.format(facts=json.dumps(sheet, ensure_ascii=False)), temperature=0.8, max_tokens=20000,
+                 json_mode=True)
+    if not isinstance(c, dict) or not c.get("beats"):
+        raise RuntimeError("the outline came back without beats")
+    c.update(facts=sheet, sources=sheet.get("sources", []), topic=sheet.get("topic") or topic)
     return c
 
 
 def write(c, words="2600-2900"):
     brief = json.dumps({k: c.get(k) for k in ("title", "logline", "question", "reveal", "beats", "cast", "world")}, ensure_ascii=False)
     # two independent drafts; a cold reader keeps the one a listener would not stop
-    drafts = [gem.text(DRAFT.format(concept=brief, words=words), temperature=0.95, max_tokens=30000) for _ in range(2)]
+    facts = _facts(c)
+    drafts = [gem.text(DRAFT.format(facts=facts, concept=brief, words=words), temperature=0.95, max_tokens=30000)
+              for _ in range(2)]
     try:
         v = gem.text(PICK.format(a=drafts[0], b=drafts[1]), temperature=0.2, max_tokens=4000, json_mode=True)
         k = 1 if str((v or {}).get("better", "A")).strip().upper().startswith("B") else 0
@@ -211,14 +238,14 @@ def write(c, words="2600-2900"):
         print("story: the pick failed, draft A kept:", str(e)[:150], flush=True); k = 0
     draft = drafts[k]
     notes =gem.text(EDITOR.format(draft=draft), temperature=0.4, max_tokens=8000)
-    final = gem.text(REWRITE.format(draft=draft, notes=notes, words=words), temperature=0.8, max_tokens=30000)
+    final = gem.text(REWRITE.format(facts=facts, draft=draft, notes=notes, words=words), temperature=0.8, max_tokens=30000)
     m = re.match(r"\d+", words)
     floor = int(int(m.group(0)) * 0.9) if m else 2300
     for _ in range(2):                      # a backup model can answer short: up to two expansions, the longest kept
         if len(final.split()) >= floor:
             break
         print(f"story: {len(final.split())} words is short of {floor}; expanding", flush=True)
-        longer = gem.text(EXPAND.format(story=final, words=words), temperature=0.85, max_tokens=30000)
+        longer = gem.text(EXPAND.format(facts=facts, story=final, words=words), temperature=0.85, max_tokens=30000)
         if len((longer or "").split()) > len(final.split()):
             final = longer
     if len(final.split()) < floor * 0.8:
@@ -228,21 +255,17 @@ def write(c, words="2600-2900"):
         import time
         print(f"story: {len(final.split())} words, far short of {floor}; written again in two hours", flush=True)
         raise gem.QuotaWait(time.time() + 2 * 3600, "story writer (full length)")
-    return draft, notes, check(final)
+    return draft, notes, check(final, facts)
 
 
-def check(story):
-    """A last read for continuity and realism; the story is kept as it was if the answer is not a whole story."""
-    try:
-        fixed = gem.text(CHECK.format(story=story), temperature=0.3, max_tokens=30000)
-    except (gem.QuotaWait, gem.StepTimeout):
-        raise
-    except Exception as e:
-        print("story: the continuity check failed, kept as written:", str(e)[:150], flush=True)
-        return story
+def check(story, facts="{}"):
+    """The fact check against the sources' fact sheet: an unsupported claim is cut or softened. A failed check is not
+    waved through (a true-story channel cannot ship an unchecked story): the step stops and is tried again. An answer
+    that is not a whole story keeps the story as written."""
+    fixed = gem.text(CHECK.format(facts=facts, story=story), temperature=0.2, max_tokens=30000)
     n0, n1 = len(story.split()), len((fixed or "").split())
-    if not fixed or n1 < n0 * 0.9 or n1 > n0 * 1.15:
-        print(f"story: the continuity check returned {n1} words for {n0}; kept as written", flush=True)
+    if not fixed or n1 < n0 * 0.85 or n1 > n0 * 1.15:
+        print(f"story: the fact check returned {n1} words for {n0}; kept as written", flush=True)
         return story
     return fixed.strip()
 
@@ -323,8 +346,11 @@ def plan(c, story):
             "world": c.get("world", {}), "scenes": out}
 
 
-def package(title, story, n):
-    return gem.text(PACKAGE.format(title=title, story=story, n=n), temperature=0.7, max_tokens=4000, json_mode=True)
+def package(title, story, n, sources=()):
+    meta = gem.text(PACKAGE.format(title=title, story=story, n=n), temperature=0.7, max_tokens=4000, json_mode=True)
+    if isinstance(meta, dict) and sources:
+        meta["sources"] = list(sources)
+    return meta
 
 
 def chapters(plan):

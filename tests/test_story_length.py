@@ -17,7 +17,7 @@ def words(n):
 
 
 def short_then_expand(prompt, **kw):
-    if "continuity and realism editor" in prompt:
+    if "fact-checker" in prompt:
         calls.append("check")
         return words(2601)
     if "choose which of two drafts" in prompt:
@@ -26,7 +26,7 @@ def short_then_expand(prompt, **kw):
     if "Expand it" in prompt:
         calls.append("expand")
         return words(2600)
-    if "toughest story editor" in prompt:
+    if "toughest editor" in prompt:
         calls.append("notes")
         return "notes"
     if "Rewrite this story" in prompt:
@@ -60,7 +60,7 @@ print("PASS a long enough story is left alone")
 
 
 def check_shrinks(prompt, **kw):
-    if "continuity and realism editor" in prompt:
+    if "fact-checker" in prompt:
         return words(900)                     # a summary, not the story: must be refused
     if "choose which of two drafts" in prompt:
         return {"better": "A"}
