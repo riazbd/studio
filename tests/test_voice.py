@@ -61,4 +61,22 @@ print("PASS slow takes are sped up at most x1.10")
 p = voice.pad_passage(tone(1.0))
 assert abs(silent(p)[1] - voice.PASSAGE_PAUSE / 2) < 0.02 and abs(silent(p)[0] - voice.PASSAGE_PAUSE / 2) < 0.02
 print("PASS each passage carries half a paragraph pause at each end")
+# Gemini's narrator hears the direction, with the words to say marked off as the transcript (it used to get none)
+from pipeline import gem
+sent = {}
+
+
+def fake_call(model, body, timeout=None):
+    sent["body"] = body
+    import base64
+    return [{"inlineData": {"data": base64.b64encode(np.zeros(2400, "<i2").tobytes()).decode()}}]
+
+
+gem._call = fake_call
+gem.tts("The ship was empty.", direction="Tell it like a storyteller.", engine="gemini")
+said = sent["body"]["contents"][0]["parts"][0]["text"]
+assert "Tell it like a storyteller." in said and said.rstrip().endswith("TRANSCRIPT\nThe ship was empty."), said
+gem.tts("The ship was empty.", engine="gemini")
+assert sent["body"]["contents"][0]["parts"][0]["text"] == "The ship was empty."
+print("PASS the narrator hears the direction; the words to say are marked as the transcript")
 print("ALL VOICE TESTS PASSED")

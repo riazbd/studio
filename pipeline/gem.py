@@ -419,11 +419,15 @@ def _kokoro():
 
 
 def tts(text, direction=None, voice=None, engine="kokoro"):
-    """-> mono float32 at 24 kHz. engine "gemini": Gemini's narrator reads the passage as plain text (no direction is
-    sent, so there is nothing it could read aloud); "kokoro": the local narrator, no key, no quota."""
+    """-> mono float32 at 24 kHz. engine "gemini": Gemini's narrator, given the direction (if any) as director's notes;
+    "kokoro": the local narrator, no key, no quota (it takes no direction)."""
     import numpy as np
     if engine == "gemini":
-        body = {"contents": [{"parts": [{"text": text}]}],
+        # the direction goes in as director's notes with the words marked off as the transcript, the layout Gemini's
+        # narrator is prompted with; any of it read aloud is caught by the listen-back check (voice_check) and cut or
+        # said again. Without a direction it reads flat, which the owner heard as robotic (7 Dec 2026).
+        said = f"### DIRECTOR'S NOTES\n{direction}\n\n#### TRANSCRIPT\n{text}" if direction else text
+        body = {"contents": [{"parts": [{"text": said}]}],
                 "generationConfig": {"responseModalities": ["AUDIO"],
                                      "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice or TTS_VOICE}}}}}
         parts = _call(TTS_MODEL, body, timeout=400)
