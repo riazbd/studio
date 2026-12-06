@@ -3,7 +3,8 @@ phase 1): what we see is always the painter's own pixels.
   - a card is the painting times a RevealLayer matte that passed the fidelity gate (the reveal step keeps those only);
   - the plate is the painting, with the holes behind the cards filled by RevealLayer's backplate, colour-matched to
     the ring round each hole, so a card moving aside shows a believable background, never a black hole or a smear;
-  - nearer things (standing lower in the frame) move more: factor 0.5 + 0.5 * (base_y / H)^2, the plate 0.5.
+  - nearer things (standing lower in the frame) move more: factor 0.5 + 0.5 * (base_y / H)^2, the plate 0.5, but a
+    card never slides more than MAX_GAP against the plate anywhere on its outline.
 The reveal step saves, per scene: <name>_meta.json (the crop RevealLayer worked in, the painting's size, the kept layer
 numbers), <name>_bp.png (backplate, crop space) and <name>_a<k>.png (each kept matte, crop space)."""
 import json
@@ -15,7 +16,10 @@ import numpy as np
 PLATE_FACTOR = 0.5
 PUSH = 0.05          # push-in over a shot for a layer of factor 1.0 (the plate gets half)
 DRIFT = 0.03         # sideways drift over a shot, as a share of the frame width, for factor 1.0
-HOLE_DILATE = 9      # px at RevealLayer's resolution: the hole reaches past the matte's soft edge
+HOLE_DILATE = 3      # px at RevealLayer's resolution: the hole reaches just past the (refined) matte's edge; beyond it
+                     # the painter's own background stays (a wider hole showed the fill's smudges by a girl's feet)
+MAX_GAP = 10         # px on a 1920-wide frame: the most a card ever slides against the plate, so only a strip the
+                     # fill can be trusted with is ever uncovered (20 px showed the fill's breaks, ep008 test 15)
 RING = 31            # px at RevealLayer's resolution: the ring whose colours the fill matches
 
 
@@ -41,25 +45,51 @@ def _odd(x):
 
 
 def fill_plate(I, B, hole, ring=RING):
-    """I, B: HxWx3 uint8 (painting, backplate); hole: HxW 0/1. Each hole gets the backplate with its colours matched
-    (per channel mean and spread) to the painting's ring round that hole, blended in with a soft edge."""
+    """I, B: HxWx3 uint8 (painting, backplate); hole: HxW 0/1. The hole gets the backplate's own detail, shifted in
+    tone by the painting-minus-backplate difference carried in smoothly from the hole's edge (a seamless, Poisson-like
+    blend): where the hole meets the painting the two agree, so no paler patch or seam shows as a card moves aside.
+    ring is kept for the callers; the difference is read right at the edge."""
     If, Bf = I.astype(np.float32), B.astype(np.float32)
-    out = If.copy()
-    n, lab = cv2.connectedComponents(hole.astype(np.uint8))
-    for c in range(1, n):
-        h = (lab == c).astype(np.uint8)
-        rg = (cv2.dilate(h, np.ones((ring, ring), np.uint8)) - h).astype(bool)
-        if rg.sum() < 20:
-            continue
-        fb = Bf.copy()
-        for ch in range(3):
-            mi, si = If[..., ch][rg].mean(), If[..., ch][rg].std() + 1
-            mb, sb = Bf[..., ch][rg].mean(), Bf[..., ch][rg].std() + 1
-            fb[..., ch] = (Bf[..., ch] - mb) * np.clip(si / sb, 0.7, 1.4) + mi
-        soft = cv2.GaussianBlur(h.astype(np.float32), (0, 0), 2)[..., None]
-        soft[h.astype(bool)] = 1.0
-        out = out * (1 - soft) + fb * soft
-    return np.clip(out, 0, 255).astype(np.uint8)
+    h = (hole > 0).astype(np.uint8)
+    if not h.any():
+        return I.copy()
+    H, W = h.shape
+    f = max(1, int(round(max(H, W) / 480)))                    # the tone difference is smooth: worked out small
+    sw, sh = max(8, W // f), max(8, H // f)
+    D = If - Bf
+    hs = cv2.resize(h.astype(np.float32), (sw, sh), interpolation=cv2.INTER_AREA) > 0
+    hs = cv2.dilate(hs.astype(np.uint8), np.ones((3, 3), np.uint8))
+    Ds = cv2.resize(D, (sw, sh), interpolation=cv2.INTER_AREA)
+    fill = np.zeros_like(Ds)
+    for c in range(3):
+        fill[..., c] = cv2.inpaint(np.ascontiguousarray(Ds[..., c]), hs, 7, cv2.INPAINT_TELEA)
+    sm = cv2.GaussianBlur(fill, (0, 0), 2)
+    fill = np.where(hs[..., None] > 0, sm, fill)
+    Du = cv2.resize(fill, (W, H), interpolation=cv2.INTER_LINEAR)
+    fb = Bf + Du
+    soft = cv2.GaussianBlur(h.astype(np.float32), (0, 0), 1.5)[..., None]
+    soft[h.astype(bool)] = 1.0
+    return np.clip(If * (1 - soft) + fb * soft, 0, 255).astype(np.uint8)
+
+
+def refine(alpha, master, band=4, r=12):
+    """A matte made at RevealLayer's 768 px, upscaled, is soft and a few px off the painted outline: its edge would carry
+    a rim of whatever lies behind (a pale wall round a dark coat). In the uncertain strip along the edge each pixel is
+    given to the thing or to what is behind it by its colour: nearer the thing's own colours close by, or the
+    background's. Where the two are alike in colour the matte is left as it was."""
+    M = master.astype(np.float32)
+    a = alpha.astype(np.float32)
+    fg, bg = (a > 0.9).astype(np.float32), (a < 0.1).astype(np.float32)
+    k = (2 * r + 1, 2 * r + 1)
+    nf, nb = cv2.boxFilter(fg, -1, k, normalize=False), cv2.boxFilter(bg, -1, k, normalize=False)
+    Fm = cv2.boxFilter(M * fg[..., None], -1, k, normalize=False) / np.maximum(nf, 1)[..., None]
+    Bm = cv2.boxFilter(M * bg[..., None], -1, k, normalize=False) / np.maximum(nb, 1)[..., None]
+    unsure = cv2.dilate(((fg == 0) & (bg == 0)).astype(np.uint8), np.ones((2 * band + 1,) * 2, np.uint8)) > 0
+    df, db = np.linalg.norm(M - Fm, axis=-1), np.linalg.norm(M - Bm, axis=-1)
+    q = np.clip((db / (df + db + 1e-3) - 0.5) * 3 + 0.5, 0, 1)
+    ok = unsure & (nf > 0) & (nb > 0) & (np.linalg.norm(Fm - Bm, axis=-1) > 30)
+    out = np.where(ok, q, a)
+    return cv2.GaussianBlur(out, (0, 0), 0.7)
 
 
 def load(d, name, master):
@@ -77,12 +107,17 @@ def load(d, name, master):
         if not os.path.exists(p):
             continue
         a = uncrop(cv2.imread(p, cv2.IMREAD_GRAYSCALE), m, W, H).astype(np.float32) / 255
+        soft, a = a, refine(a, master)
         rows = np.nonzero((a > 0.5).any(axis=1))[0]
         if not len(rows):
             continue
         base_y = float(rows[-1] + 1) / H
-        cards.append({"k": k, "alpha": a, "base_y": base_y, "factor": PLATE_FACTOR + (1 - PLATE_FACTOR) * base_y ** 2})
-        holes |= cv2.dilate((a > 20 / 255).astype(np.uint8), np.ones((_odd(HOLE_DILATE * scale),) * 2, np.uint8))
+        ys, xs = np.nonzero(a > 0.5)
+        reach = float(np.sqrt((xs - W / 2) ** 2 + (ys - H / 2) ** 2).max())     # the outline's farthest point
+        cap = MAX_GAP * W / 1920 / (0.5 * DRIFT * W + PUSH * reach)
+        factor = PLATE_FACTOR + min((1 - PLATE_FACTOR) * base_y ** 2, cap)
+        cards.append({"k": k, "alpha": a, "base_y": base_y, "factor": factor})
+        holes |= cv2.dilate((np.maximum(a, soft) > 20 / 255).astype(np.uint8), np.ones((_odd(HOLE_DILATE * scale),) * 2, np.uint8))
     if not cards:
         return None
     bp_path = os.path.join(d, f"{name}_bp.png")

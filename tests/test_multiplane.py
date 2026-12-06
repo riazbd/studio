@@ -76,4 +76,39 @@ z1, p1 = mp.camera(1.0, 1.0, 1, 1920)
 assert z1 > z0 > 1.0 and abs(p1) > abs(p0) > 0
 assert mp.camera(1.0, 0.5, 1, 1920)[1] == 0
 assert abs((z1 - 1) - mp.PUSH) < 1e-9 and abs(abs(p1) - mp.DRIFT * 1920 / 2) < 1e-6
+# 6. the fill meets the painting without a seam even where the background's tone changes round the hole (ep008 041: a
+#    paler patch of sky round the boat's masts; 022: blotches by the girl's feet showed as the cards moved)
+I = np.zeros((200, 300, 3), np.uint8)
+I[..., :] = np.linspace(60, 180, 300).astype(np.uint8)[None, :, None]     # a background darker left, lighter right
+B = np.full((200, 300, 3), 150, np.uint8)                                  # a flat backplate
+hole = np.zeros((200, 300), np.uint8)
+hole[60:140, 90:210] = 1
+out = mp.fill_plate(I, B, hole).astype(int)
+edge = cv2.dilate(hole, np.ones((3, 3), np.uint8)) - cv2.erode(hole, np.ones((5, 5), np.uint8))
+seam = np.abs(out - I.astype(int))[edge.astype(bool)].max()
+assert seam <= 8, seam
+print("PASS the fill meets the painting without a seam")
+
+# 7. a card's edge follows the painting's own line (a soft matte, upscaled, would carry a rim of the wall behind)
+M = np.full((120, 160, 3), 220, np.uint8)
+M[:, 80:] = 40                                                             # a dark coat against a pale wall at x = 80
+soft = np.zeros((120, 160), np.float32)
+soft[:, 74:] = 1
+soft = cv2.GaussianBlur(soft, (0, 0), 4)                                   # the matte's edge: soft, and 6 px early
+a = mp.refine(soft, M)
+row = a[60]
+assert row[70] < 0.1 and row[76] < 0.2 and row[84] > 0.9, row[66:90].round(2)
+assert ((row > 0.1) & (row < 0.9)).sum() <= 4, row[66:90].round(2)
+print("PASS a card's edge follows the painting's own line")
+# 8. a card never slides more than MAX_GAP against the plate, anywhere on its outline, at either end of the shot
+for c in L["cards"]:
+    ys, xs = np.nonzero(c["alpha"] > 0.5)
+    for e in (0.0, 1.0):
+        zp, pp = mp.camera(mp.PLATE_FACTOR, e, 1, W)
+        zc, pc = mp.camera(c["factor"], e, 1, W)
+        dx = (xs - W / 2) * (zc - zp) + (pc - pp)
+        dy = (ys - H / 2) * (zc - zp)
+        gap = np.sqrt(dx ** 2 + dy ** 2).max()
+        assert gap <= mp.MAX_GAP * W / 1920 + 0.5, (c["k"], e, gap)
+print("PASS a card never slides more than", mp.MAX_GAP, "px against the plate")
 print("ALL MULTIPLANE TESTS PASSED")
