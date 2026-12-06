@@ -96,6 +96,19 @@ class Flipbook:
         return (frame * (1 + g * self.halo)[None]).clamp(0, 1)
 
 
+def _edge_corr(a, b, mask):
+    """Correlation of the edge strength of two RGB float images inside mask (1 = the same edges)."""
+    def mag(x):
+        # log brightness: a flame's new glow multiplies the light round it, which shifts log values smoothly and
+        # leaves their edges where they were; a drawing that moved or reshaped things moves the edges
+        g = np.log1p(cv2.GaussianBlur(cv2.cvtColor(np.clip(x, 0, 255).astype(np.uint8), cv2.COLOR_RGB2GRAY).astype(np.float32), (0, 0), 1))
+        return cv2.magnitude(cv2.Sobel(g, cv2.CV_32F, 1, 0), cv2.Sobel(g, cv2.CV_32F, 0, 1))
+    ma, mb = mag(a)[mask], mag(b)[mask]
+    if ma.std() < 1e-3 or mb.std() < 1e-3:
+        return 0.0
+    return float(np.corrcoef(ma, mb)[0, 1])
+
+
 def make_flipbook(master_u8, region, keep, edit, calm=False, n=8, seed=0, dev="cpu", log=print):
     """region: full-frame mask of the flame (and what may change round it); keep: pixels that must never change (a
     lantern's wires). edit(image PIL, prompt, seed) -> PIL, the image model. -> Flipbook or None."""
@@ -115,7 +128,9 @@ def make_flipbook(master_u8, region, keep, edit, calm=False, n=8, seed=0, dev="c
     grow = 9 if calm else (int(max(9, 0.12 * max(x1 - x0, y1 - y0))) | 1)
     area = cv2.dilate(reg, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (grow, grow)))
     blend = cv2.GaussianBlur(area.astype(np.float32), (0, 0), 2.0 if calm else 4.0) * (1 - cv2.GaussianBlur(kp, (0, 0), 0.8))
-    ring = cv2.dilate(area, np.ones((41, 41), np.uint8)) == 0                # away from the flame: must not change
+    # the ring right round the flame must not change (the flame stays in its lamp); farther out the painter may retouch
+    # what it likes (a face, a wall): only the flame's own area reaches the film (ep012 lost 16 flames to such retouches)
+    ring = (cv2.dilate(area, np.ones((41, 41), np.uint8)) == 0) & (cv2.dilate(area, np.ones((121, 121), np.uint8)) > 0)
     if ring.sum() < 500:
         return None
     s = 768 / side
@@ -134,8 +149,11 @@ def make_flipbook(master_u8, region, keep, edit, calm=False, n=8, seed=0, dev="c
         d = np.clip(d * gain, 0, 255)
         away = float(np.abs(d[ring] - orig[ring]).mean() / 255)
         near = float(np.abs(d[area > 0] - orig[area > 0]).mean() / 255)
-        ok = away < (0.035 if calm else 0.05) and near > 0.012
-        log(f"   flame drawing {k + 1}: away {away:.3f} near {near:.3f} {'kept' if ok else 'dropped'}")
+        # in place = the same edges round the flame. The painter often retouches tones (or a face in the crop), which
+        # the colour test calls a change though nothing moved; a drawing that slid or reshaped things loses the edges.
+        same = _edge_corr(d, orig, ring)
+        ok = (away < (0.035 if calm else 0.05) or same > 0.6) and near > 0.012
+        log(f"   flame drawing {k + 1}: away {away:.3f} edges {same:.2f} near {near:.3f} {'kept' if ok else 'dropped'}")
         if ok:
             kept.append(d.astype(np.uint8))
     if len(kept) < 3:

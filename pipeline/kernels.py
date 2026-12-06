@@ -11,11 +11,11 @@ import zipfile
 
 from .config import KAGGLE_USER, ROOT, env
 
-SLUGS = {"write": "cozy-write", "voice": "cozy-voice", "images": "cozy-episode-images", "vision": "cozy-vision",
+SLUGS = {"write": "cozy-write", "voice": "cozy-voice", "images": "cozy-episode-images", "vision": "cozy-vision", "reveal": "cozy-reveal",
          "engine": "cozy-engine", "final": "cozy-final", "shorts": "cozy-shorts"}
-GPU = {"images", "engine"}
+GPU = {"images", "reveal", "engine"}
 SPIKE = ["env.py", "scene_understand.py", "fake_check.py", "voice_check.py", "audio_engine.py", "produce_final.py",
-         "lightmodel.py", "seasonmodel.py", "derive.py", "world.py", "rain2.py", "engine_fx.py", "glass.py", "beams.py", "fire.py", "layers.py", "engine_main.py"]
+         "lightmodel.py", "seasonmodel.py", "derive.py", "world.py", "rain2.py", "engine_fx.py", "glass.py", "beams.py", "fire.py", "layers.py", "multiplane.py", "engine_main.py"]
 
 
 def code_zip():
@@ -166,7 +166,7 @@ def _ffmpeg():
     return shutil.which("ffmpeg") or imageio_ffmpeg.get_ffmpeg_exe()
 
 def _body(ep, args):
-    ep.pull("plan.json", "voice.json", "images__", "desc__")
+    ep.pull("plan.json", "voice.json", "images__", "desc__", "layers__")
     plan = json.load(open(ep.path("plan.json"), encoding="utf-8"))
     vj = json.load(open(ep.path("voice.json")))
     have = set(_drive.ls(ep.fid))
@@ -188,7 +188,7 @@ def _body(ep, args):
         if s.get("setting") == "indoor" and desc.get("setting") != "indoor":
             desc = dict(desc, setting="indoor")            # the director said the camera is inside
         cfg = {"image": f"{name}.png", "image_path": ep.path(f"images/{name}.png"), "seconds": vj[name]["seconds"], "desc": desc,
-               "prompt": s.get("image", ""),
+               "prompt": s.get("image", ""), "layers_dir": os.path.join(ep.dir, "layers"),
                "intent": {"weather": s["weather"], "time": s["time"], "season": s.get("season") or None, "climate": plan.get("climate", "temperate")}}
         if args.get("layers_trial") and tag:            # multiplane trial: the cards, the backplate, a parallax clip
             layers_trial(name, cfg, analyse, dev, OUT, _ffmpeg(), fill=lambda im, hole: lama_fill(im, hole))
@@ -215,6 +215,8 @@ def script(step, ep, args):
     pre = f"STEP = {step!r}\nEP = {ep!r}\nARGS = {json.loads(json.dumps(args))!r}\nCODE_ZIP = {code_zip()!r}\n" + BOOT
     if step == "images":
         return pre + IMAGES
+    if step == "reveal":
+        return pre + open(ROOT / "spike" / "reveal_main.py", encoding="utf-8").read()
     if step == "engine":
         fx = open(ROOT / "spike" / "kaggle_fx" / "fx.py", encoding="utf-8").read()
         # the flame painter (FLUX.2 klein) needs the newest diffusers; installed before the engine's models load

@@ -158,4 +158,29 @@ for words, wait in (("Kernel push error: Maximum batch GPU session count of 2 re
     assert S["state"] == "quota" and S["tries"] == 0 and wait - 5 <= S["ready_at"] - t0 <= wait + 5, S
 print("PASS a full GPU or a spent week waits without using a try")
 
+# 9. the reveal step (multiplane layers) runs after vision and before the engine, on a GPU
+assert o.ORDER.index("vision") < o.ORDER.index("reveal") < o.ORDER.index("engine")
+assert "reveal" in o.DEPS["engine"] and o.DEPS["reveal"] == ["vision"]
+assert "reveal" in o.kernels.GPU and o.kernels.SLUGS["reveal"] == "cozy-reveal"
+print("PASS reveal runs between vision and the engine, on a GPU")
+
+# 10. a reveal that keeps failing never blocks the film: the engine renders those scenes as one plane
+st = fresh()
+E = st["eps"]["ep001"]
+for k in ("write", "voice", "images", "vision"):
+    E["steps"][k]["state"] = "done"
+E["steps"]["reveal"]["state"] = "held"
+wire()
+o.advance(root, st, work)
+assert "engine" in pushed, pushed
+print("PASS a held reveal does not block the engine")
+
+# 11. an episode begun before the reveal step existed gets one, waiting its turn
+st = fresh()
+del st["eps"]["ep001"]["steps"]["reveal"]
+wire()
+o.advance(root, st, work)
+assert st["eps"]["ep001"]["steps"]["reveal"]["state"] in ("pending", "pushed")
+print("PASS an older episode gets the reveal step")
+
 print("\nALL ORCHESTRATOR TESTS PASSED")

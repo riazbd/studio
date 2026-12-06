@@ -16,6 +16,7 @@ from glass import glass_mask                                         # local-imp
 from beams import beam_mask                                          # local-import
 from rain2 import WindowDrops                                        # local-import
 from world import Vegetation, Water, Wind, periodic_noise, sample_wrap            # local-import
+import multiplane as _mp
 
 OH, OW, FPS = 1080, 1920, 30
 
@@ -407,6 +408,13 @@ def render_shot(name, cfg, analyse, dev, OUT, ffmpeg):
         a["sky"] = np.zeros_like(a["sky"])
     T = lambda x: torch.from_numpy(np.ascontiguousarray(x)).float().to(dev)
     base = T(master).permute(2, 0, 1) / 255
+    # multiplane: the painting's own pixels cut into cards over a filled plate (RevealLayer mattes that passed the
+    # fidelity gate); nearer cards move more. No kept layer: one plane, the old rigid camera.
+    ML = _mp.load(cfg.get("layers_dir"), name, np.ascontiguousarray(master[..., :3]).astype(np.uint8))
+    if ML is not None:
+        plate_t, hole_t = T(ML["plate"]).permute(2, 0, 1) / 255, T(ML["hole"])[None]
+        cards_t = [(T(c["alpha"])[None], c["factor"]) for c in ML["cards"]]
+        print(f"[{name}] multiplane: {len(cards_t)} cards, factors {[round(f, 2) for _, f in cards_t]}", flush=True)
     a["water"] = refine_water(master, a["water"], a["sky"])
     depth, sky, keep, water_m = T(a["depth"]), T(a["sky"]), T(a["keep"]), T(a["water"])
     grass, tree = T(a["grass"]) * keep, T(a["tree"]) * keep
@@ -616,16 +624,30 @@ def render_shot(name, cfg, analyse, dev, OUT, ffmpeg):
             dx, dy = dx * permit, dy * permit
             # camera: a slow, rigid drift (one zoom, one pan for the whole picture). A painted depth map is too
             # blotchy for parallax: per-pixel depth shifts bend houses and walls, so the camera never uses it
-            zf = 1.0 + 0.04 * e
-            pan = pan_dir * (e - 0.5) * 16
-            sx = OW / 2 + (xs - OW / 2) / zf - pan - dx
-            sy = OH / 2 + (ys - OH / 2) / zf - dy
             if water is not None:
                 water.step(t, dt)
                 nx, ny = water.normals(OH, OW, t)
-                sx, sy = sx + nx * 6, sy + ny * 6
-            g = torch.stack([sx / (OW - 1) * 2 - 1, sy / (OH - 1) * 2 - 1], -1)[None]
-            fr = F.grid_sample(frame[None], g, mode="bicubic", padding_mode="border", align_corners=True)[0].clamp(0, 1)
+
+            def grid(zf, pan):
+                sx = OW / 2 + (xs - OW / 2) / zf - pan - dx
+                sy = OH / 2 + (ys - OH / 2) / zf - dy
+                if water is not None:
+                    sx, sy = sx + nx * 6, sy + ny * 6
+                return torch.stack([sx / (OW - 1) * 2 - 1, sy / (OH - 1) * 2 - 1], -1)[None]
+            if ML is None:
+                fr = F.grid_sample(frame[None], grid(1.0 + 0.04 * e, pan_dir * (e - 0.5) * 16), mode="bicubic",
+                                   padding_mode="border", align_corners=True)[0].clamp(0, 1)
+            else:
+                # the plate: the live picture (flames and sky included), its holes filled; then each card, far to near
+                src = frame * (1 - hole_t) + plate_t * hole_t
+                fr = F.grid_sample(src[None], grid(*_mp.camera(_mp.PLATE_FACTOR, e, pan_dir, OW)), mode="bicubic",
+                                   padding_mode="border", align_corners=True)[0]
+                for a_t, f_ in cards_t:
+                    rgba = F.grid_sample(torch.cat([frame, a_t])[None], grid(*_mp.camera(f_, e, pan_dir, OW)), mode="bicubic",
+                                         padding_mode="zeros", align_corners=True)[0]
+                    al = rgba[3:4].clamp(0, 1)
+                    fr = fr * (1 - al) + rgba[:3] * al
+                fr = fr.clamp(0, 1)
             if water is not None:
                 glint = (-ny).clamp(min=0) * 1.5
                 key = torch.tensor(L["key_rgb"], device=dev)[:, None, None]

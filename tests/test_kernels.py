@@ -41,4 +41,13 @@ assert len({x for v in ns["SEEDS"].values() for x in v}) == 12
 assert "no lettering" in ns["STYLE"] and "no steam" in ns["STYLE"], ns["STYLE"]
 print("PASS four candidates a round; the style forbids lettering and steam")
 
+# 5. the reveal script builds, saves layers per scene, and the engine pulls them
+rv = kernels.script("reveal", "ep014", {})
+ast.parse(rv)
+assert "layers/" in rv and "_meta.json" in rv and "keep" in rv
+eng = kernels.script("engine", "ep014", {})
+assert '"layers__"' in eng and "layers_dir" in eng
+assert "multiplane.py" in kernels.SPIKE
+print("PASS the reveal script builds; the engine reads its layers")
+
 print("\nALL KERNEL TESTS PASSED")

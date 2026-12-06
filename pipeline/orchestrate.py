@@ -22,9 +22,16 @@ BUSY = (("session count", 900), ("gpu quota", 3600), ("quota exceeded", 3600))  
 POLL = 180
 MAX_TRIES = 3
 SHORT_HOURS = (10, 14, 18, 22)  # the four Shorts go out at these Bangladesh times, one at a time
-ORDER = ["write", "voice", "images", "vision", "engine", "final"]
-DEPS = {"write": [], "voice": ["write"], "images": ["write"], "vision": ["images"], "engine": ["vision", "voice"], "final": ["engine"]}
-NAMES = {"write": "গল্প লেখা", "voice": "কণ্ঠ", "images": "ছবি আঁকা", "vision": "ছবি বাছাই", "engine": "অ্যানিমেশন", "final": "শব্দ, Remotion আর আপলোড"}
+ORDER = ["write", "voice", "images", "vision", "reveal", "engine", "final"]
+DEPS = {"write": [], "voice": ["write"], "images": ["write"], "vision": ["images"], "reveal": ["vision"],
+        "engine": ["reveal", "voice"], "final": ["engine"]}
+NAMES = {"write": "গল্প লেখা", "voice": "কণ্ঠ", "images": "ছবি আঁকা", "vision": "ছবি বাছাই", "reveal": "স্তরে ভাগ (multiplane)",
+         "engine": "অ্যানিমেশন", "final": "শব্দ, Remotion আর আপলোড"}
+SOFT = {"reveal"}               # a step whose failure never blocks the film: the engine renders those scenes as one plane
+
+
+def _ready(E, step):
+    return all(E["steps"][d]["state"] == "done" or (d in SOFT and E["steps"][d]["state"] == "held") for d in DEPS[step])
 
 
 def bd_now():
@@ -144,13 +151,15 @@ def advance(root, st, work):
     fid = drive.folder(ep, root)
     changed = False
     for step in ORDER:
+        if step not in E["steps"]:          # an episode begun before this step existed
+            E["steps"][step] = {"state": "pending", "tries": 0, "args": {}}; changed = True
         S = E["steps"][step]
         now = time.time()
         if S["state"] == "quota" and now >= S.get("ready_at", 0):
             S["state"] = "pending"; changed = True
         if S["state"] == "retry" and now >= S.get("retry_at", 0):
             S["state"] = "pending"; changed = True
-        if S["state"] == "pending" and all(E["steps"][d]["state"] == "done" for d in DEPS[step]):
+        if S["state"] == "pending" and _ready(E, step):
             try:
                 kernels.push(step, ep, S.get("args", {}), work)
                 S.update(state="pushed", pushed_at=now)
