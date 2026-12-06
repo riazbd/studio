@@ -103,17 +103,21 @@ def top_links(title, text, k=3):
 
 
 def yt_demand(q):
-    """How much YouTube's audience already watches this topic: the most-viewed long video's views."""
-    from .config import env
-    key = env().get("YOUTUBE_API_KEY")
-    if not key:
-        return {"top_views": 0, "n": 0, "titles": []}
-    base = "https://www.googleapis.com/youtube/v3/"
-    s = _get(base + "search", {"part": "snippet", "q": q, "type": "video", "maxResults": 15, "key": key})
+    """How much YouTube's audience already watches this topic: the most-viewed video's views. With an API key (on the
+    owner's machine) it is asked directly; on Kaggle, through the channel's own YouTube sign-in."""
+    from . import config
+    key = config.env().get("YOUTUBE_API_KEY")
+    if key:
+        base = "https://www.googleapis.com/youtube/v3/"
+        ask = lambda path, p: _get(base + path, dict(p, key=key))
+    else:
+        from . import youtube
+        ask = lambda path, p: youtube._api("GET", path, p)
+    s = ask("search", {"part": "snippet", "q": q, "type": "video", "maxResults": 15})
     ids = [i["id"]["videoId"] for i in s.get("items", [])]
     if not ids:
         return {"top_views": 0, "n": 0, "titles": []}
-    v = _get(base + "videos", {"part": "snippet,statistics", "id": ",".join(ids), "key": key})
+    v = ask("videos", {"part": "snippet,statistics", "id": ",".join(ids)})
     rows = sorted(((int(x["statistics"].get("viewCount", 0)), x["snippet"]["title"]) for x in v.get("items", [])),
                   reverse=True)
     return {"top_views": rows[0][0] if rows else 0, "n": sum(1 for n, _ in rows if n >= 100_000),

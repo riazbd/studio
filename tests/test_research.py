@@ -88,6 +88,28 @@ assert research._core("Dyatlov Pass incident") == "Dyatlov Pass"
 assert research._core("Mary Celeste (ship)") == "Mary Celeste"
 print("PASS the story's distinctive name is found in a title")
 
+# on Kaggle there is no API key: demand is read through the channel's own YouTube sign-in
+import importlib
+real = importlib.reload(research)
+research.GAP = 0
+from pipeline import config, youtube
+config.env = lambda: {}
+calls = []
+
+
+def fake_api(method, path, params=None, body=None, base=None):
+    calls.append(path)
+    if path == "search":
+        return {"items": [{"id": {"videoId": "v1"}}, {"id": {"videoId": "v2"}}]}
+    return {"items": [{"statistics": {"viewCount": "300000"}, "snippet": {"title": "A"}},
+                      {"statistics": {"viewCount": "90"}, "snippet": {"title": "B"}}]}
+
+
+youtube._api = fake_api
+dm = research.yt_demand("Mary Celeste")
+assert calls == ["search", "videos"] and dm["top_views"] == 300000 and dm["n"] == 1, (calls, dm)
+print("PASS without an API key, demand is read through the channel's sign-in")
+
 # the User-Agent never names the owner or the channel
 assert research.UA == "studio-research/1.0"
 print("ALL RESEARCH TESTS PASSED")
