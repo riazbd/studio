@@ -164,7 +164,7 @@ def advance(root, st, work):
             try:
                 kernels.push(step, ep, S.get("args", {}), work)
                 S.update(state="pushed", pushed_at=now)
-                S.pop("retry_at", None); S.pop("msg", None)     # an old failure's words must not linger
+                S.pop("retry_at", None); S.pop("msg", None); S.pop("started_at", None)     # an old failure's words must not linger
                 changed = True
                 print(ep, step, "pushed", S.get("args"), flush=True)
             except Exception as e:
@@ -184,7 +184,11 @@ def advance(root, st, work):
         fresh = s and s.get("time", 0) >= S["pushed_at"] - 60 and s.get("state") != "running"
         if not fresh:
             k = kernels.status(step)
-            if k in ("error", "cancel") or (k == "complete" and now - S["pushed_at"] > 600) or now - S["pushed_at"] > 11 * 3600:
+            if k == "queued":               # waiting for a Kaggle machine: the 11-hour watchdog starts when it runs
+                S["started_at"] = now; changed = True
+                continue
+            ran = now - max(S["pushed_at"], S.get("started_at", 0))
+            if k in ("error", "cancel") or (k == "complete" and now - S["pushed_at"] > 600) or ran > 11 * 3600:
                 s = {"state": "error", "msg": f"Kaggle job ended ({k}) without a result"}
             else:
                 continue

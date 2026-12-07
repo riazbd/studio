@@ -91,6 +91,22 @@ assert o.advance(root, st, work) is True
 assert S["state"] == "retry" and "without a result" in S["msg"]
 print("PASS 11-hour watchdog")
 
+# 6b. time spent in Kaggle's queue (ep014 images, 7 Dec 2026: 2 h waiting for a T4) is not counted by the watchdog
+st = fresh()
+S = st["eps"]["ep001"]["steps"]["write"]
+S.update(state="pushed", pushed_at=time.time() - 11.1 * 3600)
+wire(status={}, kstatus="queued")
+o.advance(root, st, work)
+assert S["state"] == "pushed" and S["started_at"] > time.time() - 60, S
+wire(status={}, kstatus="running")
+S["started_at"] = time.time() - 3 * 3600         # then it ran 3 h: still within its 11
+o.advance(root, st, work)
+assert S["state"] == "pushed", S
+S["started_at"] = time.time() - 11.1 * 3600
+assert o.advance(root, st, work) is True
+assert S["state"] == "retry" and "without a result" in S["msg"]
+print("PASS the watchdog counts from the start of the run, not from the push")
+
 # 7. a finished final step marks the episode done
 st = fresh()
 E = st["eps"]["ep001"]
