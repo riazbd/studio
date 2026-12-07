@@ -21,6 +21,7 @@ GAP_DAYS = 1                    # at most one start a day; otherwise as many as 
 BUSY = (("session count", 900), ("gpu quota", 3600), ("quota exceeded", 3600))   # Kaggle refusing for capacity: wait (s)
 POLL = 180
 MAX_TRIES = 3
+MAX_BUSY = 8                    # hour-long waits on overloaded model servers before it counts as a failed try
 SHORT_HOURS = (10, 14, 18, 22)  # the four Shorts go out at these Bangladesh times, one at a time
 ORDER = ["write", "voice", "images", "vision", "reveal", "engine", "final"]
 DEPS = {"write": [], "voice": ["write"], "images": ["write"], "vision": ["images"], "reveal": ["vision"],
@@ -199,6 +200,13 @@ def advance(root, st, work):
                 rnd = int(E["steps"]["images"].get("args", {}).get("round", 0)) + 1
                 E["steps"]["images"].update(state="pending", args={"round": rnd, "scenes": S["out"]["redo"]})
                 E["steps"]["vision"].update(state="pending", args={"round": rnd})
+        elif s["state"] == "busy" and S.get("busy", 0) < MAX_BUSY:
+            # the models' servers were overloaded: a wait, never a failure (until it has lasted most of a day)
+            S["busy"] = S.get("busy", 0) + 1
+            S.update(state="quota", ready_at=s.get("ready_at", time.time() + 3600))
+            when = datetime.fromtimestamp(S["ready_at"], BD).strftime("%H:%M")
+            tg.send(f"⏳ {ep}: Gemini-র সার্ভারে এখন ভিড়, উত্তর দিচ্ছে না। {NAMES[step]} থামিয়ে রাখা হলো, "
+                    f"{when}-এ (বাংলাদেশ সময়) নিজে থেকেই আবার চেষ্টা হবে। কাজ যতটুকু হয়েছে জমা আছে।")
         elif s["state"] == "quota":
             S.update(state="quota", ready_at=s.get("ready_at", time.time() + 3600))
             when = datetime.fromtimestamp(S["ready_at"], BD).strftime("%d %b %H:%M")

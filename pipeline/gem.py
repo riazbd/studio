@@ -40,12 +40,25 @@ class StepTimeout(Exception):
 
 
 _deadline = None
+_overload = 0     # 5xx answers and network timeouts seen in this run: a crowded server, not a fault of ours
 
 
 def set_deadline(seconds):
-    """Give this step a wall-clock budget; a stuck model can no longer hold a kernel for hours."""
-    global _deadline
+    """Give this step a wall-clock budget; a stuck model can no longer hold a kernel for hours. A new step's count of
+    overloaded answers starts at zero."""
+    global _deadline, _overload
     _deadline = time.time() + seconds if seconds else None
+    _overload = 0
+
+
+def note_overload():
+    global _overload
+    _overload += 1
+
+
+def overloaded():
+    """How many 5xx answers and network timeouts this run has met."""
+    return _overload
 
 
 def log(*a):
@@ -182,6 +195,7 @@ def _call(model, body, timeout=600):
                 continue
             if e.code in (500, 502, 503, 504):
                 tries_5xx += 1
+                note_overload()
                 if tries_5xx > MAX_5XX:
                     _rest[(k, model)] = now + COOLDOWN  # its own cooldown, so the others' daily reset is not the only wait
                     err = RuntimeError(f"Gemini {model} is unavailable (HTTP {e.code} after {MAX_5XX} tries): {text[:300]}")
@@ -198,6 +212,7 @@ def _call(model, body, timeout=600):
             raise RuntimeError(f"Gemini {model} HTTP {e.code}: {text[:300]}")
         except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
             tries_5xx += 1
+            note_overload()
             if tries_5xx > MAX_5XX:
                 _rest[(k, model)] = now + COOLDOWN
                 if cooled:
@@ -269,6 +284,7 @@ def _chat(provider, messages, temperature=0.9, max_tokens=16000, json_mode=False
                 raise RuntimeError(f"{provider} refused the key (HTTP {e.code}): {text[:200]}")
             if e.code in (500, 502, 503, 504, 529):
                 tries_5xx += 1
+                note_overload()
                 if tries_5xx > MAX_5XX:
                     raise RuntimeError(f"{provider} is unavailable (HTTP {e.code} after {MAX_5XX} tries): {text[:200]}")
                 wait = min(15 * tries_5xx, 180)
@@ -280,6 +296,7 @@ def _chat(provider, messages, temperature=0.9, max_tokens=16000, json_mode=False
             raise RuntimeError(f"{provider} HTTP {e.code}: {text[:300]}")
         except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
             tries_5xx += 1
+            note_overload()
             if tries_5xx > MAX_5XX:
                 raise RuntimeError(f"{provider} network error after {MAX_5XX} tries: {type(e).__name__}")
             wait = min(15 * tries_5xx, 180)

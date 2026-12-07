@@ -57,6 +57,39 @@ assert made[-1].statuses[-1][0] == "error"
 assert "budget" in made[-1].statuses[-1][1]["msg"]
 print("PASS timeout")
 
+# a budget spent waiting on an overloaded Gemini (503s, timeouts: ep014, 7 Dec 2026) is a wait, not a failure
+def crowded(ep, args):
+    for _ in range(5):
+        gem.note_overload()
+    raise gem.StepTimeout("budget")
+
+
+runner.run("write", "ep001", fn=crowded)
+st, kw = made[-1].statuses[-1]
+assert st == "busy", made[-1].statuses
+assert kw["ready_at"] >= time.time() + runner.BUSY_WAIT - 60 and "budget" in kw["msg"]
+print("PASS an overloaded Gemini makes a busy wait")
+
+# all models down with 503s (the RuntimeError text() raises last) is the same wait
+def down(ep, args):
+    for _ in range(5):
+        gem.note_overload()
+    raise RuntimeError("groq is unavailable (HTTP 503 after 4 tries)")
+
+
+runner.run("write", "ep001", fn=down)
+assert made[-1].statuses[-1][0] == "busy", made[-1].statuses
+print("PASS every model overloaded makes a busy wait")
+
+# the count starts afresh in every run: a real bug after an old overload is still an error
+def bug(ep, args):
+    raise KeyError("title")
+
+
+runner.run("write", "ep001", fn=bug)
+assert made[-1].statuses[-1][0] == "error"
+print("PASS a real error is still an error")
+
 # every step gets a deadline before it starts
 def check(ep, args):
     assert gem._deadline is not None

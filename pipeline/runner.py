@@ -198,6 +198,22 @@ def step_shorts(ep, args):
 STEPS = {"write": step_write, "voice": step_voice, "vision": step_vision, "final": step_final, "shorts": step_shorts}
 
 
+BUSY_WAIT = 3600       # an overloaded model server is asked again an hour later
+BUSY_MIN = 3           # 5xx answers / network timeouts in one run that make a stop the servers' fault, not ours
+
+
+def crowded(e):
+    """Did the step stop because the models' servers were overloaded (ep014, 7 Dec 2026: Gemini answered 503 or timed
+    out for 45 minutes)? A spent budget, or every model refusing with 5xx/network errors, after several such answers.
+    Any other error (a bug, a refusal) is a real failure."""
+    if gem.overloaded() < BUSY_MIN:
+        return False
+    if isinstance(e, gem.StepTimeout):
+        return True
+    words = str(e).lower()
+    return isinstance(e, RuntimeError) and any(w in words for w in ("unavailable", "unreachable", "network error"))
+
+
 def run(step, ep_name, args=None, fn=None):
     args = args or {}
     ep = Ep(ep_name)
@@ -211,12 +227,19 @@ def run(step, ep_name, args=None, fn=None):
         ep.status(step, "quota", ready_at=q.ready_at, msg=str(q))
         log("QUOTA", q)
     except gem.StepTimeout as t:
-        ep.status(step, "error", msg=str(t))
-        log("TIMEOUT", t)
+        if crowded(t):
+            ep.status(step, "busy", ready_at=time.time() + BUSY_WAIT, msg=str(t)[:500])
+            log("BUSY (the models' servers are overloaded)", t)
+        else:
+            ep.status(step, "error", msg=str(t))
+            log("TIMEOUT", t)
     except Exception as e:
         tb = traceback.format_exc()
         print(tb, flush=True)
-        ep.status(step, "error", msg=f"{type(e).__name__}: {e}"[:1500], tb=tb[-3000:])
+        if crowded(e):
+            ep.status(step, "busy", ready_at=time.time() + BUSY_WAIT, msg=f"{type(e).__name__}: {e}"[:500])
+        else:
+            ep.status(step, "error", msg=f"{type(e).__name__}: {e}"[:1500], tb=tb[-3000:])
     finally:
         for f in glob.glob("/kaggle/working/*"):              # nothing stays on Kaggle either
             if not f.endswith((".log",)):

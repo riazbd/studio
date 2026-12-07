@@ -183,4 +183,20 @@ o.advance(root, st, work)
 assert st["eps"]["ep001"]["steps"]["reveal"]["state"] in ("pending", "pushed")
 print("PASS an older episode gets the reveal step")
 
+# 12. an overloaded Gemini parks the step for an hour without using a try; only a day of it counts as a failure
+st = fresh()
+S = st["eps"]["ep001"]["steps"]["write"]
+S.update(state="pushed", pushed_at=time.time())
+wire(status={"write": {"state": "busy", "time": time.time(), "ready_at": time.time() + 3600, "msg": "503"}})
+assert o.advance(root, st, work) is True
+assert S["state"] == "quota" and S["tries"] == 0 and S["busy"] == 1 and S["ready_at"] > time.time() + 3000, S
+assert sent and "ভিড়" in sent[-1] and "ব্যর্থ" not in sent[-1], sent
+S["ready_at"] = time.time() - 1
+assert o.advance(root, st, work) is True
+assert S["state"] == "pushed" and pushed == ["write"]
+S.update(busy=o.MAX_BUSY, pushed_at=time.time())
+assert o.advance(root, st, work) is True
+assert S["state"] == "retry" and S["tries"] == 1, S
+print("PASS an overloaded Gemini waits without using a try, up to MAX_BUSY times")
+
 print("\nALL ORCHESTRATOR TESTS PASSED")
