@@ -21,7 +21,9 @@ GAP_DAYS = 1                    # at most one start a day; otherwise as many as 
 BUSY = (("session count", 900), ("gpu quota", 3600), ("quota exceeded", 3600))   # Kaggle refusing for capacity: wait (s)
 POLL = 180
 MAX_TRIES = 3
-MAX_BUSY = 8                    # hour-long waits on overloaded model servers before it counts as a failed try
+REQUEUE = 90 * 60              # a job queued on Kaggle this long is pushed again (a stuck queue, ep014 7 Dec 2026)
+MAX_REQUEUE = 4
+MAX_BUSY = 8                   # hour-long waits on overloaded model servers before it counts as a failed try
 SHORT_HOURS = (10, 14, 18, 22)  # the four Shorts go out at these Bangladesh times, one at a time
 ORDER = ["write", "voice", "images", "vision", "reveal", "engine", "final"]
 DEPS = {"write": [], "voice": ["write"], "images": ["write"], "vision": ["images"], "reveal": ["vision"],
@@ -186,6 +188,14 @@ def advance(root, st, work):
             k = kernels.status(step)
             if k == "queued":               # waiting for a Kaggle machine: the 11-hour watchdog starts when it runs
                 S["started_at"] = now; changed = True
+                if now - S["pushed_at"] > REQUEUE and S.get("requeued", 0) < MAX_REQUEUE:
+                    try:                    # a queued job can stick on Kaggle's side; pushed again, it starts afresh
+                        kernels.push(step, ep, S.get("args", {}), work)
+                        S.update(pushed_at=now, requeued=S.get("requeued", 0) + 1)
+                        S.pop("started_at", None)
+                        print(ep, step, "stuck in Kaggle's queue; pushed again", flush=True)
+                    except Exception as e:
+                        print(ep, step, "push again failed:", str(e)[:200], flush=True)
                 continue
             ran = now - max(S["pushed_at"], S.get("started_at", 0))
             if k in ("error", "cancel") or (k == "complete" and now - S["pushed_at"] > 600) or ran > 11 * 3600:

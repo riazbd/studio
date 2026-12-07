@@ -94,7 +94,7 @@ print("PASS 11-hour watchdog")
 # 6b. time spent in Kaggle's queue (ep014 images, 7 Dec 2026: 2 h waiting for a T4) is not counted by the watchdog
 st = fresh()
 S = st["eps"]["ep001"]["steps"]["write"]
-S.update(state="pushed", pushed_at=time.time() - 11.1 * 3600)
+S.update(state="pushed", pushed_at=time.time() - 11.1 * 3600, requeued=o.MAX_REQUEUE)   # pushed again enough
 wire(status={}, kstatus="queued")
 o.advance(root, st, work)
 assert S["state"] == "pushed" and S["started_at"] > time.time() - 60, S
@@ -106,6 +106,24 @@ S["started_at"] = time.time() - 11.1 * 3600
 assert o.advance(root, st, work) is True
 assert S["state"] == "retry" and "without a result" in S["msg"]
 print("PASS the watchdog counts from the start of the run, not from the push")
+
+# 6c. a job stuck in Kaggle's queue is pushed again (ep014 images, 7 Dec 2026: 4 h queued; pushed again, it ran at
+#     once); a short queue is left alone, and a step is pushed again only so many times
+st = fresh()
+S = st["eps"]["ep001"]["steps"]["write"]
+S.update(state="pushed", pushed_at=time.time() - 30 * 60)
+wire(status={}, kstatus="queued")
+o.advance(root, st, work)
+assert pushed == [] and S["state"] == "pushed", S
+S["pushed_at"] = time.time() - o.REQUEUE - 60
+t0 = time.time()
+assert o.advance(root, st, work) is True
+assert pushed == ["write"] and S["state"] == "pushed" and S["pushed_at"] >= t0 and S["requeued"] == 1, S
+S.update(pushed_at=time.time() - o.REQUEUE - 60, requeued=o.MAX_REQUEUE)
+pushed.clear()
+o.advance(root, st, work)
+assert pushed == [] and S["state"] == "pushed", S
+print("PASS a job stuck in Kaggle's queue is pushed again, a few times at most")
 
 # 7. a finished final step marks the episode done
 st = fresh()
