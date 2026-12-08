@@ -142,6 +142,24 @@ def playlist(title, description="", privacy="unlisted"):
     return r["id"]
 
 
+READ_ONLY_STATUS = ("uploadStatus", "failureReason", "rejectionReason", "madeForKids")
+
+
+def set_privacy(video_id, privacy):
+    """Change an upload's privacy only (owner, 8 Dec 2026: the earlier unlisted ones made public). The rest of its
+    status goes back as it was: fields left out of an update are reset. -> True if it changed."""
+    items = _api("GET", "videos", {"part": "status", "id": video_id}).get("items", [])
+    if not items:
+        raise RuntimeError(f"video {video_id} not found")
+    st = {k: v for k, v in items[0]["status"].items() if k not in READ_ONLY_STATUS}
+    if st.get("privacyStatus") == privacy:
+        return False
+    st["privacyStatus"] = privacy
+    st.pop("publishAt", None)
+    _api("PUT", "videos", {"part": "status"}, {"id": video_id, "status": st})
+    return True
+
+
 def add_to_playlist(playlist_id, video_id, first=True):
     """Newest story first, so the playlist always opens on the latest one."""
     body = {"snippet": {"playlistId": playlist_id, "resourceId": {"kind": "youtube#video", "videoId": video_id}}}

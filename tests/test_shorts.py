@@ -120,4 +120,26 @@ finally:
     shorts.youtube._api = real_api
 print("PASS an unlisted playlist is made public when the rule says public")
 
+# an earlier upload is made public by changing only its privacy: the rest of its status is sent back as it was
+calls = []
+def api(method, path, params=None, body=None):
+    calls.append((method, path, params, body))
+    if method == "GET":
+        return {"items": [{"id": "v1", "status": {"uploadStatus": "processed", "privacyStatus": "unlisted", "license": "youtube",
+                                                  "embeddable": True, "publicStatsViewable": True, "madeForKids": False,
+                                                  "selfDeclaredMadeForKids": False}}]}
+    return {"id": "v1"}
+shorts.youtube._api = api
+try:
+    assert shorts.youtube.set_privacy("v1", "public") is True
+    put = [c for c in calls if c[0] == "PUT"][0]
+    st_ = put[3]["status"]
+    assert put[2]["part"] == "status" and put[3]["id"] == "v1" and st_["privacyStatus"] == "public"
+    assert st_["embeddable"] is True and st_["selfDeclaredMadeForKids"] is False and "uploadStatus" not in st_ and "madeForKids" not in st_
+    calls.clear()
+    assert shorts.youtube.set_privacy("v1", "unlisted") is False and not [c for c in calls if c[0] == "PUT"]
+finally:
+    shorts.youtube._api = real_api
+print("PASS an earlier upload is made public, the rest of its status unchanged")
+
 print("\nALL SHORTS TESTS PASSED")
