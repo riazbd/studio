@@ -62,6 +62,23 @@ print("PASS every writing pass works from the fact sheet and the last pass is a 
 assert "never readable" in story.SCENES and "steam" in story.SCENES.lower()
 print("PASS scene pictures never ask for readable writing or painted steam")
 
+# every picture description is made plain before anything is painted, so a scene passes the vision check the first
+# time (ep014: 9 of 43 scenes needed two or three more paintings, nearly all for lettering on papers, books, trucks)
+def prepainter(prompt, **kw):
+    if "SCENE 1:" in prompt:
+        return {"scenes": [{"id": 1, "image": "Inside the office, Ann reads the open report with its typed title, a truck outside"},
+                           {"id": 2, "image": "Outside the diner, Ann and Bob stand by the car with its number plate"}]}
+    assert "number plate" in prompt and "closed" in prompt, prompt
+    return {"scenes": [{"id": 1, "image": "Inside the office, Ann sits at a bare desk, the report closed and face down, "
+                                          "a plain truck with no lettering or plate seen far off through the window"},
+                       {"id": 2, "image": "Outside the diner, a plain car"}]}             # lost Ann and Bob: not used
+gem.text = prepainter
+p = story.plan({"cast": [{"name": "Ann"}, {"name": "Bob"}]}, "Title\n\n" + "word " * 60 + "\n\n" + "more " * 60)
+imgs = [x["image"] for x in p["scenes"]]
+assert "face down" in imgs[0] and "typed title" not in imgs[0], imgs[0]
+assert "Ann and Bob" in imgs[1] and "plain and unmarked" in imgs[1], imgs[1]
+print("PASS every picture description is made plain before painting; a rewrite that loses a person is not used")
+
 gem.text = lambda prompt, **kw: {"youtube_title": "T | x", "description": "d", "tags": [], "hashtags": []}
 meta = story.package("T", "story", 10, sources=SHEET["sources"])
 assert meta["sources"] == SHEET["sources"]

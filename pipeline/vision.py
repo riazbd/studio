@@ -51,11 +51,12 @@ DESCRIPTION:
 {image}
 
 Rewrite the description so the painter cannot make those faults again. The painter letters anything that usually
-carries writing, so remove such things or make them plain: clothes are plain and unmarked (no name tag, badge, patch or
-logo), walls are bare or carry only unframed texture (no poster, map, notice, calendar or framed picture), papers and
-books are closed or face down or left out, no signs, labels, screens or clocks with numbers. For broken anatomy, hide
-the hands or show the person from further away. Keep the scene's people, place, moment, light and mood; keep every
-named character and their look. Answer with the new description only, one paragraph."""
+carries writing, so remove such things or make them plain: clothes are plain and unmarked (no name tag, badge, patch
+or logo), vehicles have no number plate, lettering or grille badge, walls are bare or carry only unframed texture (no
+poster, map, notice, calendar or framed picture), papers and books are closed or face down or left out, no signs,
+labels, screens or clocks with numbers. For broken anatomy, hide the hands or show the person from further away. Keep
+the scene's people, place, moment, light and mood; keep every named character and their look. Answer with the new
+description only, one paragraph."""
 
 PLAIN = (" Everything in the picture is plain and unmarked: plain clothes with no name tag, badge or patch, bare walls "
          "with no poster, map or notice, papers and books closed or face down, no signs or labels anywhere.")

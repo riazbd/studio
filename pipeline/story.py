@@ -163,8 +163,9 @@ document, letter, note, ledger, map, newspaper, ticket, label, gravestone or sig
 folded, face-down, in a hand seen from behind, sealed in an envelope, or too far away to read, and say "blank" or
 "unreadable" for any visible paper. Better still, show the people, the place or the moment instead of the paper.
 The painter also letters what usually carries writing, so never mention a name tag, badge, patch or emblem on clothes
-(clothes are plain), a poster, notice, calendar, framed picture or chart on a wall (walls are bare), a book cover or
-spine, a clock face, or a shop or street sign.
+(clothes are plain), a vehicle's number plate, door lettering or grille badge (vehicles are plain), a poster, notice,
+calendar, framed picture or chart on a wall (walls are bare), a book cover or spine, a clock face, or a shop or street
+sign.
 No steam, smoke, vapour or mist rising from cups, food, candles, lamps, chimneys or breath (the engine adds those).
 Everything belongs to the story's real era and place: clothes, buildings, ships, lamps, vehicles.
 "weather": clear|cloudy|overcast|fog|drizzle|rain|downpour|storm|snow|blizzard
@@ -330,6 +331,58 @@ def clean_delivery(d):
     return d or "steady and engaged"
 
 
+PREPAINT = """A painter will turn each picture description below into a painting. A strict checker then rejects any
+painting with one of these faults, and every rejection costs hours of repainting:
+- lettering anywhere: the painter letters whatever usually carries writing. Papers, reports, letters, registers and
+  books must be closed, folded or face down (never open, never with a title or cover); walls are bare (no poster,
+  notice, calendar, map or framed picture); clothes are plain (no badge, patch, name tag or emblem); vehicles have no
+  number plate, no lettering on doors or sides and a plain grille with no badge; no shop, street or road signs, no
+  clock faces, screens or labels. Better still, frame the shot so such things are out of the picture.
+- painted smoke, steam or mist, and painted falling rain, snow or lightning (the animation adds those later; flames
+  themselves may stay).
+- a wrong number of people: say exactly how many people are in the picture.
+- broken hands and bodies: hands rest out of sight or at the person's sides; crowded figures are seen from further away.
+
+Rewrite each description so none of these faults can happen. Keep its place, moment, light and mood, and keep every
+named person, with their look word for word. A description that is already safe comes back unchanged.
+
+DESCRIPTIONS:
+{items}
+
+Answer JSON {{"scenes": [{{"id": n, "image": "the new description, one paragraph"}}]}} with every id."""
+
+PLAIN = (" Everything in the picture is plain and unmarked: plain clothes with no name tag, badge or patch, bare walls "
+         "with no poster, map or notice, papers and books closed or face down, vehicles with no number plate, lettering "
+         "or badge, no signs or labels anywhere.")
+
+
+def prepaint(scenes, cast):
+    """Every picture description made plain before anything is painted, so a scene passes the vision check the first
+    time (ep014: 9 of 43 scenes needed two or three more paintings, nearly all for lettering on papers, books and
+    trucks; ep012: 23 of 71). A rewrite that loses a named person or most of the scene is not used: the old words get a
+    plain clause instead."""
+    names = [str(c.get("name", "")) for c in cast or [] if c.get("name")]
+    for i in range(0, len(scenes), 10):
+        batch = scenes[i:i + 10]
+        try:
+            res = gem.text(PREPAINT.format(items=json.dumps([{"id": s["id"], "image": s["image"]} for s in batch],
+                                                            ensure_ascii=False)),
+                           temperature=0.4, max_tokens=16000, json_mode=True)
+            got = {int(x["id"]): " ".join(str(x.get("image", "")).split()) for x in (res or {}).get("scenes", [])
+                   if str(x.get("id", "")).isdigit()}
+        except Exception as e:
+            print("prepaint unavailable:", str(e)[:160], flush=True)
+            got = {}
+        for s in batch:
+            old, new = s["image"], got.get(s["id"], "")
+            lost = [n for n in names if n.split()[0] in old and n.split()[0] not in new]
+            if new and not lost and len(new.split()) >= max(12, len(old.split()) // 2):
+                s["image"] = clean_image_prompt(new)
+            else:
+                s["image"] = old.rstrip(" .") + "." + PLAIN
+    return scenes
+
+
 def plan(c, story):
     title, scenes = split_scenes(story)
     title = c.get("title") or title
@@ -346,6 +399,7 @@ def plan(c, story):
                         "characters": s.get("characters") or [], "weather": s.get("weather", "clear"),
                         "time": s.get("time", "evening"), "season": s.get("season", ""),
                         "delivery": clean_delivery(s.get("delivery"))})
+    out = prepaint(out, c.get("cast", []))
     return {"title": title, "climate": (c.get("world") or {}).get("climate", "temperate"), "cast": c.get("cast", []),
             "world": c.get("world", {}), "scenes": out}
 
