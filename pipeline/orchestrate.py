@@ -114,7 +114,7 @@ def shorts_tick(root, st, work):
         if fresh:
             if s["state"] == "done":
                 running.update(state="done", url=s.get("url"))
-                tg.send(f"📱 {running['ep']}: Short {running['slot']}/4 আপলোড হলো (unlisted): {s.get('url')}")
+                tg.send(f"📱 {running['ep']}: Short {running['slot']}/4 আপলোড হলো (public): {s.get('url')}")
             else:
                 short_failed(running, str(s.get("msg"))[:300])
             return True
@@ -234,7 +234,7 @@ def advance(root, st, work):
             if step == "final" and int(S["out"].get("shorts") or 0):
                 made = schedule_shorts(st, ep, int(S["out"]["shorts"]))
                 when = ", ".join(datetime.fromtimestamp(e["at"], BD).strftime("%d %b %H:%M") for e in made)
-                tg.send(f"📱 {ep}: {len(made)}টা Short তৈরি। এক এক করে unlisted আপলোড হবে: {when} (বাংলাদেশ সময়)।")
+                tg.send(f"📱 {ep}: {len(made)}টা Short তৈরি। এক এক করে public আপলোড হবে: {when} (বাংলাদেশ সময়)।")
             if step == "vision" and S["out"].get("redo"):
                 rnd = int(E["steps"]["images"].get("args", {}).get("round", 0)) + 1
                 E["steps"]["images"].update(state="pending", args={"round": rnd, "scenes": S["out"]["redo"]})
@@ -285,12 +285,12 @@ def note(ep, step, out, E):
     elif step == "final":
         f = out.get("fake_flagged") or []
         tg.send(f"✅ {ep} তৈরি: “{E.get('title')}” ({out.get('minutes')} মিনিট, {out.get('assembled_with')})\n"
-                f"YouTube (unlisted): {out.get('url')}\nDrive: {out.get('drive')}"
+                f"YouTube (public): {out.get('url')}\nDrive: {out.get('drive')}"
                 + (f"\nনকল-ধরা পরীক্ষায় সন্দেহ: {', '.join(f)}" if f else ""))
 
 
 def status_page(st):
-    """A small public status page (no links: the films are unlisted)."""
+    """A small public status page (titles and progress only, no links)."""
     try:
         rows = []
         for ep, E in sorted(st["eps"].items(), reverse=True)[:14]:

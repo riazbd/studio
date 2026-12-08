@@ -189,7 +189,7 @@ def step_final(ep, args):
     return final.run(ep, args, log)
 
 
-# ------------------------------------------------------------------ shorts (one vertical clip per run, unlisted)
+# ------------------------------------------------------------------ shorts (one vertical clip per run, public)
 def step_shorts(ep, args):
     from . import shorts
     return shorts.upload(ep, args, log)

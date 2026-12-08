@@ -2,7 +2,7 @@
   1. the sound: narration + each shot's real recorded ambience (mixed by its physics) + music that steps back under
      the voice, mastered to -14 LUFS;
   2. Remotion renders the film (crossfades, title, captions on exact sentence timings);
-  3. the film goes to Drive and to YouTube (unlisted, with captions and thumbnail); bulky leftovers are cleared."""
+  3. the film goes to Drive and to YouTube (public, with captions and thumbnail); bulky leftovers are cleared."""
 import glob
 import json
 import os

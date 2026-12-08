@@ -93,11 +93,31 @@ shorts.youtube.upload = lambda *a, **k: sent.append((a, k)) or "vid123"
 try:
     rec = shorts.upload(ep, {"slot": 2}, lambda *a: None)
     assert rec["id"] == "vid123" and rec["url"] == "https://youtu.be/vid123"
-    assert len(sent) == 1 and sent[0][1]["privacy"] == "unlisted"
+    assert len(sent) == 1 and sent[0][1]["privacy"] == "public"
     again = shorts.upload(ep, {"slot": 2}, lambda *a: None)
     assert again.get("already") is True and len(sent) == 1
 finally:
     shorts.youtube.upload = real
-print("PASS one unlisted upload per slot")
+print("PASS one public upload per slot (owner, 8 Dec 2026: everything is published from now on)")
+
+# the channel's playlist follows the same rule: one made unlisted earlier is made public when next used
+calls = []
+def api(method, path, params=None, body=None):
+    calls.append((method, path, body))
+    if method == "GET":
+        return {"items": [{"id": "PL1", "snippet": {"title": "Stories", "description": "d"}, "status": {"privacyStatus": "unlisted"}}]}
+    return {"id": "PL1"}
+real_api = shorts.youtube._api
+shorts.youtube._api = api
+try:
+    assert shorts.youtube.playlist("Stories", "d", privacy="public") == "PL1"
+    put = [c for c in calls if c[0] == "PUT"]
+    assert len(put) == 1 and put[0][2]["status"]["privacyStatus"] == "public" and put[0][2]["snippet"]["title"] == "Stories"
+    calls.clear()
+    shorts.youtube.playlist("Stories", "d", privacy="unlisted")
+    assert not [c for c in calls if c[0] == "PUT"]
+finally:
+    shorts.youtube._api = real_api
+print("PASS an unlisted playlist is made public when the rule says public")
 
 print("\nALL SHORTS TESTS PASSED")

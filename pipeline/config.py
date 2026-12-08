@@ -29,7 +29,7 @@ CHANNEL_LINE = "The Hollow Hour: dark, quiet stories for the late hours. A new s
 PLAYLIST_TITLE = "The Hollow Hour: Full Stories"
 PLAYLIST_ABOUT = ("Every full story from The Hollow Hour, newest first: dark psychological mysteries, slow-burn twists "
                   "and quiet stories to fall asleep to, narrated and illustrated.")
-PRIVACY = os.environ.get("STUDIO_PRIVACY", "unlisted")        # the owner's rule for now: nothing public yet
+PRIVACY = os.environ.get("STUDIO_PRIVACY", "public")          # owner, 8 Dec 2026: everything is published from now on
 CHANNEL_TAGS = ["the hollow hour", "dark stories", "psychological story", "mystery story", "narrated story",
                 "stories to fall asleep to", "bedtime stories for adults", "audio story", "animated story",
                 "twist ending", "storytelling"]

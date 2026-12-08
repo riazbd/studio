@@ -1,4 +1,4 @@
-"""The channel: upload a finished film (resumable), unlisted, with its captions and thumbnail; keep the stories'
+"""The channel: upload a finished film (resumable), public, with its captions and thumbnail; keep the stories'
 playlist; read how each video is watched (YouTube Analytics) so the next story learns from the audience. Signed in
 once as the owner (secrets/youtube/why-here.json)."""
 import json
@@ -123,10 +123,15 @@ def playlist(title, description="", privacy="unlisted"):
     """The channel's playlist with this title (made the first time)."""
     page = None
     while True:
-        p = {"part": "snippet", "mine": "true", "maxResults": 50, **({"pageToken": page} if page else {})}
+        p = {"part": "snippet,status", "mine": "true", "maxResults": 50, **({"pageToken": page} if page else {})}
         r = _api("GET", "playlists", p)
         for it in r.get("items", []):
             if it["snippet"]["title"].strip().lower() == title.strip().lower():
+                if privacy == "public" and it.get("status", {}).get("privacyStatus") != "public":
+                    sn = it["snippet"]       # made unlisted while nothing was public (owner, 8 Dec 2026: now it is)
+                    _api("PUT", "playlists", {"part": "snippet,status"},
+                         {"id": it["id"], "snippet": {"title": sn["title"], "description": sn.get("description", "")},
+                          "status": {"privacyStatus": "public"}})
                 return it["id"]
         page = r.get("nextPageToken")
         if not page:

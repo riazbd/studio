@@ -1,5 +1,5 @@
 """The four Shorts of an episode: cut from the finished film (45-60 s, vertical 1080x1920, the full frame over a
-soft blurred background so nothing is lost), then uploaded one at a time, unlisted, at the times the producer picks.
+soft blurred background so nothing is lost), then uploaded one at a time, public, at the times the producer picks.
 Cutting happens in the final step (the film and ffmpeg are already there); uploading happens in its own short kernel,
 started by the orchestrator at each scheduled time."""
 import json
@@ -106,7 +106,7 @@ def make(ep, plan, meta, shots, film, url, log):
 
 
 def upload(ep, args, log):
-    """Upload one Short (args['slot']) to YouTube, unlisted; a second run of the same slot does nothing."""
+    """Upload one Short (args['slot']) to YouTube (public); a second run of the same slot does nothing."""
     slot = int(args.get("slot", 1))
     ep.pull("shorts.json", "shorts_uploaded.json")
     data = ep.load_json("shorts.json")
