@@ -588,6 +588,8 @@ def render_shot(name, cfg, analyse, dev, OUT, ffmpeg):
     permit = (grass_w + tree + soft["cloth"] + soft["hair"] + sum((sm.mask for sm in masses), torch.zeros_like(depth))
               + sum((b_[0] for b_ in breath), torch.zeros_like(depth)))
     permit = gblur(F.max_pool2d((permit > 0.02).float()[None, None], 7, 1, 3)[0, 0], 2).clamp(0, 1) * (1 - lock)
+    if ML is not None:          # a cut-out card is a thing, never grass or leaves, whatever the segmenter took it for
+        permit = permit * (1 - T(_mp.guard(ML)))
     ys, xs = torch.meshgrid(torch.arange(OH, device=dev).float(), torch.arange(OW, device=dev).float(), indexing="ij")
     out_path = f"{OUT}/{name}.mp4"
     proc = subprocess.Popen([ffmpeg, "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{OW}x{OH}", "-r", str(FPS),

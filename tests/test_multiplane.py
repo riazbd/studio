@@ -111,4 +111,31 @@ for c in L["cards"]:
         gap = np.sqrt(dx ** 2 + dy ** 2).max()
         assert gap <= mp.MAX_GAP * W / 1920 + 0.5, (c["k"], e, gap)
 print("PASS a card never slides more than", mp.MAX_GAP, "px against the plate")
+# 9. a card is opaque inside its outline: RevealLayer's matte can be grey in patches inside a figure (ep014 013: a
+#    third of George's matte was half-transparent), and the filled plate, painted from another picture, showed through
+#    his shirt and trousers as smears
+master = np.full((H, W, 3), 90, np.uint8)
+master[200:700, 500:700] = (200, 180, 160)                                 # a standing figure
+a_fig = np.zeros((432, 768), np.uint8)
+y0, y1, x0, x1 = int(200 * s) - 3, int(700 * s) - 3, int(500 * s), int(700 * s)
+a_fig[y0:y1, x0:x1] = 255
+a_fig[y0 + 40:y0 + 120, x0 + 20:x0 + 60] = 100                              # a grey patch on the chest
+a_fig[y0 + 150:y0 + 200, x0 + 50:x0 + 90] = 0                               # a hole in the trousers
+a_fig[y0 + 60:y0 + 130, x1 - 15:x1] = 120                                   # grey where an arm meets the outline
+cv2.imwrite(os.path.join(d, "scene_003_a2.png"), a_fig)
+json.dump(dict(m, keep=[2]), open(os.path.join(d, "scene_003_meta.json"), "w"))
+L = mp.load(d, "scene_003", master)
+a = L["cards"][0]["alpha"]
+inner = np.zeros((H, W), bool)
+inner[200 + 8:700 - 8, 500 + 8:700 - 8] = True
+assert a[inner].min() >= 0.98, a[inner].min()
+assert a[:, :480].max() < 0.1 and a[:, 720:].max() < 0.1
+print("PASS a card is opaque inside its outline")
+# 10. nothing cut out as a card is moved by the wind: the segmenter can take a man's trousers for grass (ep014 013),
+#     and the grass's sway then smeared him; the guard covers every card and a few px round it, and nothing else
+g = mp.guard(L)
+assert g.shape == (H, W) and g[inner].min() >= 0.99
+assert g[195, 600] > 0.9 and g[450, 495] > 0.9                             # just past the outline
+assert g[:, :470].max() == 0 and g[:, 730:].max() == 0 and g[:150].max() == 0
+print("PASS nothing cut out as a card is moved by the wind")
 print("ALL MULTIPLANE TESTS PASSED")

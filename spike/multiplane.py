@@ -21,6 +21,8 @@ HOLE_DILATE = 3      # px at RevealLayer's resolution: the hole reaches just pas
 MAX_GAP = 10         # px on a 1920-wide frame: the most a card ever slides against the plate, so only a strip the
                      # fill can be trusted with is ever uncovered (20 px showed the fill's breaks, ep008 test 15)
 RING = 31            # px at RevealLayer's resolution: the ring whose colours the fill matches
+GUARD = 12           # px on a 1920-wide frame: how far round a card the wind may not push pixels
+CORE = 3             # px at RevealLayer's resolution: only this strip along a card's outline may be see-through
 
 
 def crop_meta(W, H, res=768, k=16):
@@ -92,6 +94,20 @@ def refine(alpha, master, band=4, r=12):
     return cv2.GaussianBlur(out, (0, 0), 0.7)
 
 
+def solidify(a, inset):
+    """A card is opaque inside its outline. RevealLayer's matte can be grey in patches inside a figure (ep014 013: a
+    third of George's matte was), and there the filled plate, painted from another picture, showed through him as
+    smears. Everything the matte touches, holes in it filled, is made solid but for an inset px strip along the
+    outline, where the refined edge stays as it was."""
+    m = np.pad((a > 0.1).astype(np.uint8), 1)
+    outside = m.copy()
+    cv2.floodFill(outside, None, (0, 0), 2)
+    filled = (outside != 2).astype(np.uint8)[1:-1, 1:-1]
+    k = _odd(2 * inset + 1)
+    core = cv2.erode(filled, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+    return np.maximum(a, core.astype(np.float32))
+
+
 def load(d, name, master):
     """-> {"plate": HxWx3 uint8, "hole": HxW float32 (soft), "cards": [{"k", "alpha", "factor", "base_y"}] far to
     near} at the master's size, or None when the scene has no kept layer (it renders as one plane)."""
@@ -107,7 +123,7 @@ def load(d, name, master):
         if not os.path.exists(p):
             continue
         a = uncrop(cv2.imread(p, cv2.IMREAD_GRAYSCALE), m, W, H).astype(np.float32) / 255
-        soft, a = a, refine(a, master)
+        soft, a = a, solidify(refine(a, master), CORE * scale)
         rows = np.nonzero((a > 0.5).any(axis=1))[0]
         if not len(rows):
             continue
@@ -131,6 +147,21 @@ def load(d, name, master):
     hole = np.clip(cv2.GaussianBlur(holes.astype(np.float32), (0, 0), 2) + holes, 0, 1)
     cards.sort(key=lambda c: c["factor"])
     return {"plate": plate, "hole": hole, "cards": cards}
+
+
+def guard(L):
+    """HxW float 0..1: where no effect may displace a pixel. A card is a thing the reveal step cut out (a person, a
+    cart), never grass or leaves, but the segmenter can take a man's trousers for grass (ep014 013: the grass's sway
+    smeared George); the guard covers every card and GUARD px round it (displacement next to a card would drag its
+    edge), feathered."""
+    a = np.zeros_like(L["cards"][0]["alpha"])
+    for c in L["cards"]:
+        a = np.maximum(a, (c["alpha"] > 0.05).astype(np.float32))
+    W = a.shape[1]
+    r = max(1, int(round(GUARD * W / 1920)))
+    g = cv2.dilate(a, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1,) * 2))
+    g = cv2.GaussianBlur(g, (0, 0), r / 4)
+    return np.where(a > 0, 1.0, np.where(g > 0.02, g, 0.0)).astype(np.float32)
 
 
 def camera(factor, e, pan_dir, width):
