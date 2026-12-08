@@ -233,4 +233,44 @@ assert o.advance(root, st, work) is True
 assert S["state"] == "retry" and S["tries"] == 1, S
 print("PASS an overloaded Gemini waits without using a try, up to MAX_BUSY times")
 
+# 13. once an episode's film and every one of its Shorts are on YouTube, its Drive folder is deleted (owner, 8 Dec
+#     2026: video and Shorts uploaded -> delete everything from Drive); nothing else is touched
+def ep_(done, shorts, vid="v"):
+    return {"done": done, "steps": {"final": {"state": "done" if vid else "pending",
+                                              "out": {"id": vid, "shorts": shorts} if vid else {}}}}
+
+
+st = {"current": "ep013", "eps": {"ep008": ep_(1.0, 2), "ep009": ep_(1.0, 2), "ep010": ep_(-1, 0, vid=None),
+                                  "ep011": dict(ep_(1.0, 0), cleaned=5.0), "ep012": ep_(1.0, 0),
+                                  "ep013": ep_(None, 0, vid=None)},
+      "shorts": [{"ep": "ep008", "slot": 1, "state": "done"}, {"ep": "ep008", "slot": 2, "state": "done"},
+                 {"ep": "ep009", "slot": 1, "state": "done"}, {"ep": "ep009", "slot": 2, "state": "pending"}]}
+gone = []
+wire()
+o.drive.find = lambda name, parent: "fid-" + name
+o.drive.delete = lambda fid: gone.append(fid)
+assert o.cleanup(root, st) is True
+assert sorted(gone) == ["fid-ep008", "fid-ep012"], gone
+assert st["eps"]["ep008"].get("cleaned") and st["eps"]["ep012"].get("cleaned")
+assert not st["eps"]["ep009"].get("cleaned") and not st["eps"]["ep010"].get("cleaned")
+assert len(sent) == 2
+gone.clear()
+assert o.cleanup(root, st) is False and gone == []
+print("PASS an episode whose film and Shorts are all uploaded has its Drive folder deleted, once")
+
+# a delete Drive refuses is tried again on a later tick; a folder already gone is only marked
+st["shorts"][3]["state"] = "done"
+
+
+def refuse(fid):
+    raise RuntimeError("Drive DELETE 500")
+
+
+o.drive.delete = refuse
+assert o.cleanup(root, st) is False and not st["eps"]["ep009"].get("cleaned")
+o.drive.delete = lambda fid: gone.append(fid)
+o.drive.find = lambda name, parent: None
+assert o.cleanup(root, st) is True and st["eps"]["ep009"].get("cleaned") and gone == []
+print("PASS a refused delete is tried again later; a folder already gone is only marked")
+
 print("\nALL ORCHESTRATOR TESTS PASSED")

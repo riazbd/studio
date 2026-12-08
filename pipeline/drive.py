@@ -71,6 +71,18 @@ def folder(name, parent=None):
     return _req("POST", API + "?fields=id", body)["id"]
 
 
+def find(name, parent=None):
+    """A folder's id (by name, under parent or at the top), or None: never makes one."""
+    q = f"name = '{name}' and mimeType = '{FOLDER}' and trashed = false" + (f" and '{parent}' in parents" if parent else "")
+    f = _q(q).get(name)
+    return f["id"] if f else None
+
+
+def delete(file_id):
+    """Delete for good (a folder with everything in it), not to the bin: the point is to free the space."""
+    _req("DELETE", f"{API}/{file_id}")
+
+
 def root():
     return folder("Studio")
 

@@ -137,6 +137,31 @@ def shorts_tick(root, st, work):
     return True
 
 
+def cleanup(root, st):
+    """Once an episode's film and every one of its Shorts are on YouTube, its Drive folder (pictures, voice, clips,
+    the film itself) is deleted for good (owner, 8 Dec 2026). The series log, assets and state stay. A delete Drive
+    refuses is tried again on a later tick."""
+    changed = False
+    for ep, E in (st.get("eps") or {}).items():
+        out = E.get("steps", {}).get("final", {}).get("out") or {}
+        if E.get("cleaned") or not E.get("done") or E["done"] < 0 or not out.get("id"):
+            continue
+        mine = [s for s in st.get("shorts") or [] if s.get("ep") == ep]
+        if len(mine) < int(out.get("shorts") or 0) or any(s.get("state") != "done" for s in mine):
+            continue
+        try:
+            fid = drive.find(ep, root)
+            if fid:
+                drive.delete(fid)
+                tg.send(f"🧹 {ep}: ভিডিও আর সব Shorts YouTube-এ উঠেছে, তাই Drive থেকে এই পর্বের সব ফাইল মুছে ফেলা হলো।")
+        except Exception as e:
+            print(ep, "cleanup failed:", str(e)[:200], flush=True)
+            continue
+        E["cleaned"] = time.time()
+        changed = True
+    return changed
+
+
 def short_failed(e, msg):
     e["tries"] = e.get("tries", 0) + 1
     e["msg"] = msg
@@ -292,6 +317,7 @@ def once(work):
     if st.get("current") and st["eps"][st["current"]].get("done") is None:
         changed |= advance(root, st, work)
     changed |= shorts_tick(root, st, work)
+    changed |= cleanup(root, st)
     if changed:
         save_state(root, st)
     status_page(st)
