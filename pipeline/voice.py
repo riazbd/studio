@@ -42,9 +42,51 @@ def _words(audio):
     return words(audio, SR)
 
 
+JUNK_MAX = 0.25     # s: a burst at a take's edge this short, cut off from the words by a pause, is not a word
+
+
+def _junk(x):
+    """Gemini's take can open with a pop and close with 150-180 ms of near-full-scale noise after the last word
+    (ep014: heard as a click-click at every passage edge). A burst that short is junk if it is a mere click (under
+    30 ms) or noise: its level stays near its peak (rms/peak 0.47 measured) where a voice's swings (0.38 at most)."""
+    if len(x) < 0.03 * SR:
+        return True
+    return float(np.sqrt(np.mean(x.astype(np.float64) ** 2)) / max(1e-9, np.abs(x).max())) > 0.42
+
+
 def _trim(a, thr=0.004):
-    idx = np.nonzero(np.abs(a) > thr)[0]
-    return a if not len(idx) else a[max(0, idx[0] - int(0.05 * SR)): idx[-1] + int(0.15 * SR)]
+    """The words of a take, with 50 ms before and 150 ms after, without the pops and crackle at its edges, and
+    faded in and out over 5 ms so it starts and ends on silence."""
+    f = int(0.01 * SR)
+    n = len(a) // f
+    peaks = np.abs(a[:n * f]).reshape(n, f).max(1) if n else np.zeros(0)
+    idx = np.nonzero(peaks > 0.02)[0]                      # bursts and words; room tone between them is quiet
+    lo, hi = 0, len(a)
+    if len(idx):
+        segs, s0 = [], idx[0]                              # runs of loud 10 ms frames; 40 ms of quiet splits them
+        for i, j in zip(idx[:-1], idx[1:]):
+            if j - i > 4:
+                segs.append((s0, i + 1))
+                s0 = j
+        segs.append((s0, idx[-1] + 1))
+
+        def edge_junk(sg):
+            return len(segs) > 1 and (sg[1] - sg[0]) * f <= JUNK_MAX * SR and _junk(a[sg[0] * f:sg[1] * f])
+        while edge_junk(segs[0]):
+            lo = segs.pop(0)[1] * f + f
+        while edge_junk(segs[-1]):
+            hi = segs.pop()[0] * f - f
+    loud = np.nonzero(np.abs(a[lo:hi]) > thr)[0]
+    if not len(loud):
+        return a
+    b0 = max(lo, lo + loud[0] - int(0.05 * SR))
+    b1 = min(hi, lo + loud[-1] + int(0.15 * SR))
+    out = a[b0:b1].astype(np.float32).copy()
+    k = min(int(0.005 * SR), len(out) // 2)
+    if k:
+        out[:k] *= np.linspace(0, 1, k)
+        out[-k:] *= np.linspace(1, 0, k)
+    return out
 
 
 def _atempo(a, f):

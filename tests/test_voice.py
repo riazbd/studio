@@ -61,6 +61,24 @@ print("PASS slow takes are sped up at most x1.10")
 p = voice.pad_passage(tone(1.0))
 assert abs(silent(p)[1] - voice.PASSAGE_PAUSE / 2) < 0.02 and abs(silent(p)[0] - voice.PASSAGE_PAUSE / 2) < 0.02
 print("PASS each passage carries half a paragraph pause at each end")
+
+# Gemini's take can open with a 10 ms pop and close with 150 ms of near-full-scale noise after the last word (ep014:
+# at every passage edge, heard as a click-click at a scene change); both are cut away, a real last word is not
+rng = np.random.default_rng(1)
+gap = lambda s: np.zeros(int(s * SR), np.float32)
+pop = np.array([0.516, 0.494, -0.44, 0.004, 0.46, 0.488, 0.769, 0.228], np.float32)     # ep014's, sample for sample
+hiss = rng.uniform(-0.006, 0.006, int(0.04 * SR)).astype(np.float32)                  # the room tone after it
+crackle = np.clip(rng.normal(0, 0.42, int(0.15 * SR)), -0.9, 0.9).astype(np.float32)        # rms/peak 0.47, as heard
+word = tone(0.3)
+raw = np.concatenate([gap(0.35), pop, gap(0.003), hiss, gap(0.02), tone(2.0), gap(0.2), word, gap(0.22), crackle, gap(0.05)])
+out = voice._trim(raw)
+cut = lambda x: np.abs(x).max()
+assert len(out) < len(raw) - int(0.3 * SR), len(out) / SR
+assert cut(out[:int(0.06 * SR)]) < 0.55, "the opening pop is gone"
+assert cut(out[-int(0.12 * SR):]) < 0.05, "the closing crackle is gone"
+assert abs(len(out) / SR - (0.05 + 2.0 + 0.2 + 0.3 + 0.15)) < 0.03, len(out) / SR      # the short last word stays
+assert abs(out[0]) < 0.01 and abs(out[-1]) < 0.01, "both ends fade from and to silence"
+print("PASS a take's opening pop and closing crackle are cut away; a short last word stays")
 # Gemini's narrator hears the direction, with the words to say marked off as the transcript (it used to get none)
 from pipeline import gem
 sent = {}
@@ -79,4 +97,22 @@ assert "Tell it like a storyteller." in said and said.rstrip().endswith("TRANSCR
 gem.tts("The ship was empty.", engine="gemini")
 assert sent["body"]["contents"][0]["parts"][0]["text"] == "The ship was empty."
 print("PASS the narrator hears the direction; the words to say are marked as the transcript")
+
+# Gemini can send its audio as a WAV file rather than raw samples: its header ("RIFF....WAVEfmt ") was played as
+# sound, a pop at the start of every passage (ep014); only the samples of the data chunk are the voice
+import base64
+import io
+import wave
+pcm = (tone(0.5) * 32767).astype("<i2")
+buf = io.BytesIO()
+with wave.open(buf, "wb") as w:
+    w.setnchannels(1); w.setsampwidth(2); w.setframerate(24000); w.writeframes(pcm.tobytes())
+blob = buf.getvalue() + b"LIST" + (64).to_bytes(4, "little") + bytes(range(64))       # a trailing metadata chunk
+gem._call = lambda model, body, timeout=None: [{"inlineData": {"mimeType": "audio/wav", "data": base64.b64encode(blob).decode()}}]
+got = gem.tts("x", engine="gemini")
+assert len(got) == len(pcm) and np.allclose(got, pcm / 32768, atol=1e-6), (len(got), len(pcm))
+gem._call = lambda model, body, timeout=None: [{"inlineData": {"mimeType": "audio/L16;codec=pcm;rate=24000",
+                                                                "data": base64.b64encode(pcm.tobytes()).decode()}}]
+assert len(gem.tts("x", engine="gemini")) == len(pcm)
+print("PASS audio sent as a WAV file is read from its data chunk; raw samples as before")
 print("ALL VOICE TESTS PASSED")

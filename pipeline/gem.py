@@ -435,6 +435,27 @@ def _kokoro():
     return _KOKORO
 
 
+def _samples(blob):
+    """The 16-bit samples of Gemini's audio. It can come as a WAV file rather than raw samples: its header
+    ("RIFF....WAVEfmt ") was played as sound, a pop at the start of every passage (ep014). Only the data chunk is
+    the voice; other chunks (metadata after it) are not."""
+    if blob[:4] != b"RIFF" or blob[8:12] != b"WAVE":
+        return blob[:len(blob) // 2 * 2]
+    i, fmt = 12, None
+    while i + 8 <= len(blob):
+        cid, size = blob[i:i + 4], int.from_bytes(blob[i + 4:i + 8], "little")
+        if cid == b"fmt ":
+            fmt = blob[i + 8:i + 8 + 16]
+        elif cid == b"data":
+            if fmt and (int.from_bytes(fmt[2:4], "little") != 1 or int.from_bytes(fmt[4:8], "little") != 24000
+                        or int.from_bytes(fmt[14:16], "little") != 16):
+                raise RuntimeError(f"Gemini's narrator sent audio the film cannot use (fmt {fmt.hex()})")
+            data = blob[i + 8:i + 8 + size] if size and size != 0xFFFFFFFF else blob[i + 8:]
+            return data[:len(data) // 2 * 2]
+        i += 8 + size + (size & 1)
+    raise RuntimeError("Gemini's narrator sent a WAV file without audio")
+
+
 def tts(text, direction=None, voice=None, engine="kokoro"):
     """-> mono float32 at 24 kHz. engine "gemini": Gemini's narrator, given the direction (if any) as director's notes;
     "kokoro": the local narrator, no key, no quota (it takes no direction)."""
@@ -448,7 +469,7 @@ def tts(text, direction=None, voice=None, engine="kokoro"):
                 "generationConfig": {"responseModalities": ["AUDIO"],
                                      "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice or TTS_VOICE}}}}}
         parts = _call(TTS_MODEL, body, timeout=400)
-        pcm = base64.b64decode(next(p for p in parts if "inlineData" in p)["inlineData"]["data"])
+        pcm = _samples(base64.b64decode(next(p for p in parts if "inlineData" in p)["inlineData"]["data"]))
         return np.frombuffer(pcm, "<i2").astype(np.float32) / 32768
     a, sr = _kokoro().create(text, voice=voice or KOKORO_VOICE, speed=1.0, lang="en-us")
     if sr != 24000:
