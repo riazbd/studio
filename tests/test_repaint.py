@@ -70,6 +70,18 @@ def rewriter(prompt, **kw):
 
 
 gem.text = rewriter
+
+# owner, 9 Dec 2026: every picture is painted once. The check picks the best of a scene's paintings and never sends
+# it back to be painted again; when every painting has a fault, the least bad is used and the scene is flagged
+ep = Ep()
+out = runner.step_vision(ep, {"round": 0})
+assert out["redo"] == [] and out["flagged"] == ["scene_001"], out
+assert os.path.exists(ep.path("images/scene_001.png")) and os.path.exists(ep.path("images/scene_002.png"))
+assert json.load(open(ep.path("plan.json")))["scenes"][0]["image"] == IMAGE and asked == []
+print("PASS painted once: a scene whose paintings all have faults gets the least bad, never a second painting")
+
+# the repaint machinery below stays for when repaints are allowed again
+runner.REPAINTS = 2
 ep = Ep()
 out = runner.step_vision(ep, {"round": 0})
 assert out["redo"] == ["scene_001"], out

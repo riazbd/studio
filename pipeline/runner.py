@@ -127,6 +127,9 @@ def step_voice(ep, args):
 
 
 # ------------------------------------------------------------------ vision (judge + read)
+REPAINTS = 0      # owner, 9 Dec 2026: every picture is painted once; the check picks the best of each scene's four
+
+
 def step_vision(ep, args):
     from . import vision
     ep.pull("plan.json", "judged.json", "cands__", "refs__")
@@ -154,7 +157,7 @@ def step_vision(ep, args):
                 continue
             ch = r.get("chosen", -1)
             rec = {"tried": tried + [os.path.basename(c) for c in pool], "verdict": r.get("candidates"), "round": rnd}
-            if ch < 0 and rnd < 2 and not r.get("unread"):      # an unreadable verdict is not a reason to repaint
+            if ch < 0 and rnd < REPAINTS and not r.get("unread"):      # an unreadable verdict is not a reason to repaint
                 redo.append(name)
                 rec["final"] = False
             else:
