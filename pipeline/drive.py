@@ -96,8 +96,23 @@ def flat(rel):
     return rel.replace("\\", "/").replace("/", "__")
 
 
-def put(local, fid, name=None, existing=None):
-    """Upload (resumable) into folder fid, replacing a file of the same name."""
+class _Dropped(Exception):
+    pass
+
+
+def put(local, fid, name=None, existing=None, starts=4):
+    """Upload (resumable) into folder fid, replacing a file of the same name. A session Drive drops mid-way
+    (410 Gone or 404: ep015, 8 Dec 2026) cannot be resumed; the file is sent again from the start in a new one."""
+    for n in range(starts):
+        try:
+            return _put(local, fid, name, existing)
+        except _Dropped as e:
+            if n == starts - 1:
+                raise RuntimeError(f"Drive upload {e}") from None
+            time.sleep(5 * 2 ** n)
+
+
+def _put(local, fid, name, existing):
     name = name or os.path.basename(local)
     have = (existing if existing is not None else ls(fid)).get(name)
     size = os.path.getsize(local)
@@ -126,6 +141,8 @@ def put(local, fid, name=None, existing=None):
                         break
                     if e.code in (500, 502, 503, 504) and attempt < 5:
                         time.sleep(5 * 2 ** attempt); continue
+                    if e.code in (404, 410):
+                        raise _Dropped(f"{e.code}: {e.read()[:200]!r}")
                     raise RuntimeError(f"Drive upload {e.code}: {e.read()[:200]!r}")
                 except (urllib.error.URLError, TimeoutError, ConnectionError):
                     if attempt < 5:

@@ -273,4 +273,47 @@ o.drive.find = lambda name, parent: None
 assert o.cleanup(root, st) is True and st["eps"]["ep009"].get("cleaned") and gone == []
 print("PASS a refused delete is tried again later; a folder already gone is only marked")
 
+# 14. a copy of a job that Kaggle still had queued finishes after the step was counted as failed (ep015, 8 Dec 2026:
+#     the first copy of the images job stopped on a Drive error, the second painted every scene and said done, but
+#     the step had gone to retry and then to a weekly-quota wait, and the finished pictures were never looked at)
+st = fresh()
+E = st["eps"]["ep001"]
+for s in ("write", "voice"):
+    E["steps"][s]["state"] = "done"
+S = E["steps"]["images"]
+T = time.time() - 6 * 3600
+S.update(state="pushed", pushed_at=T)
+wire(status={"images": {"state": "error", "msg": "Drive upload 410", "time": T + 3600}})
+assert o.advance(root, st, work) is True
+assert S["state"] == "retry" and S["tries"] == 1
+S["retry_at"] = 0
+
+
+def weekly(step, ep, args, work):
+    raise RuntimeError("Kernel push error: Maximum weekly GPU quota of 30.00 hours reached.")
+
+
+o.kernels.push = weekly
+assert o.advance(root, st, work) is True
+assert S["state"] == "quota" and S["pushed_at"] == T
+wire(status={"images": {"state": "done", "round": 0, "time": T + 5 * 3600}})
+assert o.advance(root, st, work) is True
+assert S["state"] == "done" and S["out"] == {"round": 0}, S
+assert pushed == ["vision"], pushed
+assert "failed_run" not in S                # a repaint round later on starts with no failure behind it
+print("PASS a late 'done' from a copy still on Kaggle is taken, even after the step was counted as failed")
+
+# ... but never an old round's 'done' for a step that has not failed since its last push (a repaint round waiting
+#     for quota must still be painted)
+st = fresh()
+E = st["eps"]["ep001"]
+for s in ("write", "voice"):
+    E["steps"][s]["state"] = "done"
+S = E["steps"]["images"]
+S.update(state="quota", pushed_at=T, ready_at=time.time() + 3600, args={"round": 1, "scenes": ["scene_004"]})
+wire(status={"images": {"state": "done", "round": 0, "time": T + 3600}})
+assert o.advance(root, st, work) is False
+assert S["state"] == "quota" and pushed == []
+print("PASS an earlier round's 'done' is not taken for a step waiting to be pushed")
+
 print("\nALL ORCHESTRATOR TESTS PASSED")

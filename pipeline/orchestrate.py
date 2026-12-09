@@ -183,6 +183,10 @@ def advance(root, st, work):
             E["steps"][step] = {"state": "pending", "tries": 0, "args": {}}; changed = True
         S = E["steps"][step]
         now = time.time()
+        if S["state"] in ("retry", "quota", "held") and S.get("failed_run") == S.get("pushed_at"):
+            s = read_status(fid, step)       # another copy of the failed job, still on Kaggle, may finish it (ep015)
+            if s and s.get("state") == "done" and s.get("time", 0) >= S["pushed_at"] - 60:
+                S["state"] = "pushed"; changed = True
         if S["state"] == "quota" and now >= S.get("ready_at", 0):
             S["state"] = "pending"; changed = True
         if S["state"] == "retry" and now >= S.get("retry_at", 0):
@@ -192,6 +196,7 @@ def advance(root, st, work):
                 kernels.push(step, ep, S.get("args", {}), work)
                 S.update(state="pushed", pushed_at=now)
                 S.pop("retry_at", None); S.pop("msg", None); S.pop("started_at", None)     # an old failure's words must not linger
+                S.pop("failed_run", None)
                 changed = True
                 print(ep, step, "pushed", S.get("args"), flush=True)
             except Exception as e:
@@ -230,6 +235,7 @@ def advance(root, st, work):
         changed = True
         if s["state"] == "done":
             S["state"] = "done"; S["out"] = {k: v for k, v in s.items() if k not in ("state", "time", "tb")}
+            S.pop("failed_run", None)
             note(ep, step, S["out"], E)
             if step == "final" and int(S["out"].get("shorts") or 0):
                 made = schedule_shorts(st, ep, int(S["out"]["shorts"]))
@@ -252,6 +258,7 @@ def advance(root, st, work):
             tg.send(f"⏳ {ep}: Gemini-র আজকের কোটা শেষ। {NAMES[step]} থেমে আছে, নতুন কোটা আসবে {when} (বাংলাদেশ সময়)। তখন নিজে থেকেই আবার চলবে।")
         else:
             S["tries"] += 1
+            S["failed_run"] = S["pushed_at"]        # a later 'done' from this push still counts
             if S["tries"] >= MAX_TRIES:
                 S["state"] = "held"
                 tg.send(f"❌ {ep}: {NAMES[step]} {S['tries']} বার ব্যর্থ। থামিয়ে রাখা হলো।\n{str(s.get('msg'))[:600]}")
